@@ -76,7 +76,10 @@ body.listening .when h1 { font-size: 28px; }
 .note { text-align: center; }
 .during { display: flex; gap: 10px; justify-content: center; flex-wrap: wrap; }
 .foot { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; }
-body.listening #nowFoot { display: none; }
+body.listening #nowFoot, body.listening #versionLine { display: none; }
+.version { text-align: center; margin-top: -10px; }
+.version .link { min-height: 32px; padding: 4px; font-size: 14px; text-decoration: underline; text-underline-offset: 3px; }
+.version.fresh, .version.fresh .link { color: var(--ink); }
 
 /* ---------- card / afterwards ---------- */
 .player { display: grid; grid-template-columns: 52px minmax(0, 1fr) auto; gap: 14px; align-items: center; }

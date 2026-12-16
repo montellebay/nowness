@@ -1,6 +1,6 @@
 // Keeps the app shell on the phone so it opens instantly and offline.
-const CACHE = 'nowness-v1';
-const SHELL = ['./', 'index.html', 'styles.css', 'js/main.js', 'js/db.js', 'js/session.js', 'js/sky.js', 'js/claude.js',
+const CACHE = 'nowness-2026.12.16';
+const SHELL = ['./', 'index.html', 'styles.css', 'js/main.js', 'js/db.js', 'js/session.js', 'js/sky.js', 'js/claude.js', 'js/version.js',
   'manifest.webmanifest', 'icons/icon.svg', 'icons/icon-192.png'];
 
 self.addEventListener('install', e => { e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL))); self.skipWaiting(); });
@@ -12,7 +12,8 @@ self.addEventListener('activate', e => {
 self.addEventListener('fetch', e => {
   const url = new URL(e.request.url);
   if (e.request.method !== 'GET' || url.origin !== location.origin) return;
-  e.respondWith(fetch(e.request).then(r => {
+  if (url.pathname.endsWith('/version.json')) return; // always ask the network
+  e.respondWith(fetch(e.request, { cache: 'no-cache' }).then(r => {
     const copy = r.clone();
     caches.open(CACHE).then(c => c.put(e.request, copy));
     return r;

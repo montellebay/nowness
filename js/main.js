@@ -2,6 +2,7 @@ import { applySky, lightWords } from './sky.js';
 import { Listening, liveWordsSupported } from './session.js';
 import * as db from './db.js';
 import { tidy } from './claude.js';
+import { VERSION } from './version.js';
 
 const $ = id => document.getElementById(id);
 const body = document.body;
@@ -468,4 +469,46 @@ addEventListener('pagehide', () => { if (listening) finish(); });
 
 if ('serviceWorker' in navigator && location.protocol === 'https:') {
   navigator.serviceWorker.register('sw.js').catch(() => {});
+}
+
+// ---------- version and refresh ----------
+// The app's version is its release date (2026.12.16, then 2026.12.16.2 …), kept in js/version.js and version.json.
+const newer = (a, b) => {   // is a newer than b?
+  const x = a.split('.').map(Number), y = b.split('.').map(Number);
+  for (let i = 0; i < Math.max(x.length, y.length); i++) if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0);
+  return false;
+};
+async function latestVersion() {
+  try { return (await (await fetch('version.json?' + Date.now(), { cache: 'no-store' })).json()).version; } catch { return null; }
+}
+function versionLine(text, fresh) {
+  $('versionText').textContent = text;
+  $('versionLine').classList.toggle('fresh', !!fresh);
+}
+async function checkVersion() {
+  const v = await latestVersion();
+  if (v && newer(v, VERSION)) versionLine(`version ${VERSION} · ${v} is ready`, true);
+  return v;
+}
+async function hardRefresh() {
+  if (listening) return;
+  versionLine('checking…');
+  const v = await latestVersion();
+  try { sessionStorage.setItem('nowness.was', VERSION); sessionStorage.setItem('nowness.saw', v || ''); } catch {}
+  try {
+    const regs = await navigator.serviceWorker?.getRegistrations() || [];
+    await Promise.all(regs.map(r => r.update().catch(() => {})));
+    for (const k of await caches.keys()) await caches.delete(k);
+  } catch {}
+  location.reload();
+}
+$('refreshBtn').onclick = hardRefresh;
+{
+  let was = null, saw = null;
+  try { was = sessionStorage.getItem('nowness.was'); saw = sessionStorage.getItem('nowness.saw'); sessionStorage.removeItem('nowness.was'); } catch {}
+  if (was && was !== VERSION) versionLine(`updated to ${VERSION}`, true);
+  else if (was && saw && newer(saw, VERSION)) versionLine(`version ${VERSION} · ${saw} is still on its way, try again in a minute`, true);
+  else if (was) versionLine(`version ${VERSION} · already the newest`);
+  else { versionLine(`version ${VERSION}`); checkVersion(); }
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) checkVersion(); });
 }
