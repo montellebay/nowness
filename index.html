@@ -1,0 +1,129 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+<meta name="theme-color" content="#7fb2e5">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Nowness">
+<title>Nowness</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icons/icon-180.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500&family=Instrument+Serif:ital@0;1&display=swap">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+
+<!-- The now: a card is already open. -->
+<main id="now" class="view">
+  <header class="when">
+    <p id="nowTime" class="small"></p>
+    <h1 id="nowWords">the light is here</h1>
+  </header>
+
+  <section class="stage">
+    <button id="sun" class="sun" aria-label="Begin thinking out loud"><span class="core"></span></button>
+    <p id="hint" class="hint">tap the sun and think out loud</p>
+    <p id="clock" class="small clock" hidden></p>
+  </section>
+
+  <section id="live" class="live" aria-live="polite" hidden></section>
+  <p id="note" class="small note" hidden></p>
+
+  <nav id="during" class="during" hidden>
+    <button id="restBtn" class="pill">rest</button>
+    <button id="markBtn" class="pill" aria-label="Mark this moment">mark</button>
+    <button id="doneBtn" class="pill strong">done</button>
+  </nav>
+
+  <footer id="nowFoot" class="foot">
+    <button id="earlierBtn" class="link">earlier</button>
+    <button id="writeBtn" class="link">write instead</button>
+    <button id="settingsBtn" class="link" aria-label="Settings">settings</button>
+  </footer>
+</main>
+
+<!-- Afterwards: one card, heard and kept. -->
+<main id="card" class="view" hidden>
+  <header class="when">
+    <button id="backBtn" class="link small">back to now</button>
+    <p id="cardTime" class="small"></p>
+    <h1 id="cardWords"></h1>
+  </header>
+
+  <section id="player" class="player">
+    <button id="playBtn" class="play" aria-label="Play"><span></span></button>
+    <div class="track"><input id="scrub" type="range" min="0" max="1000" value="0" aria-label="Position"><div id="markDots" class="dots"></div></div>
+    <span id="pos" class="small">0:00</span>
+  </section>
+
+  <div class="layers" role="tablist">
+    <button id="layerSpoken" class="tab on" role="tab">as spoken</button>
+    <button id="layerTidy" class="tab" role="tab" hidden>tidied</button>
+    <span class="grow"></span>
+    <button id="fixBtn" class="pill">fix words</button>
+  </div>
+
+  <article id="words" class="words" spellcheck="true"></article>
+  <textarea id="typed" class="typed" placeholder="write what is here…" rows="3" hidden></textarea>
+
+  <label class="margin">
+    <span class="small">margin</span>
+    <textarea id="margin" rows="2" placeholder="a tag, a focus, a hint for later"></textarea>
+  </label>
+
+  <div class="actions">
+    <button id="moreBtn" class="pill strong">keep talking</button>
+    <button id="tidyBtn" class="pill">tidy with Claude</button>
+    <button id="againBtn" class="pill" aria-pressed="false">listen again later</button>
+  </div>
+  <p id="cardNote" class="small note" hidden></p>
+
+  <footer class="foot">
+    <button id="forgetBtn" class="link">let this one go</button>
+    <button id="newBtn" class="link">a new moment</button>
+  </footer>
+</main>
+
+<!-- Earlier moments (simple for now; the ink scroll comes later). -->
+<main id="earlier" class="view" hidden>
+  <header class="when">
+    <button id="earlierBack" class="link small">back to now</button>
+    <h1>earlier</h1>
+  </header>
+  <ol id="list" class="list"></ol>
+</main>
+
+<dialog id="settings" class="sheet">
+  <form method="dialog">
+    <h2>settings</h2>
+    <label class="row"><input type="checkbox" id="optLive" checked> show words while I speak</label>
+    <label class="row"><input type="checkbox" id="optClock"> show how long I've been talking</label>
+    <label class="field">language of speech <input id="optLang" placeholder="en-US" autocomplete="off"></label>
+    <label class="field">Claude API key, for tidying <input id="optKey" type="password" autocomplete="off" placeholder="sk-ant-…"></label>
+    <p class="small">The key stays in this browser only and is sent only to Anthropic when you tap tidy.</p>
+    <p class="small">Live words use your phone's own speech service (on Android, Google; on iPhone, Apple). Your recording itself never leaves this phone unless you export it.</p>
+    <div class="actions">
+      <button type="button" id="exportBtn" class="pill">export everything</button>
+      <button value="close" class="pill strong">close</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="confirm" class="sheet">
+  <form method="dialog">
+    <p id="confirmText"></p>
+    <div class="actions">
+      <button value="no" class="pill">keep it</button>
+      <button value="yes" class="pill strong">let it go</button>
+    </div>
+  </form>
+</dialog>
+
+<script type="module" src="js/main.js"></script>
+</body>
+</html>

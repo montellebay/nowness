@@ -1,0 +1,89 @@
+// Local storage for cards and their raw audio (IndexedDB).
+// Nothing here organizes anything: a card is a moment, kept as it was made.
+
+const DB_NAME = 'nowness';
+const VERSION = 1;
+let dbp;
+
+function open() {
+  if (dbp) return dbp;
+  dbp = new Promise((resolve, reject) => {
+    const req = indexedDB.open(DB_NAME, VERSION);
+    req.onupgradeneeded = () => {
+      const db = req.result;
+      if (!db.objectStoreNames.contains('cards')) {
+        db.createObjectStore('cards', { keyPath: 'id' }).createIndex('createdAt', 'createdAt');
+      }
+      if (!db.objectStoreNames.contains('audio')) db.createObjectStore('audio', { keyPath: 'id' });
+    };
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error);
+  });
+  return dbp;
+}
+
+async function tx(store, mode, fn) {
+  const db = await open();
+  return new Promise((resolve, reject) => {
+    const t = db.transaction(store, mode);
+    const s = t.objectStore(store);
+    let out;
+    Promise.resolve(fn(s)).then(r => { out = r; });
+    t.oncomplete = () => resolve(out);
+    t.onerror = () => reject(t.error);
+    t.onabort = () => reject(t.error);
+  });
+}
+
+const req2p = r => new Promise((res, rej) => { r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); });
+
+export const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+
+export function newCard() {
+  const now = Date.now();
+  return {
+    id: uid(),
+    kind: 'moment',
+    createdAt: now,          // when the card was opened (the "now")
+    updatedAt: now,
+    margin: '',              // the side note: tags, focus, processing hints. Text only.
+    recordings: [],          // [{id, mime, startedAt, duration, marks:[ms]}]; raw audio lives in the audio store
+    transcript: {
+      live: [],              // raw words as heard live: [{rec, t, text, source}]
+      edited: null,          // the person's own fixes: same shape as live, or null if untouched
+      tidy: null,            // {text, model, at}: optional AI tidy layer, never replaces the others
+    },
+    retranscribe: false,     // "listen again later with a better ear"
+    text: '',                // typed main content, if any
+  };
+}
+
+export const saveCard = card => tx('cards', 'readwrite', s => { card.updatedAt = Date.now(); s.put(card); });
+export const getCard = id => tx('cards', 'readonly', s => req2p(s.get(id)));
+export const deleteCard = async id => {
+  const card = await getCard(id);
+  await tx('cards', 'readwrite', s => s.delete(id));
+  if (card) await tx('audio', 'readwrite', s => card.recordings.forEach(r => s.delete(r.id)));
+};
+export const allCards = () => tx('cards', 'readonly', s => req2p(s.getAll()))
+  .then(a => a.sort((x, y) => y.createdAt - x.createdAt));
+
+export const putAudio = (id, blob) => tx('audio', 'readwrite', s => { s.put({ id, blob }); });
+export const getAudio = id => tx('audio', 'readonly', s => req2p(s.get(id))).then(r => r?.blob);
+
+// Export everything as one JSON file, audio inlined as data URLs, so other apps and agents can read it.
+export async function exportAll() {
+  const cards = await allCards();
+  const out = { format: 'nowness/1', exportedAt: new Date().toISOString(), cards: [] };
+  for (const c of cards) {
+    const recs = [];
+    for (const r of c.recordings) {
+      const blob = await getAudio(r.id);
+      recs.push({ ...r, data: blob ? await blobToDataURL(blob) : null });
+    }
+    out.cards.push({ ...c, recordings: recs });
+  }
+  return new Blob([JSON.stringify(out, null, 1)], { type: 'application/json' });
+}
+
+const blobToDataURL = b => new Promise(res => { const f = new FileReader(); f.onload = () => res(f.result); f.readAsDataURL(b); });
