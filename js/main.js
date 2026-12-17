@@ -122,7 +122,29 @@ let listening = null;
 let appendTo = null;          // "keep talking" adds to this card
 let sessionPhotos = [];       // photos taken during this talk: [{id, blob, takenAt, t}]
 
-async function keep(c = card) { await db.saveCard(c); if (c === card) saved = true; }
+// A card is kept only once something is in it; an emptied card is removed.
+const isEmpty = c => !c.recordings.length && !(c.photos || []).length && !(c.text || '').trim() && !(c.margin || '').trim();
+async function keep(c = card) {
+  if (isEmpty(c)) {
+    await db.deleteCard(c.id);
+    if (c === card) saved = false;
+    return;
+  }
+  await db.saveCard(c);
+  if (c === card) saved = true;
+}
+
+// The open card stays open until it is settled: talking again adds to it.
+function renderOpenLine() {
+  const show = saved && !card.settledAt && !isEmpty(card);
+  const el = $('openLine');
+  el.hidden = !show;
+  if (!show) return;
+  const dur = card.recordings.reduce((s, r) => s + r.duration, 0);
+  const n = card.photos?.length || 0;
+  el.textContent = ['this moment is still open', dur ? mmss(dur) : '', n ? `${n} photo${n > 1 ? 's' : ''}` : ''].filter(Boolean).join(' · ');
+}
+$('openLine').onclick = () => go('card-' + card.id);
 
 function showNote(text, el = $('note')) {
   el.textContent = text;
@@ -160,6 +182,7 @@ async function begin() {
   }
   body.classList.add('listening');
   $('live').hidden = false;
+  $('live').dataset.html = '';
   $('live').innerHTML = settings.live && !liveWordsSupported
     ? '<p class="interim">this browser cannot show words as you speak. your voice is being kept.</p>' : '';
   $('during').hidden = false;
@@ -174,11 +197,20 @@ function renderLive(words = listening?.words || []) {
   const items = [...list, ...sessionPhotos.map(p => ({ kind: 'p', rec: 'now', id: p.id, t: p.t }))]
     .sort((a, b) => a.t - b.t || (a.kind === 'p' ? -1 : 1));
   if (!items.length && el.innerHTML) return;
-  el.innerHTML = paragraphs(items).map(p => p[0][0].kind === 'p'
+  // Follow the newest words only if the reader is already at the end (they may have scrolled up to look back).
+  const follow = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
+  const html = paragraphs(items).map(p => p[0][0].kind === 'p'
     ? shot(p[0][0].id)
     : '<p>' + p.map(([w], k) => (k ? gap(p[k - 1][0].text, w.text) : '') + `<span class="${w.final ? '' : 'interim'}">${esc(w.text)}</span>`).join('') + '</p>').join('');
-  fillPhotos(el);
-  el.scrollTop = el.scrollHeight;
+  if (html === el.dataset.html) return;
+  el.dataset.html = html;
+  el.innerHTML = html;
+  for (const img of el.querySelectorAll('img[data-photo]')) {
+    const u = photoURLs.get(img.dataset.photo);
+    if (u) img.src = u;
+    img.onload = () => { if (follow) el.scrollTo({ top: el.scrollHeight, behavior: 'smooth' }); };
+  }
+  if (follow) requestAnimationFrame(() => el.scrollTo({ top: el.scrollHeight, behavior: 'smooth' }));
 }
 
 // Photos on the open card before (or while) talking.
@@ -273,10 +305,7 @@ $('markBtn').onclick = () => {
 $('doneBtn').onclick = finish;
 setInterval(() => { if (listening && settings.clock) $('clock').textContent = mmss(listening.now()); }, 500);
 
-$('writeBtn').onclick = async () => {
-  await keep();
-  go('card-' + card.id, { write: true });
-};
+$('writeBtn').onclick = () => go('card-' + card.id, { write: true });
 $('earlierBtn').onclick = () => go('earlier');
 
 // ---------- afterwards ----------
@@ -288,7 +317,7 @@ let recIdx = 0, audioURL = null;
 function phrasesOf(c) { return c.transcript.edited || c.transcript.live; }
 
 async function showCard(id, opts = {}) {
-  const c = await db.getCard(id);
+  const c = id === card.id ? card : await db.getCard(id);
   if (!c) return go('now');
   c.photos ||= [];
   open = c;
@@ -514,16 +543,30 @@ $('confirm').addEventListener('close', async () => {
   go('now');
 });
 
-$('newBtn').onclick = () => fresh();
-$('backBtn').onclick = () => fresh();
-function fresh() {
-  if (saved) { card = db.newCard(); saved = false; }
+// Finish the card for now. It can be reopened from earlier and added to.
+$('settleBtn').onclick = async () => {
+  if (editing) { readEdits(); editing = false; }
+  stopAudio();
+  const c = open;
+  if (!isEmpty(c)) {
+    c.settledAt = Date.now();
+    await keep(c);
+  }
+  if (c === card) { card = db.newCard(); saved = false; }
   go('now');
-}
+  if (!isEmpty(c)) {
+    showNote('it has settled into the light');
+    setTimeout(() => showNote(''), 3500);
+  }
+};
+let cameFrom = 'now';
+$('backBtn').onclick = () => go(cameFrom);
 
 // ---------- earlier ----------
 async function showEarlier() {
-  const cards = await db.allCards();
+  const all = await db.allCards();
+  const cards = all.filter(c => !isEmpty({ photos: [], ...c }) || c.id === card.id);
+  for (const c of all) if (!cards.includes(c)) db.deleteCard(c.id);  // clear empty cards kept by older versions
   let day = '';
   $('list').innerHTML = cards.length ? cards.map(c => {
     const d = new Date(c.createdAt);
@@ -533,7 +576,7 @@ async function showEarlier() {
     const words = (joinWords(phrasesOf(c)) || c.text || c.margin || 'a moment without words').slice(0, 220);
     const dur = c.recordings.reduce((s, r) => s + r.duration, 0);
     const n = c.photos?.length || 0;
-    const bits = [fmtTime(d), dur ? mmss(dur) : '', n ? `${n} photo${n > 1 ? 's' : ''}` : '', c.retranscribe ? 'to listen again' : '', c.margin ? esc(c.margin) : ''].filter(Boolean).join(' · ');
+    const bits = [fmtTime(d), dur ? mmss(dur) : '', n ? `${n} photo${n > 1 ? 's' : ''}` : '', c.settledAt ? '' : 'still open', c.retranscribe ? 'to listen again' : '', c.margin ? esc(c.margin) : ''].filter(Boolean).join(' · ');
     return `${head}<li class="item"><button data-id="${esc(c.id)}"><span class="small">${bits}</span><span class="first">${esc(words)}</span></button><button class="letgo" data-go="${esc(c.id)}" aria-label="Let this one go">let go</button></li>`;
   }).join('') : '<li class="small">nothing yet. the first moment is the one you are in.</li>';
 }
@@ -604,9 +647,13 @@ function go(view, opts = {}) {
   if (location.hash === h) route(); else location.hash = h;
 }
 
+let lastView = 'now';
 function route() {
   const h = location.hash.slice(1) || 'now';
   const opts = pending; pending = {};
+  if (h.startsWith('card-') && !lastView.startsWith('card-')) cameFrom = lastView === 'earlier' ? 'earlier' : 'now';
+  if (lastView.startsWith('card-') && !h.startsWith('card-') && open && isEmpty(open)) keep(open);
+  lastView = h === 'listen' ? 'now' : h;
   if (!h.startsWith('card-')) { stopAudio(); }
   $('now').hidden = !(h === 'now' || h === 'listen');
   $('card').hidden = !h.startsWith('card-');
@@ -614,7 +661,7 @@ function route() {
   window.scrollTo(0, 0);
   if (h.startsWith('card-')) showCard(h.slice(5), opts);
   if (h === 'earlier') showEarlier();
-  if (h === 'now' || h === 'listen') renderNowPhotos();
+  if (h === 'now' || h === 'listen') { renderNowPhotos(); renderOpenLine(); }
   if (h === 'listen') {
     // From a home-screen or lock-screen shortcut: start right away if the browser lets us.
     history.replaceState(null, '', '#now');
@@ -622,7 +669,15 @@ function route() {
   }
 }
 addEventListener('hashchange', route);
-route();
+// Coming back soon after: the card that was still open is still the now.
+db.allCards().then(cs => {
+  const last = cs.find(c => !isEmpty({ photos: [], ...c }));
+  if (last && !last.settledAt && Date.now() - last.updatedAt < 30 * 60 * 1000 && !saved && !listening) {
+    last.photos ||= [];
+    card = last;
+    saved = true;
+  }
+}).catch(() => {}).finally(route);
 
 // Leaving mid-thought: keep what we have.
 addEventListener('pagehide', () => { if (listening) finish(); });

@@ -29,6 +29,7 @@
     <button id="sun" class="sun" aria-label="Begin speaking"><span class="core"></span></button>
     <p id="hint" class="hint">touch the light</p>
     <p id="clock" class="small clock" hidden></p>
+    <button id="openLine" class="link small openline" hidden></button>
   </section>
 
   <div id="nowPhotos" class="strip" hidden></div>
@@ -54,7 +55,7 @@
 <!-- Afterwards: one card, heard and kept. -->
 <main id="card" class="view" hidden>
   <header class="when">
-    <button id="backBtn" class="link small">back to now</button>
+    <button id="backBtn" class="link small">back</button>
     <p id="cardTime" class="small"></p>
     <h1 id="cardWords"></h1>
   </header>
@@ -80,7 +81,7 @@
   </label>
 
   <div class="actions">
-    <button id="moreBtn" class="pill strong">keep talking</button>
+    <button id="moreBtn" class="pill">keep talking</button>
     <button id="addPhotoBtn" class="pill">add a photo</button>
     <button id="againBtn" class="pill" aria-pressed="false">listen again later</button>
   </div>
@@ -88,7 +89,7 @@
 
   <footer class="foot">
     <button id="forgetBtn" class="link">let this one go</button>
-    <button id="newBtn" class="link">a new moment</button>
+    <button id="settleBtn" class="pill strong">let it settle</button>
   </footer>
 </main>
 

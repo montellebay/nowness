@@ -11,6 +11,7 @@ Everything lives on the phone in IndexedDB (`nowness` database). **Settings → 
     "kind": "moment",
     "createdAt": 1797463322391,      // when the card opened (epoch ms)
     "updatedAt": 1797463328964,
+    "settledAt": 1797463400000,       // when the person said "let it settle"; absent while the card is still open
     "text": "",                        // typed main content, if any
     "margin": "river, slowness",       // side note: tags, focus, processing hints (text only)
     "retranscribe": false,             // person asked for a better transcription later

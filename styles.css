@@ -65,8 +65,12 @@ body.listening .sun .core { opacity: .95; }
 body.resting .sun { opacity: .45; animation: breathe 7s ease-in-out infinite; }
 body.listening .when h1 { font-size: 28px; }
 
+/* While listening the screen holds still: words scroll inside their own area, the buttons stay put. */
+body.listening { overflow: hidden; }
+body.listening #now { height: 100dvh; min-height: 0; }
+body.listening .during, body.listening .when, body.listening .stage { flex: none; }
 .live {
-  flex: 1; overflow-y: auto; font: 26px/1.35 var(--serif);
+  flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; font: 26px/1.35 var(--serif);
   -webkit-mask-image: linear-gradient(transparent, #000 44px);
   mask-image: linear-gradient(transparent, #000 44px);
   padding-top: 44px; scroll-behavior: smooth;
@@ -74,6 +78,8 @@ body.listening .when h1 { font-size: 28px; }
 .live p { margin: 0 0 .6em; }
 .live .interim { color: var(--soft); }
 .note { text-align: center; }
+.openline { justify-self: center; text-decoration: underline; text-underline-offset: 3px; }
+body.listening .openline { display: none; }
 .during { display: flex; gap: 10px; justify-content: center; flex-wrap: wrap; }
 .foot { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; }
 body.listening #nowFoot, body.listening #versionLine { display: none; }
