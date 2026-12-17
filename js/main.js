@@ -4,6 +4,8 @@ import { takePhoto } from './camera.js';
 import * as db from './db.js';
 import { VERSION } from './version.js';
 import { readPhoto, MODEL } from './claude.js';
+import { asTemplate, unpackVibe, communityList, fetchCommunityVibe, freeURLs } from './vibes.js';
+import { openMaker, closeMaker } from './maker.js';
 
 const $ = id => document.getElementById(id);
 const body = document.body;
@@ -73,7 +75,15 @@ async function imageSize(blob) {
 }
 
 // The template in use: its colours, drawings and wording.
+// Vibes made on this phone sit beside ours; they are read from storage as the app starts.
+let customs = [];
+const findTpl = id => customs.find(t => t.id === id) || getTemplate(id);
 let T = getTemplate(settings.template);
+async function loadVibes() {
+  try { customs = (await db.allVibes()).map(asTemplate); } catch { customs = []; }
+  if (settings.template !== T.id) { const t = findTpl(settings.template); if (t.id === settings.template) { T = t; tick(); render(); } }
+  else if (T.custom) { T = findTpl(T.id); tick(); render(); }
+}
 
 // ---------- the card ----------
 // There is always exactly one card in view. Blank, it is only the light. Speaking, photos and writing fill it.
@@ -650,21 +660,84 @@ $('exportBtn').onclick = async () => {
   setTimeout(() => URL.revokeObjectURL(a.href), 5000);
 };
 
-// ---------- templates ----------
+// ---------- vibes ----------
+const tplButton = t => `<button type="button" class="tpl" data-tpl="${esc(t.id)}" aria-pressed="${t.id === T.id}">${thumb(t)}<b>${esc(t.name)}</b><span class="small">${esc(t.blurb)}</span></button>`;
 function renderTemplates() {
-  $('tplList').innerHTML = TEMPLATES.map(t =>
-    `<button type="button" class="tpl" data-tpl="${t.id}" aria-pressed="${t.id === T.id}">${thumb(t)}<b>${esc(t.name)}</b><span class="small">${esc(t.blurb)}</span></button>`).join('');
+  $('tplList').innerHTML = TEMPLATES.map(tplButton).join('')
+    + (customs.length ? `<h3 class="tplhead">yours</h3>` + customs.map(t => `<div class="tplmine">${tplButton(t)}<button type="button" class="link small" data-edit="${esc(t.id)}">change</button></div>`).join('') : '');
 }
 $('tplBtn').onclick = () => { renderTemplates(); $('templates').showModal(); };
-$('tplList').onclick = e => {
-  const id = e.target.closest('[data-tpl]')?.dataset.tpl;
-  if (!id) return;
-  T = getTemplate(id);
+function wear(id) {
+  T = findTpl(id);
   settings.template = T.id;
   saveSettings();
   tick();
   render();
+}
+$('tplList').onclick = async e => {
+  const ed = e.target.closest('[data-edit]')?.dataset.edit;
+  if (ed) { $('templates').close(); const vibe = await db.getVibe(ed); if (vibe) { openMaker(vibe, makerHooks); go('make'); } return; }
+  const id = e.target.closest('[data-tpl]')?.dataset.tpl;
+  if (!id) return;
+  wear(id);
   renderTemplates();
+};
+$('tplMake').onclick = () => { $('templates').close(); openMaker(null, makerHooks); go('make'); };
+$('tplImport').onclick = () => $('vibeFile').click();
+$('vibeFile').onchange = async () => {
+  const f = $('vibeFile').files?.[0];
+  $('vibeFile').value = '';
+  if (!f) return;
+  try {
+    const vibe = await unpackVibe(await f.text(), 'file');
+    await db.putVibe(vibe);
+    await loadVibes();
+    wear(vibe.id);
+    renderTemplates();
+    $('tplNote').textContent = `“${vibe.name}” is here, and you are wearing it.`;
+  } catch (err) { $('tplNote').textContent = err.message || 'that file could not be read'; }
+  $('tplNote').hidden = false;
+};
+// More vibes, made by others and approved, from the community list published with the app.
+$('tplFind').onclick = async () => {
+  $('templates').close();
+  $('community').showModal();
+  const list = $('comList');
+  list.innerHTML = '<p class="small">looking…</p>';
+  try {
+    const vibes = await communityList();
+    const have = new Set((await db.allVibes()).map(x => x.from?.id).filter(Boolean));
+    list.innerHTML = vibes.length ? vibes.map(x => `<div class="tpl com"><span class="thumb" style="background:center/cover url('${esc(x.thumb || '')}')"></span><b>${esc(x.name)}</b>
+      <span class="small">${esc(x.blurb || '')}${x.by ? ' · by ' + esc(x.by) : ''}</span>
+      <button type="button" class="pill" data-get="${esc(x.id)}" ${have.has(x.id) ? 'disabled' : ''}>${have.has(x.id) ? 'you have it' : 'add'}</button></div>`).join('')
+      : '<p class="small">nothing here yet. vibes people share appear here once they are approved.</p>';
+    list.onclick = async e => {
+      const b = e.target.closest('[data-get]');
+      if (!b) return;
+      b.disabled = true; b.textContent = 'bringing it…';
+      try {
+        const vibe = await fetchCommunityVibe(vibes.find(x => x.id === b.dataset.get));
+        vibe.from.id = b.dataset.get;
+        await db.putVibe(vibe);
+        await loadVibes();
+        wear(vibe.id);
+        b.textContent = 'wearing it';
+      } catch (err) { b.textContent = 'could not bring it'; b.disabled = false; }
+    };
+  } catch { list.innerHTML = '<p class="small">the list could not be reached. are you online?</p>'; }
+};
+
+const makerHooks = {
+  back: () => go('now'),
+  saved: async vibe => { freeURLs(vibe.id); await loadVibes(); if (T.id === vibe.id) { T = findTpl(vibe.id); applyTemplate(T); render(); } },
+  wear: id => { wear(id); go('now'); },
+  deleted: async id => {
+    freeURLs(id);
+    if (T.id === id) wear('sky');
+    await loadVibes();
+    closeMaker();
+    go('now');
+  },
 };
 
 // ---------- views ----------
@@ -681,12 +754,18 @@ async function route() {
     h = 'now';
   }
   if (h === 'earlier' && listening) await finish();
+  if (h === 'make' && listening) await finish();
   if (h !== 'now' && h !== 'listen') stopAudio(true);
-  $('card').hidden = h === 'earlier';
+  if (h !== 'make' && $('maker').childElementCount) { await closeMaker(); $('maker').innerHTML = ''; }
+  if (h === 'make' && !$('maker').childElementCount) openMaker(null, makerHooks);
+  $('card').hidden = h === 'earlier' || h === 'make';
   $('earlier').hidden = h !== 'earlier';
+  $('maker').hidden = h !== 'make';
+  body.classList.toggle('making', h === 'make');
   body.classList.toggle('past', h === 'earlier');
   if (h !== 'earlier' && scrollTopNext) { scrollTopNext = false; $('flow').scrollTop = 0; }
-  if (h === 'earlier') { window.scrollTo(0, 0); showEarlier(); }
+  if (h === 'earlier' || h === 'make') window.scrollTo(0, 0);
+  if (h === 'earlier') showEarlier();
   if (h === 'listen') {
     // From a home-screen or lock-screen shortcut: start right away if the browser lets us.
     history.replaceState(null, '', '#now');
@@ -699,6 +778,7 @@ addEventListener('hashchange', route);
 tick();
 renderLang();
 render();
+loadVibes();
 db.allCards().then(cs => {
   const last = cs.find(c => !isEmpty({ photos: [], ...c }));
   if (last && !last.settledAt && Date.now() - last.updatedAt < 30 * 60e3 && isEmpty(card) && !listening) setCard(last);

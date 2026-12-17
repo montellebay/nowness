@@ -8,12 +8,12 @@ const hourly = list => (d = new Date()) => { const h = d.getHours() + d.getMinut
 // and a quieter painting of the same place sits behind the card once there are words.
 const paint = id => ({ art: `art/${id}` });
 
-// The words on the buttons are the same in every mood, so the controls are easy to follow.
-// Only the title and the prompt under the light change with the mood.
-const PLAIN = { listening: 'listening', resting: 'resting', rest: 'rest', keepGoing: 'keep going', photo: 'photo', write: 'write',
+// The words on the buttons are the same in every vibe, so the controls are easy to follow.
+// Only the title and the prompt under the light change with the vibe.
+export const PLAIN = { listening: 'listening', resting: 'resting', rest: 'rest', keepGoing: 'keep going', photo: 'photo', write: 'write',
   settle: 'let it settle', letGo: 'let go', settled: 'it has settled', earlier: 'earlier' };
 
-// ---------- the moods ----------
+// ---------- the vibes ----------
 export const TEMPLATES = [
   {
     id: 'sky', name: 'Sky', blurb: 'the light of the hour',
@@ -69,18 +69,23 @@ export const TEMPLATES = [
 export const getTemplate = id => TEMPLATES.find(t => t.id === id) || TEMPLATES[0];
 export const say = (v, d) => typeof v === 'function' ? v(d) : v;
 
-const VARS = ['--top', '--bottom', '--sun', '--glow', '--ink', '--display', '--sans', '--display-style', '--display-weight', '--display-scale', '--display-case'];
+const VARS = ['--top', '--bottom', '--sun', '--glow', '--ink', '--display', '--sans', '--serif', '--display-style', '--display-weight', '--display-scale', '--display-case', '--accent', '--accent-ink', '--kai'];
 let drawn = '';
 // Put a template on the page. Called again as the hour moves, which only the Sky needs.
 export function applyTemplate(t, date = new Date()) {
   const root = document.documentElement, r = root.style;
-  if (drawn !== t.id) {
-    drawn = t.id;
+  const key = t.id + (t.images?.cover || '');
+  if (drawn !== key) {
+    drawn = key;
     VARS.forEach(v => r.removeProperty(v));
     root.dataset.tpl = t.id;
-    root.dataset.paint = t.art ? '1' : '';
-    document.getElementById('scene').innerHTML = t.art
-      ? `<div class="paint cover" style="background-image:url(${t.art}-cover.jpg)"></div><div class="paint card" style="background-image:url(${t.art}-card.jpg)"></div>`
+    // A painted vibe: ours in art/, or someone's own pictures (t.images, kept on the phone).
+    const pic = t.images || (t.art && { cover: `${t.art}-cover.jpg`, card: `${t.art}-card.jpg` });
+    root.dataset.paint = pic ? '1' : '';
+    root.dataset.custom = t.custom ? '1' : '';
+    root.dataset.lightcover = t.lightCover ? '1' : '';
+    document.getElementById('scene').innerHTML = pic
+      ? `<div class="paint cover" style="background-image:url('${pic.cover}')"></div><div class="paint card" style="background-image:url('${pic.card}')"></div>`
       : '';
     const sun = document.getElementById('sun');
     sun.innerHTML = t.orb || '<span class="core"></span>';
@@ -95,14 +100,17 @@ export function applyTemplate(t, date = new Date()) {
     if (f.weight) r.setProperty('--display-weight', f.weight);
     if (f.scale) r.setProperty('--display-scale', f.scale);
     if (f.caps) r.setProperty('--display-case', 'uppercase');
+    if (f.words) r.setProperty('--serif', f.words);
+    if (f.kai) r.setProperty('--kai', f.kai);
+    if (t.colors?.accent) { r.setProperty('--accent', t.colors.accent); r.setProperty('--accent-ink', t.colors.accentInk || '#fff'); }
   }
   if (!t.colors) return applySky(date);
-  for (const [k, v] of Object.entries(t.colors)) r.setProperty('--' + k, v);
+  for (const k of ['top', 'bottom', 'sun', 'glow', 'ink']) if (t.colors[k]) r.setProperty('--' + k, t.colors[k]);
   document.querySelector('meta[name=theme-color]')?.setAttribute('content', t.colors.top);
   root.dataset.night = t.night ? '1' : '';
 }
 
 // A small picture of a template, for the picker.
-export const thumb = t => t.art
-  ? `<span class="thumb" style="background:center/cover url(${t.art}-thumb.jpg)"></span>`
+export const thumb = t => t.images || t.art
+  ? `<span class="thumb" style="background:center/cover url('${t.images ? t.images.thumb : t.art + '-thumb.jpg'}')"></span>`
   : `<span class="thumb skythumb" style="background:linear-gradient(${t.swatch.join(',')})"><i></i></span>`;
