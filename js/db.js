@@ -56,7 +56,7 @@ export function newCard() {
       edited: null,          // the person's own fixes: same shape as live, or null if untouched
       tidy: null,            // {text, model, at}: optional AI tidy layer, never replaces the others
     },
-    retranscribe: false,     // "listen again later with a better ear"
+    retranscribe: false,     // marked to retranscribe later with a better model
     text: '',                // typed main content, if any
   };
 }
