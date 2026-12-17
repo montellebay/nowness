@@ -3,7 +3,8 @@
   --soft: color-mix(in srgb, var(--ink) 62%, transparent);
   --faint: color-mix(in srgb, var(--ink) 14%, transparent);
   --veil: color-mix(in srgb, var(--sun) 38%, transparent);
-  --serif: 'Instrument Serif', 'Iowan Old Style', Georgia, 'Noto Serif SC', 'Songti SC', serif;
+  --serif: 'Cormorant Garamond', 'Iowan Old Style', Georgia, 'LXGW WenKai', 'LXGW WenKai TC', 'Songti SC', serif;
+  --kai: 'LXGW WenKai', 'LXGW WenKai TC', 'Kaiti SC', 'STKaiti', 'Noto Serif SC', serif;
   --sans: 'Instrument Sans', system-ui, -apple-system, sans-serif;
   --level: 0;
 }
@@ -30,8 +31,8 @@ button { cursor: pointer; }
   display: flex; flex-direction: column; gap: 18px;
 }
 .small { font-size: 14px; color: var(--soft); margin: 0; }
-h1 { font: 400 clamp(34px, 9vw, 48px)/1.05 var(--serif); margin: 6px 0 0; letter-spacing: -.01em; }
-h2 { font: 400 30px/1.1 var(--serif); margin: 0 0 12px; }
+h1 { font: italic 400 clamp(38px, 10vw, 52px)/1.05 var(--serif); margin: 6px 0 0; letter-spacing: -.01em; }
+h2 { font: italic 400 32px/1.1 var(--serif); margin: 0 0 12px; }
 
 .link { background: none; border: 0; padding: 10px 4px; color: var(--soft); font-size: 15px; min-height: 44px; }
 .link:hover { color: var(--ink); }
@@ -48,7 +49,7 @@ h2 { font: 400 30px/1.1 var(--serif); margin: 0 0 12px; }
 .when { flex: none; }
 .toprow { min-height: 36px; display: flex; align-items: center; justify-content: space-between; gap: 10px; }
 .chip { margin-left: auto; border: 1px solid var(--faint); background: var(--veil); border-radius: 999px; padding: 6px 14px; min-height: 36px; font-size: 15px; }
-body:not(.blank) .when h1 { font-size: 26px; color: var(--soft); }
+body:not(.blank) .when h1 { font-size: 29px; color: var(--soft); }
 
 /* What the card holds: words and photos in the order they came, like a page being written. */
 .flow {
@@ -58,7 +59,7 @@ body:not(.blank) .when h1 { font-size: 26px; color: var(--soft); }
   mask-image: linear-gradient(transparent, #000 14px, #000 calc(100% - 28px), transparent);
 }
 .flow > * { flex: none; }
-.words { font: 23px/1.45 var(--serif); outline: none; border-radius: 10px; }
+.words { font: 25px/1.4 var(--serif); outline: none; border-radius: 10px; }
 .words p { margin: 0 0 .7em; }
 .words .ph { border-radius: 4px; cursor: pointer; transition: background .2s; }
 .words .ph.now { background: var(--veil); box-shadow: 0 0 0 3px var(--veil); }
@@ -90,7 +91,7 @@ html[data-night='1'] .play span { border-left-color: var(--top); }
   width: 100%; border: 1px solid var(--faint); border-radius: 12px; background: var(--veil);
   padding: 12px 14px; font-size: 16px; resize: vertical;
 }
-.typed { font: 22px/1.45 var(--serif); }
+.typed { font: 24px/1.4 var(--serif); }
 .margin { display: grid; gap: 6px; }
 .actions { display: flex; gap: 10px; flex-wrap: wrap; }
 .note { text-align: center; flex: none; }
@@ -104,7 +105,7 @@ html[data-night='1'] .play span { border-left-color: var(--top); }
 #leftBtn, #rightBtn { min-width: 104px; }
 #leftBtn { grid-area: left; justify-self: end; }
 #rightBtn { grid-area: right; justify-self: start; }
-.hint { grid-area: hint; margin: 0; font: italic 16px/1.3 var(--serif); color: var(--soft); text-align: center; font-variant-numeric: tabular-nums; }
+.hint { grid-area: hint; margin: 0; font: italic 18px/1.3 var(--serif); color: var(--soft); text-align: center; font-variant-numeric: tabular-nums; }
 .sun {
   grid-area: sun; --size: 84px;
   width: var(--size); height: var(--size); border-radius: 50%; border: 0; padding: 0;
@@ -120,7 +121,7 @@ body.listening .sun { animation: none; }
 body.listening .sun .core { opacity: 1; }
 body.blank .stage { flex: 1; align-content: center; gap: 22px 14px; grid-template-columns: 1fr 1fr; grid-template-areas: "sun sun" "hint hint" "left right"; }
 body.blank .sun { --size: min(58vw, 260px); }
-body.blank .hint { font-size: 22px; }
+body.blank .hint { font-size: 25px; }
 
 .foot { flex: none; display: flex; justify-content: space-between; align-items: center; gap: 8px; }
 .version { text-align: center; }
@@ -143,7 +144,7 @@ body.blank .hint { font-size: 22px; }
 .chips .chip { margin: 0; }
 .chip.on { background: var(--ink); color: var(--bottom); border-color: var(--ink); }
 .list mark { background: var(--veil); color: inherit; border-radius: 4px; box-shadow: 0 0 0 2px var(--veil); }
-.list .first { font: 20px/1.35 var(--serif); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.list .first { font: 22px/1.35 var(--serif); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 
 /* ---------- sheets ---------- */
 .sheet {
@@ -192,9 +193,9 @@ html[data-night='1'] .sheet { background: color-mix(in srgb, var(--top) 85%, bla
 .langs legend { padding: 0; margin-bottom: 6px; }
 body.camera-open { overflow: hidden; }
 
-/* Chinese: a light Song-style serif that sits with Instrument Serif, a touch smaller and airier. */
-[lang|='zh'] { font-family: 'Noto Serif SC', 'Songti SC', 'STSong', serif; font-weight: 300; font-size: .8em; letter-spacing: .06em; line-height: 1.7; }
-[lang='zh-Hant'] { font-family: 'Noto Serif TC', 'Songti TC', serif; }
+/* Chinese: LXGW WenKai (霞鹜文楷), a soft brush-written face; its TC cut for Traditional. A touch smaller and airier. */
+[lang|='zh'] { font-family: var(--kai); font-weight: 300; font-style: normal; font-size: .8em; letter-spacing: .05em; line-height: 1.7; }
+[lang='zh-Hant'] { font-family: 'LXGW WenKai TC', var(--kai); }
 
 @media (prefers-reduced-motion: reduce) {
   .sun { animation: none !important; transition: none; transform: none; }
