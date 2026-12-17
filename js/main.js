@@ -528,24 +528,64 @@ $('confirm').addEventListener('close', async () => {
 });
 
 // ---------- earlier ----------
+// Everything a card says, for searching: spoken words, typed words, words read from photos, the afterglow.
+const cardText = c => [joinWords(phrasesOf(c)), c.text, c.margin, ...(c.photos || []).map(p => p.seen?.text)].filter(Boolean).join('\n');
+const tagsOf = c => [...new Set(((c.margin || '').match(/#[^\s#,，。]+/g) || []).map(t => t.toLowerCase()))];
+const FILTERS = { photos: ['with photos', c => (c.photos || []).length], open: ['still open', c => !c.settledAt], again: ['to listen again', c => c.retranscribe] };
+let earlier = [], pick = new Set();
+
 async function showEarlier() {
   const all = await db.allCards();
-  const cards = all.filter(c => !isEmpty(c));
-  for (const c of all) if (!cards.includes(c) && c.id !== card.id) db.deleteCard(c.id);  // clear empty cards kept by older versions
+  earlier = all.filter(c => !isEmpty(c));
+  for (const c of all) if (!earlier.includes(c) && c.id !== card.id) db.deleteCard(c.id);  // clear empty cards kept by older versions
+  $('finder').hidden = !earlier.length;
+  renderEarlier();
+}
+
+function renderEarlier() {
+  const q = $('find').value.trim().toLowerCase();
+  const terms = q.split(/\s+/).filter(Boolean);
+  // chips: quick filters that match something, then the most used #tags from afterglows
+  const counts = {};
+  for (const c of earlier) for (const t of tagsOf(c)) counts[t] = (counts[t] || 0) + 1;
+  const tags = Object.keys(counts).sort((x, y) => counts[y] - counts[x]).slice(0, 12);
+  for (const k of pick) if (!(k in FILTERS) && !tags.includes(k)) pick.delete(k);
+  const chips = [...Object.keys(FILTERS).filter(k => earlier.some(FILTERS[k][1])), ...tags];
+  $('chips').innerHTML = chips.map(k => `<button class="chip${pick.has(k) ? ' on' : ''}" data-k="${esc(k)}">${esc(FILTERS[k]?.[0] || k)}</button>`).join('');
+
+  const cards = earlier.filter(c => {
+    for (const k of pick) if (k in FILTERS ? !FILTERS[k][1](c) : !tagsOf(c).includes(k)) return false;
+    if (!terms.length) return true;
+    const hay = (cardText(c) + '\n' + fmtDay(new Date(c.createdAt))).toLowerCase();
+    return terms.every(t => hay.includes(t));
+  });
+
   let day = '';
   $('list').innerHTML = cards.length ? cards.map(c => {
     const d = new Date(c.createdAt);
     const dd = fmtDay(d);
     const head = dd !== day ? `<li><h3>${esc(dd)}</h3></li>` : '';
     day = dd;
-    const words = (joinWords(phrasesOf(c)) || c.text || c.margin || 'a moment without words').slice(0, 220);
+    const full = cardText(c).replace(/\s+/g, ' ');
+    // show the part of the card where the first search word appears
+    let at = terms.length ? full.toLowerCase().indexOf(terms[0]) : -1;
+    const from = at > 60 ? at - 40 : 0;
+    let words = esc((from ? '… ' : '') + full.slice(from, from + 220)) || 'a moment without words';
+    for (const t of terms) words = words.replace(new RegExp(esc(t).replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'gi'), m => `<mark>${m}</mark>`);
     const dur = c.recordings.reduce((s, r) => s + r.duration, 0);
     const n = c.photos?.length || 0;
     const bits = [fmtTime(d), dur ? mmss(dur) : '', n ? `${n} photo${n > 1 ? 's' : ''}` : '', c.id === card.id ? 'the one you are in' : c.settledAt ? '' : 'still open',
-      c.retranscribe ? 'to listen again' : '', c.margin ? esc(c.margin) : ''].filter(Boolean).join(' · ');
-    return `${head}<li class="item"><button data-id="${esc(c.id)}"><span class="small">${bits}</span><span class="first">${esc(words)}</span></button><button class="letgo" data-go="${esc(c.id)}" aria-label="Let this one go">let go</button></li>`;
-  }).join('') : '<li class="small">nothing yet. the first moment is the one you are in.</li>';
+      c.retranscribe ? 'to listen again' : ''].filter(Boolean).join(' · ');
+    return `${head}<li class="item"><button data-id="${esc(c.id)}"><span class="small">${bits}</span><span class="first">${words}</span></button><button class="letgo" data-go="${esc(c.id)}" aria-label="Let this one go">let go</button></li>`;
+  }).join('') : `<li class="small">${earlier.length ? 'nothing here matches. try fewer words.' : 'nothing yet. the first moment is the one you are in.'}</li>`;
 }
+$('find').oninput = renderEarlier;
+$('chips').onclick = e => {
+  const k = e.target.closest('[data-k]')?.dataset.k;
+  if (!k) return;
+  pick.has(k) ? pick.delete(k) : pick.add(k);
+  renderEarlier();
+};
 // Two taps to let a card go: the first asks "sure?", the second removes it.
 $('list').onclick = async e => {
   const x = e.target.closest('button[data-go]');

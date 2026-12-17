@@ -136,6 +136,13 @@ body.blank .hint { font-size: 22px; }
 .list .item.going { opacity: 0; }
 .list .letgo { width: auto; padding: 14px 4px 14px 12px; color: var(--soft); font-size: 14px; min-height: 44px; white-space: nowrap; }
 .list .letgo.sure { color: var(--ink); text-decoration: underline; text-underline-offset: 3px; }
+.finder { display: grid; gap: 10px; }
+.finder input { width: 100%; border: 1px solid var(--faint); border-radius: 999px; background: var(--veil); padding: 11px 18px; font-size: 16px; }
+.finder input::placeholder { color: var(--soft); }
+.chips { display: flex; gap: 8px; flex-wrap: wrap; }
+.chips .chip { margin: 0; }
+.chip.on { background: var(--ink); color: var(--bottom); border-color: var(--ink); }
+.list mark { background: var(--veil); color: inherit; border-radius: 4px; box-shadow: 0 0 0 2px var(--veil); }
 .list .first { font: 20px/1.35 var(--serif); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 
 /* ---------- sheets ---------- */

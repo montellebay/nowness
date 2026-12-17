@@ -11,8 +11,9 @@ It is a static web app (no build step, no server). Data stays on the phone in In
 - **Photos like a blog post.** "photo" opens a camera inside the app. Mid-talk, the recording keeps going and what you say next lands below the photo; when not talking, the photo starts a new stretch of listening.
 - **Read the words in a photo** (optional): with your Claude API key in settings, "read the words" on a card or a photo asks Claude to write out the text it sees (中文 and English). Only on request; the words are kept beside the photo as their own layer.
 - **Languages**: pick the languages you speak in settings; a chip switches the live words (for example English and 中文), even mid-talk.
-- **On the card**: tap a phrase to hear it from there, "fix words" to edit inline, write, a margin note, "listen again later" to queue a better transcription, "let this one go".
-- **Earlier**: every moment, newest first; tap one to open it and keep going; "let go" (two taps) removes one.
+- **On the card**: tap a phrase to hear it from there, "fix words" to edit inline, write, afterglow, "listen again later" to queue a better transcription, "let this one go".
+- **Afterglow**: a hidden-by-default note on each card for `#tags`, a focus, or notes from you or an AI agent (stored as `margin`).
+- **Earlier**: every moment, newest first; search by word, day or `#tag` (spoken, typed and photo words all count), with quick filters; tap one to open it and keep going; "let go" (two taps) removes one.
 - **Shortcuts**: install it to the home screen. On Android, long-press the icon for "Think out loud". On iPhone, make a Shortcut that opens `…/#listen`.
 - **Export**: settings → export everything (JSON with audio and photos inlined). Format: [docs/DATA.md](docs/DATA.md).
 

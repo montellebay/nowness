@@ -36,13 +36,13 @@
     <article id="words" class="words" spellcheck="true"></article>
     <div id="live" class="words live" aria-live="polite"></div>
     <label id="marginWrap" class="margin" hidden>
-      <span class="small">margin</span>
-      <textarea id="margin" rows="2" placeholder="a tag, a focus, a hint for later"></textarea>
+      <span class="small">afterglow</span>
+      <textarea id="margin" rows="2" placeholder="what lingers: #tags, a focus, a note for later, by you or your AI"></textarea>
     </label>
     <nav id="tools" class="tools">
       <button id="fixBtn" class="link small">fix words</button>
       <button id="writeLink" class="link small">write</button>
-      <button id="marginLink" class="link small">margin</button>
+      <button id="marginLink" class="link small">afterglow</button>
       <button id="againBtn" class="link small" aria-pressed="false">listen again later</button>
       <button id="readBtn" class="link small" hidden>read the words in the photo</button>
       <button id="forgetBtn" class="link small">let this one go</button>
@@ -71,6 +71,10 @@
     <button id="earlierBack" class="link small">back</button>
     <h1>earlier</h1>
   </header>
+  <div id="finder" class="finder" hidden>
+    <input id="find" type="search" placeholder="look for a word, a day, a #tag" autocomplete="off" aria-label="Search earlier moments">
+    <div id="chips" class="chips"></div>
+  </div>
   <ol id="list" class="list"></ol>
 </main>
 

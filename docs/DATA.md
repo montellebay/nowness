@@ -13,7 +13,7 @@ Everything lives on the phone in IndexedDB (`nowness` database). **Settings → 
     "updatedAt": 1797463328964,
     "settledAt": 1797463400000,       // when the person said "let it settle"; absent while the card is still open
     "text": "",                        // typed main content, if any
-    "margin": "river, slowness",       // side note: tags, focus, processing hints (text only)
+    "margin": "#river slowness",       // shown in the app as "afterglow": free text for #tags, focus and notes, written by the person or by an AI agent
     "retranscribe": false,             // person asked for a better transcription later
     "recordings": [{
       "id": "mxqr96vinho2yn",
