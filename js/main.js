@@ -144,9 +144,9 @@ function render() {
   $('forgetBtn').hidden = isEmpty(c);
 
   // The three controls around the light.
-  $('leftBtn').textContent = on ? 'mark' : 'photo';
-  $('rightBtn').textContent = on ? 'photo' : blank ? 'write' : 'let it settle';
-  $('rightBtn').classList.toggle('strong', !on && !blank);
+  $('leftBtn').textContent = on ? 'rest' : blank ? 'photo' : 'keep going';
+  $('rightBtn').textContent = on || !blank ? 'photo' : 'write';
+  $('settleBtn').hidden = on || blank;
   $('sun').setAttribute('aria-label', on ? 'Rest' : 'Speak');
   renderHint();
   $('foot').hidden = on;
@@ -155,8 +155,8 @@ function render() {
 function renderHint() {
   const on = !!listening;
   $('hint').textContent = on
-    ? 'listening · touch the light to rest' + (settings.clock ? ' · ' + mmss(listening.now()) : '')
-    : isEmpty(card) && !writing ? lightCall() : 'touch the light to go on';
+    ? 'listening' + (settings.clock ? ' · ' + mmss(listening.now()) : '')
+    : isEmpty(card) && !writing ? lightCall() : 'resting';
 }
 
 function renderWords() {
@@ -295,21 +295,21 @@ async function photo() {
     // Mid-talk: the recording keeps going, and what is said next lands below the photo.
     const t = Math.round(listening.now());
     listening.cut(t);
-    const blob = await takePhoto({ listening: true });
-    if (!blob || !listening) return;
-    sessionPhotos.push(await storePhoto(blob, { t }));
+    const blobs = [await takePhoto({ listening: true })].flat().filter(Boolean);
+    if (!blobs.length || !listening) return;
+    for (const b of blobs) sessionPhotos.push(await storePhoto(b, { t }));
     stickToEnd = true;
     renderLive();
     return;
   }
   // Not talking yet: take the photo, then go straight into listening, the photo opening that stretch.
-  const blob = await takePhoto();
-  if (!blob) return;
+  const blobs = [await takePhoto()].flat().filter(Boolean);
+  if (!blobs.length) return;
   if (await begin()) {
-    sessionPhotos.push(await storePhoto(blob, { t: 0 }));
+    for (const b of blobs) sessionPhotos.push(await storePhoto(b, { t: 0 }));
     renderLive();
   } else {
-    card.photos.push(await storePhoto(blob));   // no microphone: keep the photo on the card anyway
+    for (const b of blobs) card.photos.push(await storePhoto(b));   // no microphone: keep the photos on the card anyway
     await keep();
     render();
   }
@@ -335,13 +335,10 @@ $('lbForget').onclick = async () => {
 $('loose').onclick = e => { const b = e.target.closest('[data-photo-id]'); if (b) showPhoto(b.dataset.photoId); };
 
 // ---------- the controls around the light ----------
-$('leftBtn').onclick = () => {
-  if (!listening) return photo();
-  listening.mark();
-  $('leftBtn').textContent = 'marked';
-  setTimeout(() => { if (listening) $('leftBtn').textContent = 'mark'; }, 1200);
-};
-$('rightBtn').onclick = () => listening ? photo() : isEmpty(card) && !writing ? write() : settle();
+const isBlank = () => isEmpty(card) && !writing && !listening;
+$('leftBtn').onclick = () => listening ? finish() : isBlank() ? photo() : begin();
+$('rightBtn').onclick = () => isBlank() ? write() : photo();
+$('settleBtn').onclick = settle;
 
 function write() {
   writing = true;

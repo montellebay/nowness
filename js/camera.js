@@ -1,3 +1,4 @@
+// takePhoto() resolves with one photo, several (chosen from the phone's photos), or null.
 // An in-app camera, so a photo can be taken without leaving the page or stopping the recording.
 // Falls back to the phone's own camera or photo picker when the browser can't show a viewfinder here.
 
@@ -72,10 +73,11 @@ export function pickFile(capture) {
   return new Promise(resolve => {
     const input = $('photoFile');
     if (capture) input.setAttribute('capture', 'environment'); else input.removeAttribute('capture');
+    input.multiple = !capture;
     input.value = '';
     let settled = false;
     const finish = f => { if (!settled) { settled = true; resolve(f || null); } };
-    input.onchange = () => finish(input.files[0]);
+    input.onchange = () => finish(capture ? input.files[0] : [...input.files]);
     input.oncancel = () => finish(null);
     input.click();
   });
@@ -90,5 +92,5 @@ $('camLibrary').onclick = async () => {
   stopStream();
   const f = await pickFile(false);
   done = d;
-  if (f) close(f); else startStream().catch(() => close(null));
+  if (f?.length) close(f); else startStream().catch(() => close(null));
 };
