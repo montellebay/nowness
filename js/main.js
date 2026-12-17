@@ -90,6 +90,7 @@ async function loadVibes() {
 // It stays the same card until it is settled (or another is opened from earlier).
 let card = db.newCard();
 let listening = null;      // the talk under way, if any
+let stopping = false;   // while a stretch is being put away, the buttons wait: the card may look blank until it is kept
 let sessionPhotos = [];    // photos taken during this talk: [{id, takenAt, t, ...}]
 let writing = false, marginOpen = false, editing = false;
 
@@ -125,7 +126,7 @@ function setCard(c) {
 
 function render() {
   const c = card;
-  const on = !!listening;
+  const on = !!listening || stopping;   // still the talk until it has been put away
   const blank = isEmpty(c) && !writing && !on;
   body.classList.toggle('blank', blank);
   body.classList.toggle('listening', on);
@@ -155,7 +156,7 @@ function render() {
   $('marginLink').hidden = !$('marginWrap').hidden;
   $('againBtn').hidden = !c.recordings.length;
   $('againBtn').setAttribute('aria-pressed', String(!!c.retranscribe));
-  $('againBtn').textContent = c.retranscribe ? 'will listen again later ✓' : 'listen again later';
+  $('againBtn').textContent = c.retranscribe ? 'marked to retranscribe ✓' : 'retranscribe later';
   const unread = c.photos.filter(p => !p.seen).length;
   $('readBtn').hidden = !unread || reading;
   $('readBtn').textContent = unread > 1 ? `read the words in ${unread} photos` : 'read the words in the photo';
@@ -176,6 +177,7 @@ function renderHint() {
   const on = !!listening;
   $('hint').textContent = on
     ? T.w.listening + (settings.clock ? ' · ' + mmss(listening.now()) : '')
+    : stopping ? T.w.resting
     : isEmpty(card) && !writing ? say(T.call) : T.w.resting;
 }
 
@@ -187,7 +189,7 @@ function renderWords() {
   const items = timeline(c, list);
   let html = flowHTML(items, w => `<span class="ph" data-i="${w.i}"${langAttr(w)}>${esc(w.text)}</span>`);
   if (!list.length && c.recordings.length && !listening) {
-    html += editing ? '<p></p>' : '<p class="empty">no words were caught as you spoke. your voice is kept: play it, fix words to write them, or ask to listen again later.</p>';
+    html += editing ? '<p></p>' : '<p class="empty">no words were caught as you spoke. your voice is kept: play it, fix words to write them, or mark it to retranscribe later.</p>';
   }
   el.innerHTML = html;
   el.hidden = !html;
@@ -205,11 +207,14 @@ setInterval(() => { if (listening && settings.clock) renderHint(); }, 1000);
 
 function renderLang() {
   const chip = $('langChip');
-  chip.hidden = settings.langs.length < 2;
+  chip.hidden = false;   // always there, so switching language is never hidden away
   chip.textContent = chipName(settings.lang);
-  chip.setAttribute('aria-label', `Speaking ${chipName(settings.lang)}. Tap to switch.`);
+  chip.setAttribute('aria-label', settings.langs.length > 1
+    ? `Speaking ${chipName(settings.lang)}. Tap to switch.`
+    : `Speaking ${chipName(settings.lang)}. Tap to pick more languages in settings.`);
 }
 $('langChip').onclick = () => {
+  if (settings.langs.length < 2) return $('settingsBtn').click();   // only one picked: choose more in settings
   const i = settings.langs.indexOf(settings.lang);
   settings.lang = settings.langs[(i + 1) % settings.langs.length];
   saveSettings();
@@ -277,30 +282,36 @@ function renderLive() {
 }
 
 async function finish() {
-  if (!listening) return;
+  if (!listening || stopping) return;
   const l = listening;
-  listening = null;
-  const out = await l.stop();
-  document.documentElement.style.setProperty('--level', 0);
-  const shots = sessionPhotos;
-  sessionPhotos = [];
-  if (out && (out.duration >= 400 || shots.length)) {
-    const recId = db.uid();
-    await db.putAudio(recId, out.blob);
-    card.recordings.push({ id: recId, mime: out.mime, startedAt: out.startedAt, duration: out.duration, marks: out.marks, lang: l.lang });
-    card.photos.push(...shots.map(p => ({ ...p, rec: recId })));
-    const heard = out.words.map(w => ({ rec: recId, t: w.t, text: w.text, lang: w.lang, source: 'browser-speech' }));
-    card.transcript.live.push(...heard);
-    if (card.transcript.edited) card.transcript.edited.push(...heard);
-    if (!heard.length && settings.live && out.duration > 3000) card.retranscribe = true;  // nothing caught live: listen later
-    await keep();
+  stopping = true;
+  try {
+    listening = null;
+    const out = await l.stop();
+    await shotsPending;
+    document.documentElement.style.setProperty('--level', 0);
+    const shots = sessionPhotos;
+    sessionPhotos = [];
+    if (out && (out.duration >= 400 || shots.length)) {
+      const recId = db.uid();
+      await db.putAudio(recId, out.blob);
+      card.recordings.push({ id: recId, mime: out.mime, startedAt: out.startedAt, duration: out.duration, marks: out.marks, lang: l.lang });
+      card.photos.push(...shots.map(p => ({ ...p, rec: recId })));
+      const heard = out.words.map(w => ({ rec: recId, t: w.t, text: w.text, lang: w.lang, source: 'browser-speech' }));
+      card.transcript.live.push(...heard);
+      if (card.transcript.edited) card.transcript.edited.push(...heard);
+      if (!heard.length && settings.live && out.duration > 3000) card.retranscribe = true;  // nothing caught live: retranscribe later
+      await keep();
+    }
+  } finally {
+    stopping = false;
   }
   render();
   if (card.recordings.length) loadRec(card.recordings.length - 1);
   toEnd(false);
 }
 
-$('sun').onclick = () => listening ? finish() : begin();
+$('sun').onclick = () => stopping ? null : listening ? finish() : begin();
 
 // ---------- photos ----------
 async function storePhoto(blob, extra) {
@@ -310,14 +321,25 @@ async function storePhoto(blob, extra) {
   return { id, mime: blob.type || 'image/jpeg', takenAt: blob.takenAt || Date.now(), rec: null, t: null, ...(await imageSize(blob)), ...extra };
 }
 
+// Photos being written to storage while a talk runs. Resting waits for them, so a photo taken
+// just before "rest" lands on the card instead of being dropped with the stretch.
+let shotsPending = Promise.resolve();
+function keepShots(blobs, extra) {
+  const into = sessionPhotos;
+  const job = shotsPending.then(async () => { for (const b of blobs) into.push(await storePhoto(b, extra)); });
+  shotsPending = job.catch(() => {});
+  return job;
+}
+
 async function photo() {
   if (listening) {
     // Mid-talk: the recording keeps going, and what is said next lands below the photo.
     const t = Math.round(listening.now());
     listening.cut(t);
     const blobs = [await takePhoto({ listening: true })].flat().filter(Boolean);
-    if (!blobs.length || !listening) return;
-    for (const b of blobs) sessionPhotos.push(await storePhoto(b, { t }));
+    if (!blobs.length) return;
+    if (!listening) return loosePhotos(blobs);
+    await keepShots(blobs, { t });
     stickToEnd = true;
     renderLive();
     return;
@@ -326,13 +348,17 @@ async function photo() {
   const blobs = [await takePhoto()].flat().filter(Boolean);
   if (!blobs.length) return;
   if (await begin()) {
-    for (const b of blobs) sessionPhotos.push(await storePhoto(b, { t: 0 }));
+    await keepShots(blobs, { t: 0 });
     renderLive();
   } else {
-    for (const b of blobs) card.photos.push(await storePhoto(b));   // no microphone: keep the photos on the card anyway
-    await keep();
-    render();
+    await loosePhotos(blobs);   // no microphone: keep the photos on the card anyway
   }
+}
+
+async function loosePhotos(blobs) {
+  for (const b of blobs) card.photos.push(await storePhoto(b));
+  await keep();
+  render();
 }
 
 let shown = null;
@@ -392,8 +418,8 @@ $('loose').onclick = e => { const b = e.target.closest('[data-photo-id]'); if (b
 
 // ---------- the controls around the light ----------
 const isBlank = () => isEmpty(card) && !writing && !listening;
-$('leftBtn').onclick = () => listening ? finish() : isBlank() ? photo() : begin();
-$('rightBtn').onclick = () => isBlank() ? write() : photo();
+$('leftBtn').onclick = () => stopping ? null : listening ? finish() : isBlank() ? photo() : begin();
+$('rightBtn').onclick = () => stopping ? null : isBlank() ? write() : photo();
 $('settleBtn').onclick = settle;
 
 function write() {
@@ -546,7 +572,7 @@ $('confirm').addEventListener('close', async () => {
 // Everything a card says, for searching: spoken words, typed words, words read from photos, the afterglow.
 const cardText = c => [joinWords(phrasesOf(c)), c.text, c.margin, ...(c.photos || []).map(p => p.seen?.text)].filter(Boolean).join('\n');
 const tagsOf = c => [...new Set(((c.margin || '').match(/#[^\s#,，。]+/g) || []).map(t => t.toLowerCase()))];
-const FILTERS = { photos: ['with photos', c => (c.photos || []).length], open: ['still open', c => !c.settledAt], again: ['to listen again', c => c.retranscribe] };
+const FILTERS = { photos: ['with photos', c => (c.photos || []).length], open: ['still open', c => !c.settledAt], again: ['to retranscribe', c => c.retranscribe] };
 let earlier = [], pick = new Set();
 
 async function showEarlier() {
@@ -590,7 +616,7 @@ function renderEarlier() {
     const dur = c.recordings.reduce((s, r) => s + r.duration, 0);
     const n = c.photos?.length || 0;
     const bits = [fmtTime(d), dur ? mmss(dur) : '', n ? `${n} photo${n > 1 ? 's' : ''}` : '', c.id === card.id ? 'the one you are in' : c.settledAt ? '' : 'still open',
-      c.retranscribe ? 'to listen again' : ''].filter(Boolean).join(' · ');
+      c.retranscribe ? 'to retranscribe' : ''].filter(Boolean).join(' · ');
     return `${head}<li class="item"><button data-id="${esc(c.id)}"><span class="small">${bits}</span><span class="first">${words}</span></button><button class="letgo" data-go="${esc(c.id)}" aria-label="Let this one go">let go</button></li>`;
   }).join('') : `<li class="small">${earlier.length ? 'nothing here matches. try fewer words.' : 'nothing yet. the first moment is the one you are in.'}</li>`;
 }
