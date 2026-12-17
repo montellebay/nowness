@@ -1,4 +1,4 @@
-import { applySky, lightWords, lightCall } from './sky.js';
+import { TEMPLATES, getTemplate, applyTemplate, say, thumb } from './templates.js';
 import { Listening, liveWordsSupported } from './session.js';
 import { takePhoto } from './camera.js';
 import * as db from './db.js';
@@ -16,7 +16,7 @@ const LANGS = [
 const chipName = code => ({ en: 'English', zh: '中文', ja: '日本語', ko: '한국어', es: 'Español', fr: 'Français' }[code.split('-')[0]] || code);
 
 const SKEY = 'nowness.settings';
-const settings = Object.assign({ live: true, clock: false, lang: '', langs: null, key: '' }, safeJSON(localStorage.getItem(SKEY)));
+const settings = Object.assign({ live: true, clock: false, lang: '', langs: null, key: '', template: 'sky' }, safeJSON(localStorage.getItem(SKEY)));
 if (!Array.isArray(settings.langs)) settings.langs = [...new Set([settings.lang || 'en-US', 'en-US', 'zh-CN'])];
 if (!settings.langs.includes(settings.lang)) settings.lang = settings.langs[0];
 function safeJSON(s) { try { return JSON.parse(s) || {}; } catch { return {}; } }
@@ -72,6 +72,9 @@ async function imageSize(blob) {
   try { const b = await createImageBitmap(blob); const s = { width: b.width, height: b.height }; b.close?.(); return s; } catch { return {}; }
 }
 
+// The template in use: its colours, drawings and wording.
+let T = getTemplate(settings.template);
+
 // ---------- the card ----------
 // There is always exactly one card in view. Blank, it is only the light. Speaking, photos and writing fill it.
 // It stays the same card until it is settled (or another is opened from earlier).
@@ -118,7 +121,7 @@ function render() {
   body.classList.toggle('listening', on);
 
   const d = new Date(c.createdAt);
-  $('title').textContent = lightWords(d);
+  $('title').textContent = say(T.title, d);
   const old = c.settledAt || Date.now() - c.createdAt > 3600e3;
   $('cardTime').textContent = !blank && old ? `${fmtDay(d)} · ${fmtTime(d)}` : '';
 
@@ -148,8 +151,11 @@ function render() {
   $('readBtn').textContent = unread > 1 ? `read the words in ${unread} photos` : 'read the words in the photo';
 
   // The three controls around the light.
-  $('leftBtn').textContent = on ? 'rest' : blank ? 'photo' : 'keep going';
-  $('rightBtn').textContent = on || !blank ? 'photo' : 'write';
+  $('leftBtn').textContent = on ? T.w.rest : blank ? T.w.photo : T.w.keepGoing;
+  $('rightBtn').textContent = on || !blank ? T.w.photo : T.w.write;
+  $('settleBtn').textContent = T.w.settle;
+  $('forgetBtn').textContent = T.w.letGo;
+  $('earlierBtn').textContent = T.w.earlier;
   $('ending').hidden = on || blank;
   $('sun').setAttribute('aria-label', on ? 'Rest' : 'Speak');
   renderHint();
@@ -159,8 +165,8 @@ function render() {
 function renderHint() {
   const on = !!listening;
   $('hint').textContent = on
-    ? 'listening' + (settings.clock ? ' · ' + mmss(listening.now()) : '')
-    : isEmpty(card) && !writing ? lightCall() : 'resting';
+    ? T.w.listening + (settings.clock ? ' · ' + mmss(listening.now()) : '')
+    : isEmpty(card) && !writing ? say(T.call) : T.w.resting;
 }
 
 function renderWords() {
@@ -180,8 +186,8 @@ function renderWords() {
 
 // ---------- sky, title and language ----------
 function tick() {
-  applySky(new Date());
-  if (isEmpty(card) && !listening) { card.createdAt = Date.now(); $('title').textContent = lightWords(); }
+  applyTemplate(T, new Date());
+  if (isEmpty(card) && !listening) { card.createdAt = Date.now(); $('title').textContent = say(T.title); }
   renderHint();
 }
 setInterval(tick, 30000);
@@ -396,7 +402,7 @@ async function settle() {
   const had = !isEmpty(card);
   if (had) { card.settledAt = Date.now(); await keep(); }
   setCard(db.newCard());
-  if (had) showNote('it has settled into the light', 3500);
+  if (had) showNote(T.w.settled, 3500);
 }
 
 // ---------- fixing words ----------
@@ -644,6 +650,23 @@ $('exportBtn').onclick = async () => {
   setTimeout(() => URL.revokeObjectURL(a.href), 5000);
 };
 
+// ---------- templates ----------
+function renderTemplates() {
+  $('tplList').innerHTML = TEMPLATES.map(t =>
+    `<button type="button" class="tpl" data-tpl="${t.id}" aria-pressed="${t.id === T.id}">${thumb(t)}<b>${esc(t.name)}</b><span class="small">${esc(t.blurb)}</span></button>`).join('');
+}
+$('tplBtn').onclick = () => { renderTemplates(); $('templates').showModal(); };
+$('tplList').onclick = e => {
+  const id = e.target.closest('[data-tpl]')?.dataset.tpl;
+  if (!id) return;
+  T = getTemplate(id);
+  settings.template = T.id;
+  saveSettings();
+  tick();
+  render();
+  renderTemplates();
+};
+
 // ---------- views ----------
 function go(view) {
   const h = '#' + view;
@@ -661,6 +684,7 @@ async function route() {
   if (h !== 'now' && h !== 'listen') stopAudio(true);
   $('card').hidden = h === 'earlier';
   $('earlier').hidden = h !== 'earlier';
+  body.classList.toggle('past', h === 'earlier');
   if (h !== 'earlier' && scrollTopNext) { scrollTopNext = false; $('flow').scrollTop = 0; }
   if (h === 'earlier') { window.scrollTo(0, 0); showEarlier(); }
   if (h === 'listen') {
@@ -700,6 +724,7 @@ async function latestVersion() {
 function versionLine(text, fresh) {
   $('versionText').textContent = text;
   $('versionLine').classList.toggle('fresh', !!fresh);
+  $('settingsBtn').classList.toggle('fresh', !!fresh);
 }
 async function checkVersion() {
   const v = await latestVersion();

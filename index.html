@@ -18,6 +18,7 @@
 <link rel="stylesheet" href="styles.css">
 </head>
 <body>
+<div id="scene" class="scene" aria-hidden="true"></div>
 
 <!-- One screen: the card you are in. Blank, it is just the light. As you speak, it fills. -->
 <main id="card" class="view">
@@ -64,7 +65,7 @@
 
   <footer id="foot" class="foot">
     <button id="earlierBtn" class="link">earlier</button>
-    <p id="versionLine" class="small version"><span id="versionText"></span> · <button id="refreshBtn" class="link small">refresh</button></p>
+    <button id="tplBtn" class="link">templates</button>
     <button id="settingsBtn" class="link" aria-label="Settings">settings</button>
   </footer>
 </main>
@@ -91,10 +92,20 @@
     <label class="field">Claude API key, for reading the words in photos <input id="optKey" type="password" autocomplete="off" placeholder="sk-ant-…"></label>
     <p class="small">Photos are read only when you tap "read the words". The key stays in this browser and is sent only to Anthropic, along with that photo.</p>
     <p class="small">Live words use your phone's own speech service (on Android, Google; on iPhone, Apple). Your recording itself never leaves this phone unless you export it.</p>
+    <p id="versionLine" class="small version"><span id="versionText"></span> · <button type="button" id="refreshBtn" class="link small">refresh</button></p>
     <div class="actions">
       <button type="button" id="exportBtn" class="pill">export everything</button>
       <button value="close" class="pill strong">close</button>
     </div>
+  </form>
+</dialog>
+
+<dialog id="templates" class="sheet">
+  <form method="dialog">
+    <h2>templates</h2>
+    <p class="small">The same card, in a different world. Your words and photos stay as they are.</p>
+    <div id="tplList" class="tpls"></div>
+    <div class="actions"><button value="close" class="pill strong">close</button></div>
   </form>
 </dialog>
 

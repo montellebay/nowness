@@ -36,3 +36,7 @@ The now screen shows the version with a **refresh** link. Refresh clears the cac
 - A "better ear" transcription pass for cards marked "listen again later" (cloud service or a model on your desktop).
 - Camera and photo cards, Omi and other sources, the ink-scroll view of earlier moments.
 - Recording with the screen locked (needs a native wrapper).
+
+## Templates
+
+The art style is separate from the app. `js/templates.js` holds each template: colours, backdrop drawing (SVG), the thing you touch to speak, lettering and wording. Sky is the default; the picker is the middle link at the foot of the screen. To add one, add an entry to `TEMPLATES`.

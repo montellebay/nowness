@@ -1,6 +1,6 @@
 // Keeps the app shell on the phone so it opens instantly and offline.
-const CACHE = 'nowness-2026.12.16.13';
-const SHELL = ['./', 'index.html', 'styles.css', 'js/main.js', 'js/db.js', 'js/session.js', 'js/sky.js', 'js/camera.js', 'js/claude.js', 'js/vendor/anthropic-sdk.js', 'js/version.js',
+const CACHE = 'nowness-2026.12.16.14';
+const SHELL = ['./', 'index.html', 'styles.css', 'js/main.js', 'js/db.js', 'js/session.js', 'js/sky.js', 'js/templates.js', 'js/camera.js', 'js/claude.js', 'js/vendor/anthropic-sdk.js', 'js/version.js',
   'manifest.webmanifest', 'icons/icon.svg', 'icons/icon-192.png'];
 
 self.addEventListener('install', e => { e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL))); self.skipWaiting(); });
