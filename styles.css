@@ -3,7 +3,7 @@
   --soft: color-mix(in srgb, var(--ink) 62%, transparent);
   --faint: color-mix(in srgb, var(--ink) 14%, transparent);
   --veil: color-mix(in srgb, var(--sun) 38%, transparent);
-  --serif: 'Instrument Serif', 'Iowan Old Style', Georgia, serif;
+  --serif: 'Instrument Serif', 'Iowan Old Style', Georgia, 'Noto Serif SC', 'Songti SC', serif;
   --sans: 'Instrument Sans', system-ui, -apple-system, sans-serif;
   --level: 0;
 }
@@ -181,6 +181,11 @@ html[data-night='1'] .sheet { background: color-mix(in srgb, var(--top) 85%, bla
 .langs { border: 0; padding: 0; margin: 0; }
 .langs legend { padding: 0; margin-bottom: 6px; }
 body.camera-open { overflow: hidden; }
+
+/* Chinese: a light Song-style serif that sits with Instrument Serif, a touch smaller and airier. */
+[lang|='zh'] { font-family: 'Noto Serif SC', 'Songti SC', 'STSong', serif; font-weight: 300; font-size: .8em; letter-spacing: .06em; line-height: 1.7; }
+[lang='zh-Hant'] { font-family: 'Noto Serif TC', 'Songti TC', serif; }
+.words [lang|='zh'], .live [lang|='zh'] { vertical-align: baseline; }
 
 @media (prefers-reduced-motion: reduce) {
   .sun { animation: none !important; transition: none; transform: none; }

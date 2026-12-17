@@ -56,6 +56,7 @@ function clean(words) {
 // No space between two pieces of Chinese (or Japanese); a space otherwise.
 const CJK = /[\u2e80-\u9fff\u3000-\u303f\uff00-\uffef]/;
 const gap = (a, b) => (a && b && CJK.test(a.slice(-1)) && CJK.test(b[0])) ? '' : ' ';
+const langAttr = w => (w.lang?.startsWith('zh') || CJK.test(w.text)) ? ` lang="${w.lang?.startsWith('zh-TW') || w.lang?.startsWith('zh-HK') ? 'zh-Hant' : 'zh-Hans'}"` : '';
 const joinWords = list => list.reduce((s, w, i) => s + (i ? gap(s, w.text) : '') + w.text, '');
 
 // Lay out phrases and photos in time order; a new paragraph where the speaker paused, a photo or a new recording began.
@@ -183,6 +184,7 @@ async function begin() {
   body.classList.add('listening');
   $('live').hidden = false;
   $('live').dataset.html = '';
+  stickToEnd = true;
   $('live').innerHTML = settings.live && !liveWordsSupported
     ? '<p class="interim">this browser cannot show words as you speak. your voice is being kept.</p>' : '';
   $('during').hidden = false;
@@ -191,17 +193,28 @@ async function begin() {
   renderNowPhotos();
 }
 
+// Only the person's own scrolling decides whether we follow the newest words.
+let stickToEnd = true, touching = false;
+{
+  const el = $('live');
+  const near = () => el.scrollHeight - el.scrollTop - el.clientHeight < 60;
+  el.addEventListener('touchstart', () => { touching = true; }, { passive: true });
+  el.addEventListener('touchend', () => { touching = false; stickToEnd = near(); }, { passive: true });
+  el.addEventListener('wheel', () => { setTimeout(() => { stickToEnd = near(); }, 200); }, { passive: true });
+  el.addEventListener('scroll', () => { if (touching) stickToEnd = near(); }, { passive: true });
+}
+
 function renderLive(words = listening?.words || []) {
   const el = $('live');
   const list = settings.live ? clean(words).map(w => ({ kind: 'w', rec: 'now', ...w })) : [];
   const items = [...list, ...sessionPhotos.map(p => ({ kind: 'p', rec: 'now', id: p.id, t: p.t }))]
     .sort((a, b) => a.t - b.t || (a.kind === 'p' ? -1 : 1));
   if (!items.length && el.innerHTML) return;
-  // Follow the newest words only if the reader is already at the end (they may have scrolled up to look back).
-  const follow = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
+  // Follow the newest words unless the person has scrolled up to look back.
+  const follow = stickToEnd;
   const html = paragraphs(items).map(p => p[0][0].kind === 'p'
     ? shot(p[0][0].id)
-    : '<p>' + p.map(([w], k) => (k ? gap(p[k - 1][0].text, w.text) : '') + `<span class="${w.final ? '' : 'interim'}">${esc(w.text)}</span>`).join('') + '</p>').join('');
+    : '<p>' + p.map(([w], k) => (k ? gap(p[k - 1][0].text, w.text) : '') + `<span class="${w.final ? '' : 'interim'}"${langAttr(w)}>${esc(w.text)}</span>`).join('') + '</p>').join('');
   if (html === el.dataset.html) return;
   el.dataset.html = html;
   el.innerHTML = html;
@@ -367,7 +380,7 @@ function renderWords() {
   }
   el.innerHTML = paragraphs(items).map(p => p[0][0].kind === 'p'
     ? shot(p[0][0].id)
-    : '<p>' + p.map(([w], k) => (k ? gap(p[k - 1][0].text, w.text) : '') + `<span class="ph" data-i="${w.i}">${esc(w.text)}</span>`).join('') + '</p>').join('')
+    : '<p>' + p.map(([w], k) => (k ? gap(p[k - 1][0].text, w.text) : '') + `<span class="ph" data-i="${w.i}"${langAttr(w)}>${esc(w.text)}</span>`).join('') + '</p>').join('')
     || '<p></p>';
   fillPhotos(el);
 }

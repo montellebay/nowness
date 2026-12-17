@@ -47,26 +47,30 @@ export class Listening {
     this.activeMs += performance.now() - this.runStart;
     this.rec.pause();
     this.state = 'paused';
-    this.stopListening();
+    this.stopping = this.stopListening();
     this.onState?.(this.state);
   }
 
-  resume() {
+  async resume() {
     if (this.state !== 'paused') return;
     this.rec.resume();
     this.runStart = performance.now();
     this.state = 'on';
-    if (this.liveWords && SR) this.listen();
+    await this.stopping;
+    if (this.liveWords && SR && this.state === 'on' && !this.sr) this.listen();
     this.onState?.(this.state);
   }
 
   mark() { this.marks.push(Math.round(this.now())); }
 
   // Switch the live-words language mid-talk (the recording itself is unaffected).
-  setLang(lang) {
+  // The old recognizer is let go fully before the new one starts: phones only allow one at a time.
+  async setLang(lang) {
     this.lang = lang;
     if (this.state !== 'on' || !this.liveWords || !SR) return;
-    this.stopListening();
+    const ticket = this.switching = {};
+    await this.stopListening();
+    if (this.switching !== ticket || this.state !== 'on') return;
     this.srFailed = null;
     this.listen();
   }
@@ -138,7 +142,13 @@ export class Listening {
   stopListening() {
     const r = this.sr;
     this.sr = null;
-    try { r?.stop(); } catch {}
+    if (!r) return Promise.resolve();
+    return new Promise(resolve => {
+      const prev = r.onend;
+      const t = setTimeout(resolve, 800);
+      r.onend = e => { clearTimeout(t); prev?.call(r, e); resolve(); };
+      try { r.stop(); } catch { clearTimeout(t); resolve(); }
+    });
   }
 
   // --- voice level for the breathing sun
