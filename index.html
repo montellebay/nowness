@@ -65,7 +65,7 @@
 
   <footer id="foot" class="foot">
     <button id="earlierBtn" class="link">earlier</button>
-    <button id="tplBtn" class="link">moods</button>
+    <button id="tplBtn" class="link">vibes</button>
     <button id="settingsBtn" class="link" aria-label="Settings">settings</button>
   </footer>
 </main>
@@ -81,6 +81,10 @@
   </div>
   <ol id="list" class="list"></ol>
 </main>
+
+<!-- Make your own vibe: filled in by js/maker.js -->
+<main id="maker" class="view maker" hidden></main>
+<div id="cropper" class="cropper" hidden></div>
 
 <dialog id="settings" class="sheet">
   <form method="dialog">
@@ -102,12 +106,28 @@
 
 <dialog id="templates" class="sheet">
   <form method="dialog">
-    <h2>moods</h2>
+    <h2>vibes</h2>
     <p class="small">The same card, in a different world. Your words and photos stay as they are.</p>
     <div id="tplList" class="tpls"></div>
+    <p id="tplNote" class="small" hidden></p>
+    <div class="tplmore">
+      <button type="button" id="tplMake" class="pill">make your own</button>
+      <button type="button" id="tplFind" class="pill">find more</button>
+      <button type="button" id="tplImport" class="link small">bring one in from a file</button>
+    </div>
     <div class="actions"><button value="close" class="pill strong">close</button></div>
   </form>
 </dialog>
+
+<dialog id="community" class="sheet">
+  <form method="dialog">
+    <h2>more vibes</h2>
+    <p class="small">Made by people who use Nowness, and looked at before they appear here.</p>
+    <div id="comList" class="tpls"></div>
+    <div class="actions"><button value="close" class="pill strong">close</button></div>
+  </form>
+</dialog>
+<input type="file" id="vibeFile" accept=".json,application/json" hidden>
 
 <dialog id="lightbox" class="lightbox">
   <form method="dialog">

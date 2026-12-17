@@ -2,7 +2,7 @@
 // Nothing here organizes anything: a card is a moment, kept as it was made.
 
 const DB_NAME = 'nowness';
-const VERSION = 2;
+const VERSION = 3;
 let dbp;
 
 function open() {
@@ -16,6 +16,7 @@ function open() {
       }
       if (!db.objectStoreNames.contains('audio')) db.createObjectStore('audio', { keyPath: 'id' });
       if (!db.objectStoreNames.contains('photos')) db.createObjectStore('photos', { keyPath: 'id' });
+      if (!db.objectStoreNames.contains('vibes')) db.createObjectStore('vibes', { keyPath: 'id' });   // vibes people make themselves
     };
     req.onsuccess = () => resolve(req.result);
     req.onerror = () => reject(req.error);
@@ -77,6 +78,12 @@ export const putPhoto = (id, blob) => tx('photos', 'readwrite', s => { s.put({ i
 export const getPhoto = id => tx('photos', 'readonly', s => req2p(s.get(id))).then(r => r?.blob);
 export const deletePhoto = id => tx('photos', 'readwrite', s => { s.delete(id); });
 
+// Vibes made on this phone (pictures kept as blobs, so they work offline).
+export const putVibe = m => tx('vibes', 'readwrite', s => { m.updatedAt = Date.now(); s.put(m); });
+export const getVibe = id => tx('vibes', 'readonly', s => req2p(s.get(id)));
+export const allVibes = () => tx('vibes', 'readonly', s => req2p(s.getAll())).then(a => a.sort((x, y) => x.createdAt - y.createdAt));
+export const deleteVibe = id => tx('vibes', 'readwrite', s => { s.delete(id); });
+
 // Export everything as one JSON file, audio inlined as data URLs, so other apps and agents can read it.
 export async function exportAll() {
   const cards = await allCards();
@@ -97,4 +104,4 @@ export async function exportAll() {
   return new Blob([JSON.stringify(out, null, 1)], { type: 'application/json' });
 }
 
-const blobToDataURL = b => new Promise(res => { const f = new FileReader(); f.onload = () => res(f.result); f.readAsDataURL(b); });
+export const blobToDataURL = b => new Promise(res => { const f = new FileReader(); f.onload = () => res(f.result); f.readAsDataURL(b); });
