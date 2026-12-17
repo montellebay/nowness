@@ -92,5 +92,40 @@ $('camLibrary').onclick = async () => {
   stopStream();
   const f = await pickFile(false);
   done = d;
-  if (f?.length) close(f); else startStream().catch(() => close(null));
+  if (f?.length) close(await byTimeTaken(f)); else startStream().catch(() => close(null));
 };
+
+// When a photo was taken, in ms: the camera's own stamp inside the file (EXIF) when there is one,
+// otherwise the file's date. Each file gets a `takenAt` so the card can keep it.
+async function timeTaken(file) {
+  try {
+    const v = new DataView(await file.slice(0, 256 * 1024).arrayBuffer());
+    if (v.getUint16(0) === 0xffd8) {
+      for (let o = 2; o + 4 < v.byteLength;) {
+        const marker = v.getUint16(o), size = v.getUint16(o + 2);
+        if (marker === 0xffe1 && v.getUint32(o + 4) === 0x45786966) {   // APP1 "Exif"
+          const tiff = o + 10, le = v.getUint16(tiff) === 0x4949;
+          const u16 = p => v.getUint16(p, le), u32 = p => v.getUint32(p, le);
+          const find = (ifd, tag) => {
+            for (let i = 0, n = u16(ifd); i < n; i++) { const e = ifd + 2 + i * 12; if (u16(e) === tag) return e; }
+          };
+          const str = e => { let s = ''; for (let i = 0, p = tiff + u32(e + 8); i < 19; i++) s += String.fromCharCode(v.getUint8(p + i)); return s; };
+          const ifd0 = tiff + u32(tiff + 4);
+          const sub = find(ifd0, 0x8769);
+          const e = (sub && (find(tiff + u32(sub + 8), 0x9003) || find(tiff + u32(sub + 8), 0x9004))) || find(ifd0, 0x0132);
+          const m = e && str(e).match(/^(\d{4}):(\d\d):(\d\d) (\d\d):(\d\d):(\d\d)/);
+          if (m) return new Date(+m[1], m[2] - 1, +m[3], +m[4], +m[5], +m[6]).getTime();
+          break;
+        }
+        if ((marker & 0xff00) !== 0xff00 || marker === 0xffda) break;
+        o += 2 + size;
+      }
+    }
+  } catch {}
+  return file.lastModified || Date.now();
+}
+async function byTimeTaken(files) {
+  const timed = await Promise.all(files.map(async (f, i) => ({ f, i, t: await timeTaken(f) })));
+  timed.sort((a, b) => a.t - b.t || a.f.name.localeCompare(b.f.name, undefined, { numeric: true }) || a.i - b.i);
+  return timed.map(x => { x.f.takenAt = x.t; return x.f; });
+}

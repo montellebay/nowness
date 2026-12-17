@@ -100,7 +100,7 @@ html[data-night='1'] .play span { border-left-color: var(--top); }
   flex: none; display: grid; align-items: center; justify-items: center; gap: 6px 16px;
   grid-template-columns: 1fr auto 1fr; grid-template-areas: "left sun right" "hint hint hint" "settle settle settle";
 }
-#settleBtn { grid-area: settle; margin-top: 4px; }
+.ending { grid-area: settle; display: flex; gap: 12px; margin-top: 4px; }
 #leftBtn, #rightBtn { min-width: 104px; }
 #leftBtn { grid-area: left; justify-self: end; }
 #rightBtn { grid-area: right; justify-self: start; }

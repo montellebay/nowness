@@ -143,7 +143,6 @@ function render() {
   $('againBtn').hidden = !c.recordings.length;
   $('againBtn').setAttribute('aria-pressed', String(!!c.retranscribe));
   $('againBtn').textContent = c.retranscribe ? 'will listen again later ✓' : 'listen again later';
-  $('forgetBtn').hidden = isEmpty(c);
   const unread = c.photos.filter(p => !p.seen).length;
   $('readBtn').hidden = !unread || reading;
   $('readBtn').textContent = unread > 1 ? `read the words in ${unread} photos` : 'read the words in the photo';
@@ -151,7 +150,7 @@ function render() {
   // The three controls around the light.
   $('leftBtn').textContent = on ? 'rest' : blank ? 'photo' : 'keep going';
   $('rightBtn').textContent = on || !blank ? 'photo' : 'write';
-  $('settleBtn').hidden = on || blank;
+  $('ending').hidden = on || blank;
   $('sun').setAttribute('aria-label', on ? 'Rest' : 'Speak');
   renderHint();
   $('foot').hidden = on;
@@ -292,7 +291,7 @@ async function storePhoto(blob, extra) {
   const id = db.uid();
   await db.putPhoto(id, blob);
   photoURLs.set(id, URL.createObjectURL(blob));
-  return { id, mime: blob.type || 'image/jpeg', takenAt: Date.now(), rec: null, t: null, ...(await imageSize(blob)), ...extra };
+  return { id, mime: blob.type || 'image/jpeg', takenAt: blob.takenAt || Date.now(), rec: null, t: null, ...(await imageSize(blob)), ...extra };
 }
 
 async function photo() {
