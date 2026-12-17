@@ -1,0 +1,93 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Nowness · fonts side by side</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,400;1,400;1,500&family=EB+Garamond:ital@0;1&family=Fraunces:ital,opsz,wght,SOFT@0,9..144,300,100;1,9..144,300,100&family=Instrument+Sans&family=Instrument+Serif:ital@0;1&family=Italiana&family=LXGW+WenKai+TC:wght@300;400&family=Ma+Shan+Zheng&family=Noto+Serif+SC:wght@300;400&display=swap">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/lxgw-wenkai-webfont@1.7.0/lxgwwenkai-light.css">
+<style>
+:root { --top: #e9a46b; --bottom: #f6d7a7; --sun: #fff0c2; --ink: #3a2418; --soft: color-mix(in srgb, var(--ink) 62%, transparent); --faint: color-mix(in srgb, var(--ink) 16%, transparent); }
+* { box-sizing: border-box; }
+body { margin: 0; background: #f4efe8; color: #2a2622; font: 16px/1.5 'Instrument Sans', system-ui, sans-serif; }
+header, section { max-width: 1100px; margin: 0 auto; padding: 20px 16px 0; }
+h1 { font: 400 34px/1.1 'Instrument Serif', serif; margin: 0 0 6px; }
+h2 { font: 400 24px/1.2 'Instrument Serif', serif; margin: 22px 0 4px; }
+p { margin: 0 0 10px; max-width: 62ch; }
+.hours { display: flex; gap: 8px; flex-wrap: wrap; position: sticky; top: 0; z-index: 2; background: #f4efe8; padding: 10px 0; }
+.hours button { font: inherit; border: 1px solid #0002; background: #fff; border-radius: 999px; padding: 8px 16px; min-height: 40px; }
+.hours button.on { background: #2a2622; color: #fff; }
+.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 14px; padding: 8px 0 12px; }
+figure { margin: 0; }
+figcaption { padding: 8px 2px; font-size: 15px; }
+figcaption b { display: inline-grid; place-items: center; min-width: 28px; height: 28px; padding: 0 8px; border-radius: 999px; background: #2a2622; color: #fff; margin-right: 8px; font-weight: 500; }
+.sky { border-radius: 22px; padding: 26px 22px 22px; min-height: 430px; background: linear-gradient(180deg, var(--top), var(--bottom)); color: var(--ink); display: flex; flex-direction: column; }
+.sky .title { font-size: 40px; line-height: 1.05; margin: 0; }
+.sky .orb { width: 150px; height: 150px; border-radius: 50%; margin: 34px auto 20px; background: radial-gradient(circle, var(--sun) 0 52%, color-mix(in srgb, var(--sun) 40%, transparent) 64%, transparent 71%); }
+.sky .call { font-size: 23px; line-height: 1.3; text-align: center; color: var(--soft); margin: 0; }
+.sky .body { font-size: 21px; line-height: 1.5; margin: auto 0 0; padding-top: 22px; border-top: 1px solid var(--faint); max-width: none; }
+.zh .title { font-size: 34px; letter-spacing: .06em; }
+.zh .call { font-size: 20px; letter-spacing: .08em; }
+.zh .body { font-size: 18px; line-height: 1.8; letter-spacing: .04em; }
+footer { max-width: 1100px; margin: 0 auto; padding: 10px 16px 40px; color: #6b645c; font-size: 14px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Fonts, side by side</h1>
+  <p>The same screen in each font, on the app's real sky colours. Pick one number for English and one letter for 中文. Nothing in the app has changed yet.</p>
+  <div class="hours" id="hours"></div>
+</header>
+<section><h2>English</h2><p>The title, the line under the sun, and a few spoken words.</p><div class="grid" id="en"></div></section>
+<section><h2>中文</h2><p>Sample lines only. The app's own lines are English today.</p><div class="grid" id="zh"></div></section>
+<section><h2>Together</h2><p>The pairings that sit best to my eye, with mixed speech as it would appear on a card.</p><div class="grid" id="pair"></div></section>
+<footer>All of these are free to use (SIL Open Font License).</footer>
+<script type="module">
+import { skyAt, lightWords, lightCall } from './js/sky.js';
+const EN = [
+  ['1', 'Cormorant Garamond Italic', "italic 400 1em 'Cormorant Garamond', serif", 1.12],
+  ['2', 'Fraunces, soft and light', "300 1em 'Fraunces', serif; font-variation-settings: 'SOFT' 100, 'opsz' 144", .9],
+  ['3', 'Italiana', "400 1em 'Italiana', serif", .98],
+  ['4', 'EB Garamond Italic', "italic 400 1em 'EB Garamond', serif", 1],
+  ['5', 'Instrument Serif (today)', "400 1em 'Instrument Serif', serif", 1],
+];
+const ZH = [
+  ['A', 'LXGW WenKai 霞鹜文楷', "300 1em 'LXGW WenKai Light', 'LXGW WenKai', 'LXGW WenKai TC', serif", 1],
+  ['B', 'Noto Serif SC, light (today)', "300 1em 'Noto Serif SC', serif", .96],
+  ['C', 'Ma Shan Zheng 马善政', "400 1em 'Ma Shan Zheng', cursive", 1.1],
+];
+const HOURS = [['first light', 6], ['midday', 12], ['dusk', 17.5], ['night', 22]];
+const ZH_LINES = { 6: ['天光初现', '轻声说给晨光听'], 12: ['日光正高', '对着明亮说出来'], 17.5: ['天光渐暗', '把此刻说给暮色听'], 22: ['夜色在听', '月亮会替你收好'] };
+let hour = 17.5;
+const st = (f, k) => `font: ${f}; font-size: ${k}em`;
+const wrap = (inner, k) => `<span style="font-size:${k}em">${inner}</span>`;
+
+function draw() {
+  const d = new Date(2026, 11, 16, Math.floor(hour), (hour % 1) * 60);
+  const s = skyAt(d);
+  const sky = `--top:${s.top};--bottom:${s.bottom};--sun:${s.sun};--ink:${s.ink}`;
+  const [zt, zc] = ZH_LINES[hour];
+  const panel = (tag, name, cls, tf, tk, title, call, body, bf, bk) => `<figure><div class="sky ${cls}" style="${sky}">
+      <p class="title" style="font:${tf}"><span style="font-size:${tk * (cls ? 34 : 40)}px">${title}</span></p><div class="orb"></div>
+      <p class="call" style="font:${tf}${tf.includes('italic') || cls ? '' : '; font-style: italic'}"><span style="font-size:${tk * (cls ? 20 : 23)}px">${call}</span></p>
+      <p class="body" style="font:${bf}"><span style="font-size:${bk}em">${body}</span></p></div>
+    <figcaption><b>${tag}</b>${name}</figcaption></figure>`;
+  const enBody = 'so I was thinking about the river, and how slow it moves when nobody is watching';
+  const zhBody = '我在想那条河，没有人看的时候，它流得那么慢';
+  document.getElementById('en').innerHTML = EN.map(([n, name, f, k]) => panel(n, name, '', f, k, lightWords(d), lightCall(d), enBody, f.replace('italic ', ''), k)).join('');
+  document.getElementById('zh').innerHTML = ZH.map(([n, name, f, k]) => panel(n, name, 'zh', f, k, zt, zc, zhBody, f, k)).join('');
+  const mixed = (ef, ek, zf, zk) => `so I was thinking about the river <span style="font:${zf}"><span style="font-size:${zk * .86}em;letter-spacing:.04em">我在想那条河，它流得那么慢</span></span> and then the light changed`;
+  const pairs = [[0, 0], [0, 1], [4, 0], [1, 0]];
+  document.getElementById('pair').innerHTML = pairs.map(([e, z]) => {
+    const [en, ename, ef, ek] = EN[e], [zn, zname, zf, zk] = ZH[z];
+    return panel(en + ' + ' + zn, `${ename.split(',')[0].replace(' (today)', '')} with ${zname.split(',')[0].split(' ').slice(0, 2).join(' ')}`, '', ef, ek, lightWords(d), lightCall(d), mixed(ef, ek, zf, zk), ef.replace('italic ', ''), ek);
+  }).join('');
+  document.getElementById('hours').innerHTML = HOURS.map(([n, h]) => `<button data-h="${h}" class="${h === hour ? 'on' : ''}">${n}</button>`).join('');
+}
+document.getElementById('hours').onclick = e => { const h = e.target.dataset.h; if (h) { hour = +h; draw(); } };
+draw();
+</script>
+</body>
+</html>
