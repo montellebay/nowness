@@ -35,6 +35,17 @@ export function lightWords(date = new Date()) {
   return WORDS.filter(([s]) => s <= h).pop()[1];
 }
 
+// The invitation under the sun, in the same hours as the words above.
+const CALLS = [
+  [0, 'the moon will keep it'], [5, 'whisper to the first light'], [8, 'tell the morning what is here'],
+  [11, 'speak into the brightness'], [14, 'let it drift with the afternoon'], [17, 'tell the fading light'],
+  [19.5, 'give it to the evening'], [21, 'the moon will keep it'],
+];
+export function lightCall(date = new Date()) {
+  const h = date.getHours() + date.getMinutes() / 60;
+  return CALLS.filter(([s]) => s <= h).pop()[1];
+}
+
 export function applySky(date = new Date()) {
   const s = skyAt(date);
   const r = document.documentElement.style;

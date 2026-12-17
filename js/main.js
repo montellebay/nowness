@@ -1,4 +1,4 @@
-import { applySky, lightWords } from './sky.js';
+import { applySky, lightWords, lightCall } from './sky.js';
 import { Listening, liveWordsSupported } from './session.js';
 import { takePhoto, pickFile } from './camera.js';
 import * as db from './db.js';
@@ -32,6 +32,7 @@ function tickNow() {
   const d = new Date();
   applySky(d);
   $('nowWords').textContent = lightWords(d);
+  if (!body.classList.contains('listening')) $('hint').textContent = lightCall(d);
 }
 tickNow();
 setInterval(tickNow, 30000);
@@ -143,7 +144,7 @@ async function begin() {
     onState: s => {
       body.classList.toggle('resting', s === 'paused');
       $('restBtn').textContent = s === 'paused' ? 'go on' : 'rest';
-      $('hint').textContent = s === 'paused' ? 'resting. tap the sun to go on' : '';
+      $('hint').textContent = s === 'paused' ? 'resting. touch the light to go on' : '';
       $('sun').setAttribute('aria-label', s === 'paused' ? 'Go on' : 'Rest');
     },
     onNote: t => showNote(t),
@@ -203,23 +204,34 @@ $('photoBtn').onclick = async () => {
   if (!listening) return;
   const t = Math.round(listening.now());
   const blob = await takePhoto({ listening: true });
-  if (!blob || !listening) return;
+  if (blob && listening) await pinPhoto(blob, t);
+};
+async function pinPhoto(blob, t) {
   const id = db.uid();
   await db.putPhoto(id, blob);
   photoURLs.set(id, URL.createObjectURL(blob));
   sessionPhotos.push({ id, blob, takenAt: Date.now(), t, mime: blob.type || 'image/jpeg', ...(await imageSize(blob)) });
   renderLive();
-};
+}
 
-// Photo first, then talk about it.
-$('nowPhotoBtn').onclick = async () => {
+// Photo first, then straight into listening: the photo opens the talk, like an image heading a post.
+async function photoThenTalk(target) {
   const blob = await takePhoto();
   if (!blob) return;
-  await addPhoto(blob, card);
-  await keep();
-  renderNowPhotos();
-  $('hint').textContent = 'tap the sun and talk about it';
-};
+  if (target !== card) appendTo = target;
+  if (!location.hash.match(/^#(now)?$/)) go('now');
+  await begin();
+  if (listening) {
+    await pinPhoto(blob, 0);
+  } else {
+    // No microphone: keep the photo on the card anyway.
+    await addPhoto(blob, appendTo || card);
+    await keep(appendTo || card);
+    appendTo = null;
+    renderNowPhotos();
+  }
+}
+$('nowPhotoBtn').onclick = () => photoThenTalk(card);
 
 async function finish() {
   if (!listening) return;
@@ -231,7 +243,7 @@ async function finish() {
   $('during').hidden = true;
   $('live').hidden = true;
   $('clock').hidden = true;
-  $('hint').textContent = 'tap the sun and think out loud';
+  $('hint').textContent = lightCall();
   const target = appendTo || card;
   appendTo = null;
   const shots = sessionPhotos;
@@ -399,11 +411,9 @@ $('lbForget').onclick = async () => {
 };
 
 $('addPhotoBtn').onclick = async () => {
-  const blob = await takePhoto();
-  if (!blob) return;
-  await addPhoto(blob, open);
-  await keep(open);
-  renderCardPhotos();
+  if (editing) { readEdits(); editing = false; await keep(open); }
+  stopAudio();
+  photoThenTalk(open);
 };
 
 // ---------- player ----------
