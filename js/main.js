@@ -31,7 +31,6 @@ const mmss = ms => { const s = Math.max(0, Math.round(ms / 1000)); return `${Mat
 function tickNow() {
   const d = new Date();
   applySky(d);
-  $('nowTime').textContent = `${fmtDay(d)} · ${fmtTime(d)}`;
   $('nowWords').textContent = lightWords(d);
 }
 tickNow();

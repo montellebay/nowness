@@ -137,7 +137,7 @@ body.listening #nowFoot, body.listening #versionLine { display: none; }
 html[data-night='1'] .sheet { background: color-mix(in srgb, var(--top) 85%, black); }
 
 /* ---------- photos ---------- */
-.toprow { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.toprow { min-height: 36px; display: flex; align-items: center; justify-content: space-between; gap: 10px; }
 .chip { border: 1px solid var(--faint); background: var(--veil); border-radius: 999px; padding: 6px 14px; min-height: 36px; font-size: 15px; }
 .strip { display: flex; gap: 8px; overflow-x: auto; padding: 2px; scroll-snap-type: x mandatory; }
 .strip button, .shot { flex: none; border: 0; padding: 0; background: none; border-radius: 12px; overflow: hidden; scroll-snap-align: start; }
