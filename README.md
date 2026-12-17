@@ -29,7 +29,7 @@ Open `http://localhost:8080`. The microphone needs HTTPS or localhost.
 
 GitHub Pages serves the `main` branch as is. The version is the release date: run `scripts/bump-version.sh` before each push (it writes `js/version.js`, `version.json` and the service-worker cache name; a second release the same day becomes `2026.12.16.2`).
 
-The now screen shows the version with a **refresh** link. Refresh clears the app's cached files and reloads, then says whether you got a newer version. The app also checks `version.json` when it opens or comes back to the front and says when a newer one is ready.
+The now screen shows the version with a **refresh** link. Refresh clears the cached files and reloads. The app also checks `version.json` when it opens or comes back to the front; the version line brightens when a newer one is out.
 
 ## Not yet
 

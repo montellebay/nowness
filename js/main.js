@@ -703,14 +703,11 @@ function versionLine(text, fresh) {
 }
 async function checkVersion() {
   const v = await latestVersion();
-  if (v && newer(v, VERSION)) versionLine(`version ${VERSION} · ${v} is ready`, true);
+  if (v && newer(v, VERSION)) versionLine(`version ${VERSION}`, true);  // a newer one is out: the line just brightens
   return v;
 }
 async function hardRefresh() {
   if (listening) return;
-  versionLine('checking…');
-  const v = await latestVersion();
-  try { sessionStorage.setItem('nowness.was', VERSION); sessionStorage.setItem('nowness.saw', v || ''); } catch {}
   try {
     const regs = await navigator.serviceWorker?.getRegistrations() || [];
     await Promise.all(regs.map(r => r.update().catch(() => {})));
@@ -719,12 +716,8 @@ async function hardRefresh() {
   location.reload();
 }
 $('refreshBtn').onclick = hardRefresh;
-{
-  let was = null, saw = null;
-  try { was = sessionStorage.getItem('nowness.was'); saw = sessionStorage.getItem('nowness.saw'); sessionStorage.removeItem('nowness.was'); } catch {}
-  if (was && was !== VERSION) versionLine(`updated to ${VERSION}`, true);
-  else if (was && saw && newer(saw, VERSION)) versionLine(`version ${VERSION} · ${saw} is still on its way, try again in a minute`, true);
-  else if (was) versionLine(`version ${VERSION} · already the newest`);
-  else { versionLine(`version ${VERSION}`); checkVersion(); }
-  document.addEventListener('visibilitychange', () => { if (!document.hidden) checkVersion(); });
-}
+try { sessionStorage.removeItem('nowness.was'); sessionStorage.removeItem('nowness.saw'); } catch {}
+versionLine(`version ${VERSION}`);
+checkVersion();
+document.addEventListener('visibilitychange', () => { if (!document.hidden) checkVersion(); });
+
