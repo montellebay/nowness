@@ -3,6 +3,7 @@ import { Listening, liveWordsSupported } from './session.js';
 import { takePhoto } from './camera.js';
 import * as db from './db.js';
 import { VERSION } from './version.js';
+import { readPhoto, MODEL } from './claude.js';
 
 const $ = id => document.getElementById(id);
 const body = document.body;
@@ -15,10 +16,9 @@ const LANGS = [
 const chipName = code => ({ en: 'English', zh: '中文', ja: '日本語', ko: '한국어', es: 'Español', fr: 'Français' }[code.split('-')[0]] || code);
 
 const SKEY = 'nowness.settings';
-const settings = Object.assign({ live: true, clock: false, lang: '', langs: null }, safeJSON(localStorage.getItem(SKEY)));
+const settings = Object.assign({ live: true, clock: false, lang: '', langs: null, key: '' }, safeJSON(localStorage.getItem(SKEY)));
 if (!Array.isArray(settings.langs)) settings.langs = [...new Set([settings.lang || 'en-US', 'en-US', 'zh-CN'])];
 if (!settings.langs.includes(settings.lang)) settings.lang = settings.langs[0];
-delete settings.key;
 function safeJSON(s) { try { return JSON.parse(s) || {}; } catch { return {}; } }
 function saveSettings() { try { localStorage.setItem(SKEY, JSON.stringify(settings)); } catch {} }
 saveSettings();
@@ -54,8 +54,10 @@ function timeline(c, phrases) {
   return items.sort((a, b) => (order[a.rec] ?? 1e9) - (order[b.rec] ?? 1e9) || a.t - b.t || (a.kind === b.kind ? 0 : a.kind === 'p' ? -1 : 1));
 }
 const shot = (id, cls = 'shot') => `<button class="${cls}" data-photo-id="${esc(id)}" contenteditable="false" aria-label="Photo"><img data-photo="${esc(id)}" alt=""></button>`;
+// Words read from a photo sit under it as a quiet caption: their own layer, not part of what was spoken.
+const seen = p => p.seen?.text ? `<p class="seen" contenteditable="false" lang="${CJK.test(p.seen.text) ? 'zh-Hans' : 'en'}">${esc(p.seen.text).replace(/\n/g, '<br>')}</p>` : '';
 const flowHTML = (items, span) => paragraphs(items).map(p => p[0].kind === 'p'
-  ? shot(p[0].id)
+  ? shot(p[0].id) + seen(p[0])
   : '<p>' + p.map((w, k) => (k ? gap(p[k - 1].text, w.text) : '') + span(w)).join('') + '</p>').join('');
 
 const photoURLs = new Map();
@@ -142,6 +144,9 @@ function render() {
   $('againBtn').setAttribute('aria-pressed', String(!!c.retranscribe));
   $('againBtn').textContent = c.retranscribe ? 'will listen again later ✓' : 'listen again later';
   $('forgetBtn').hidden = isEmpty(c);
+  const unread = c.photos.filter(p => !p.seen).length;
+  $('readBtn').hidden = !unread || reading;
+  $('readBtn').textContent = unread > 1 ? `read the words in ${unread} photos` : 'read the words in the photo';
 
   // The three controls around the light.
   $('leftBtn').textContent = on ? 'rest' : blank ? 'photo' : 'keep going';
@@ -320,6 +325,9 @@ async function showPhoto(id) {
   shown = card.photos.find(p => p.id === id);
   if (!shown) return;
   $('lbImg').src = await photoURL(id);
+  $('lbSeen').textContent = shown.seen ? (shown.seen.text || 'no words were found in this photo') : '';
+  $('lbSeen').hidden = !shown.seen;
+  $('lbRead').textContent = shown.seen ? 'read again' : 'read the words';
   $('lbHear').hidden = !shown.rec || !!listening;
   $('lightbox').showModal();
 }
@@ -332,6 +340,39 @@ $('lbForget').onclick = async () => {
   $('lightbox').close();
   render();
 };
+// Reading the words in photos, only when asked.
+let reading = false;
+async function readPhotos(list) {
+  if (!settings.key) {
+    showNote('add your Claude API key in settings to read photos.', 6000);
+    $('settingsBtn').click();
+    return;
+  }
+  if (reading || !list.length) return;
+  reading = true;
+  const c = card;
+  let found = 0, done = 0;
+  try {
+    for (const p of list) {
+      showNote(list.length > 1 ? `reading photo ${done + 1} of ${list.length}…` : 'reading the photo…');
+      const text = await readPhoto(await db.getPhoto(p.id), settings.key);
+      p.seen = { text, model: MODEL, at: Date.now() };
+      if (text) found++;
+      done++;
+      await keep(c);
+      if (c === card) render();
+    }
+    showNote(found ? '' : 'no words were found.', 4000);
+  } catch (e) {
+    showNote('reading did not work: ' + (e?.message || e), 9000);
+  } finally {
+    reading = false;
+    if (c === card) render();
+  }
+}
+$('readBtn').onclick = () => readPhotos(card.photos.filter(p => !p.seen));
+$('lbRead').onclick = () => { const p = shown; $('lightbox').close(); if (p) readPhotos([p]); };
+
 $('loose').onclick = e => { const b = e.target.closest('[data-photo-id]'); if (b) showPhoto(b.dataset.photoId); };
 
 // ---------- the controls around the light ----------
@@ -369,7 +410,7 @@ function readEdits() {
   let lastEl;
   const walk = document.createTreeWalker($('words'), NodeFilter.SHOW_TEXT);
   for (let n = walk.nextNode(); n; n = walk.nextNode()) {
-    if (n.parentElement.closest('[data-photo-id]')) continue;
+    if (n.parentElement.closest('[data-photo-id], .seen')) continue;
     const ph = n.parentElement.closest('.ph');
     if (ph !== lastEl || !out.length) {
       const base = ph ? before[+ph.dataset.i] : (out[out.length - 1] || fallback);
@@ -540,6 +581,7 @@ $('settingsBtn').onclick = () => {
   $('optLangs').innerHTML = LANGS.map(([code, name]) =>
     `<label class="row"><input type="checkbox" value="${code}" ${settings.langs.includes(code) ? 'checked' : ''}> ${esc(name)}</label>`).join('');
   $('optLangOther').value = settings.langs.filter(l => !known.includes(l)).join(', ');
+  $('optKey').value = settings.key;
   $('settings').showModal();
 };
 $('settings').addEventListener('close', () => {
@@ -550,6 +592,7 @@ $('settings').addEventListener('close', () => {
   settings.langs = [...new Set([...picked, ...other])];
   if (!settings.langs.length) settings.langs = [navigator.language || 'en-US'];
   if (!settings.langs.includes(settings.lang)) settings.lang = settings.langs[0];
+  settings.key = $('optKey').value.trim();
   saveSettings();
   renderLang();
 });

@@ -31,6 +31,7 @@ Everything lives on the phone in IndexedDB (`nowness` database). **Settings → 
       "rec": "mxqr96vinho2yn",          // recording it was taken during, or null
       "t": 1200,                        // ms into that recording, or null
       "width": 1920, "height": 1440,
+      "seen": { "text": "…", "model": "claude-opus-5-5", "at": 1797463500000 }, // words read from the photo on request; absent until asked
       "data": "data:image/jpeg;base64,…" // export only
     }],
     "transcript": {

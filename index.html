@@ -44,6 +44,7 @@
       <button id="writeLink" class="link small">write</button>
       <button id="marginLink" class="link small">margin</button>
       <button id="againBtn" class="link small" aria-pressed="false">listen again later</button>
+      <button id="readBtn" class="link small" hidden>read the words in the photo</button>
       <button id="forgetBtn" class="link small">let this one go</button>
     </nav>
   </section>
@@ -80,6 +81,8 @@
     <label class="row"><input type="checkbox" id="optClock"> show how long I've been talking</label>
     <fieldset class="field langs"><legend>languages I speak (tap the chip on the opening screen to switch, even mid-talk)</legend><div id="optLangs"></div>
       <label class="field">another, by code <input id="optLangOther" placeholder="e.g. ja-JP" autocomplete="off"></label></fieldset>
+    <label class="field">Claude API key, for reading the words in photos <input id="optKey" type="password" autocomplete="off" placeholder="sk-ant-…"></label>
+    <p class="small">Photos are read only when you tap "read the words". The key stays in this browser and is sent only to Anthropic, along with that photo.</p>
     <p class="small">Live words use your phone's own speech service (on Android, Google; on iPhone, Apple). Your recording itself never leaves this phone unless you export it.</p>
     <div class="actions">
       <button type="button" id="exportBtn" class="pill">export everything</button>
@@ -91,7 +94,9 @@
 <dialog id="lightbox" class="lightbox">
   <form method="dialog">
     <img id="lbImg" alt="">
+    <p id="lbSeen" class="lbseen" hidden></p>
     <div class="actions">
+      <button type="button" id="lbRead" class="pill">read the words</button>
       <button type="button" id="lbHear" class="pill">hear from here</button>
       <button type="button" id="lbForget" class="pill">remove photo</button>
       <button value="close" class="pill strong">close</button>
