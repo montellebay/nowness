@@ -218,11 +218,16 @@ html[data-paint='1'] { --veil: color-mix(in srgb, #fff 62%, transparent); --fain
 /* Words over a painting get a soft halo of the paper behind them. */
 html[data-paint='1'] .when h1, html[data-paint='1'] .hint { text-shadow: 0 0 10px color-mix(in srgb, var(--bottom) 85%, transparent), 0 0 22px color-mix(in srgb, var(--bottom) 60%, transparent); }
 html[data-paint='1'] .pill { background: color-mix(in srgb, #fff 58%, transparent); -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px); }
-html[data-paint='1'] .sun .core { box-shadow: 0 0 40px 14px var(--sun); opacity: .85; }
+/* The light takes the colour of each painting, and glows only as much as the painting can hold. */
+html[data-paint='1'] .sun { background: radial-gradient(circle at 50% 50%, color-mix(in srgb, var(--sun) calc(var(--glow, .7) * 100%), transparent) 0 50%, color-mix(in srgb, var(--sun) calc(var(--glow, .7) * 40%), transparent) 62%, transparent 70%); }
+html[data-paint='1'] .sun .core { background: var(--sun); box-shadow: 0 0 calc(30px * var(--glow, .7)) calc(10px * var(--glow, .7)) var(--sun); opacity: calc(.5 + var(--glow, .7) * .4); }
+html[data-paint='1'] body.listening .sun .core { opacity: 1; box-shadow: 0 0 36px 12px var(--sun); }
+/* A soft band of the painting's own paper under the bottom links, so they read on any picture. */
+html[data-paint='1'] .scene::after { content: ''; position: absolute; left: 0; right: 0; bottom: 0; height: calc(env(safe-area-inset-bottom) + 110px); background: linear-gradient(transparent, var(--band, color-mix(in srgb, var(--bottom) 88%, transparent)) 55%); transition: background .9s; }
+html[data-paint='1'] .foot .link { color: var(--ink); }
 /* On a cover the painting is the picture: the light waits low, under it, rather than covering it. */
 html[data-paint='1'] body.blank .stage { align-content: end; gap: 14px; padding-bottom: 6px; }
 html[data-paint='1'] body.blank .sun { --size: 96px; }
-html[data-paint='1'] .foot { text-shadow: 0 0 8px color-mix(in srgb, var(--bottom) 90%, transparent), 0 0 16px color-mix(in srgb, var(--bottom) 70%, transparent); }
 
 .tpls { display: grid; grid-auto-rows: max-content; gap: 8px; max-height: 56dvh; overflow-y: auto; }
 .tpl { display: grid; grid-template-columns: 56px minmax(0, 1fr); gap: 2px 14px; align-items: center; text-align: left; border: 1px solid var(--faint); border-radius: 16px; background: none; padding: 8px 12px 8px 8px; min-height: 72px; }
@@ -234,7 +239,10 @@ html[data-paint='1'] .foot { text-shadow: 0 0 8px color-mix(in srgb, var(--botto
 
 /* The geode sits a little higher so the light can wait beneath it. */
 /* The grove is dark at the top: its words are light while the cover shows. */
-html[data-tpl='forest'] body.blank .when h1, html[data-tpl='forest'] body.blank .hint, html[data-tpl='forest'] body.blank .foot { color: #fff6e6; text-shadow: 0 1px 10px #2a160cb0, 0 0 3px #2a160c80; }
+html[data-tpl='forest'] body.blank .when h1, html[data-tpl='forest'] body.blank .hint { color: #fff6e6; text-shadow: 0 1px 10px #2a160cb0, 0 0 3px #2a160c80; }
+/* On the dark forest floor the bottom band turns dark and its words light. */
+html[data-tpl='forest'] body.blank { --band: #2a160ccc; }
+html[data-tpl='forest'] body.blank .foot .link { color: #fff6e6; }
 html[data-tpl='swans'] .pill { border-color: #d9b25a99; }
 html[data-tpl='swans'] .pill.strong { background: #c9442e; border-color: #c9442e; color: #fbfaf3; }
 html[data-tpl='kailash'] .pill { border-color: #c9873a88; }
