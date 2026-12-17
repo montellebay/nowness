@@ -19,7 +19,42 @@ export class Listening {
     this.runStart = 0;
   }
 
-  get words() { return this.segs.flat(); }
+  // What has been heard so far, as phrases in time order.
+  // Some phones repeat earlier phrases inside later ones (dropped here), and some keep one phrase
+  // growing for a long time (split at each cut, so words said after a photo come after it).
+  get words() {
+    const out = [];
+    for (const seg of this.segs) {
+      let prev = '';
+      for (const w of seg) {
+        if (!w || !w.text) continue;
+        const raw = w.text;
+        let start = prev && raw.toLowerCase().startsWith(prev.toLowerCase()) ? prev.length : 0;
+        prev = raw;
+        let t = w.t;
+        const push = end => {
+          const piece = raw.slice(start, end).trim();
+          if (piece) out.push({ t, text: piece, final: w.final, lang: w.lang });
+        };
+        for (const c of w.cuts || []) {
+          const end = Math.min(Math.max(c.len, start), raw.length);
+          push(end);
+          start = end;
+          t = Math.max(t, c.t);
+        }
+        push(raw.length);
+      }
+    }
+    return out;
+  }
+
+  // Draw a line at this moment: whatever is heard from here on is placed after it.
+  cut(t = Math.round(this.now())) {
+    this.lastCut = t;
+    const seg = this.segs[this.segs.length - 1];
+    const last = seg?.[seg.length - 1];
+    if (last) (last.cuts ||= []).push({ len: last.text.length, t });
+  }
 
   // Milliseconds of audio recorded so far, excluding pauses.
   now() { return this.activeMs + (this.state === 'on' ? performance.now() - this.runStart : 0); }
@@ -89,7 +124,7 @@ export class Listening {
         this.stream.getTracks().forEach(t => t.stop());
         const blob = new Blob(this.chunks, { type: this.mime });
         // Let the last interim phrase count: it is all we heard.
-        const words = this.words.filter(w => w?.text.trim()).map(w => ({ t: w.t, text: w.text.trim(), final: w.final, lang: w.lang }));
+        const words = this.words;
         resolve({ blob, mime: this.mime, startedAt: this.startedAt, duration, marks: this.marks, words });
         this.onState?.(this.state);
       };
@@ -108,8 +143,8 @@ export class Listening {
     r.onresult = e => {
       for (let i = e.resultIndex; i < e.results.length; i++) {
         const res = e.results[i];
-        const t = mine[i]?.t ?? Math.max(0, Math.round(this.now()) - 1200);
-        mine[i] = { t, text: res[0].transcript, final: res.isFinal, lang: r.lang };
+        const t = mine[i]?.t ?? Math.max(this.lastCut || 0, Math.round(this.now()) - 1200);
+        mine[i] = { t, text: res[0].transcript, final: res.isFinal, lang: r.lang, cuts: mine[i]?.cuts };
       }
       this.onWords?.(this.words);
     };

@@ -1,6 +1,6 @@
 import { applySky, lightWords, lightCall } from './sky.js';
 import { Listening, liveWordsSupported } from './session.js';
-import { takePhoto, pickFile } from './camera.js';
+import { takePhoto } from './camera.js';
 import * as db from './db.js';
 import { VERSION } from './version.js';
 
@@ -18,40 +18,16 @@ const SKEY = 'nowness.settings';
 const settings = Object.assign({ live: true, clock: false, lang: '', langs: null }, safeJSON(localStorage.getItem(SKEY)));
 if (!Array.isArray(settings.langs)) settings.langs = [...new Set([settings.lang || 'en-US', 'en-US', 'zh-CN'])];
 if (!settings.langs.includes(settings.lang)) settings.lang = settings.langs[0];
-delete settings.key;  // the tidy feature is gone; don't keep its key around
+delete settings.key;
 function safeJSON(s) { try { return JSON.parse(s) || {}; } catch { return {}; } }
 function saveSettings() { try { localStorage.setItem(SKEY, JSON.stringify(settings)); } catch {} }
 saveSettings();
 
-// ---------- time words ----------
+// ---------- small helpers ----------
 const fmtDay = d => d.toLocaleDateString(undefined, { weekday: 'long', month: 'short', day: 'numeric' });
 const fmtTime = d => d.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
 const mmss = ms => { const s = Math.max(0, Math.round(ms / 1000)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
-
-function tickNow() {
-  const d = new Date();
-  applySky(d);
-  $('nowWords').textContent = lightWords(d);
-  if (!body.classList.contains('listening')) $('hint').textContent = lightCall(d);
-}
-tickNow();
-setInterval(tickNow, 30000);
-
-// ---------- words ----------
-// Some Android recognizers repeat earlier phrases inside later ones; keep only what is new.
-function clean(words) {
-  const out = [];
-  let prevRaw = '';
-  for (const w of words) {
-    if (!w || !w.text) continue;
-    const raw = w.text.trim();
-    let text = raw;
-    if (prevRaw && raw.toLowerCase().startsWith(prevRaw.toLowerCase())) text = raw.slice(prevRaw.length).trim();
-    prevRaw = raw;
-    if (text) out.push({ ...w, text });
-  }
-  return out;
-}
+const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
 // No space between two pieces of Chinese (or Japanese); a space otherwise.
 const CJK = /[\u2e80-\u9fff\u3000-\u303f\uff00-\uffef]/;
@@ -60,47 +36,153 @@ const langAttr = w => (w.lang?.startsWith('zh') || CJK.test(w.text)) ? ` lang="$
 const joinWords = list => list.reduce((s, w, i) => s + (i ? gap(s, w.text) : '') + w.text, '');
 
 // Lay out phrases and photos in time order; a new paragraph where the speaker paused, a photo or a new recording began.
-// items: [{kind:'w'|'p', rec, t, ...}] in order. Returns [[item, index], ...] per paragraph.
 function paragraphs(items) {
   const ps = [];
   let last;
-  items.forEach((w, i) => {
+  for (const w of items) {
     if (!last || w.kind === 'p' || last.kind === 'p' || w.rec !== last.rec || w.t - last.t > 9000) ps.push([]);
-    ps[ps.length - 1].push([w, i]);
+    ps[ps.length - 1].push(w);
     last = w;
-  });
+  }
   return ps;
 }
-
-// Merge phrases and in-recording photos for one card, ordered by recording then time.
+// Phrases and photos of one card, ordered by recording, then time. A photo comes before words of the same instant.
 function timeline(c, phrases) {
   const order = Object.fromEntries(c.recordings.map((r, i) => [r.id, i]));
   const items = phrases.map((w, i) => ({ kind: 'w', i, ...w }));
   for (const p of c.photos || []) if (p.rec && p.rec in order) items.push({ kind: 'p', ...p });
-  return items.sort((a, b) => (order[a.rec] ?? 1e9) - (order[b.rec] ?? 1e9) || a.t - b.t || (a.kind === 'p' ? -1 : 1));
-}
-
-const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-
-// Photo thumbnails, made once per photo.
-const photoURLs = new Map();
-async function photoURL(id, blob) {
-  if (photoURLs.has(id)) return photoURLs.get(id);
-  blob ||= await db.getPhoto(id);
-  const u = blob ? URL.createObjectURL(blob) : '';
-  photoURLs.set(id, u);
-  return u;
-}
-async function fillPhotos(root) {
-  for (const img of root.querySelectorAll('img[data-photo]')) img.src = await photoURL(img.dataset.photo);
+  return items.sort((a, b) => (order[a.rec] ?? 1e9) - (order[b.rec] ?? 1e9) || a.t - b.t || (a.kind === b.kind ? 0 : a.kind === 'p' ? -1 : 1));
 }
 const shot = (id, cls = 'shot') => `<button class="${cls}" data-photo-id="${esc(id)}" contenteditable="false" aria-label="Photo"><img data-photo="${esc(id)}" alt=""></button>`;
+const flowHTML = (items, span) => paragraphs(items).map(p => p[0].kind === 'p'
+  ? shot(p[0].id)
+  : '<p>' + p.map((w, k) => (k ? gap(p[k - 1].text, w.text) : '') + span(w)).join('') + '</p>').join('');
 
+const photoURLs = new Map();
+async function photoURL(id) {
+  if (!photoURLs.has(id)) { const b = await db.getPhoto(id); photoURLs.set(id, b ? URL.createObjectURL(b) : ''); }
+  return photoURLs.get(id);
+}
+async function fillPhotos(root) {
+  for (const img of root.querySelectorAll('img[data-photo]:not([src])')) img.src = await photoURL(img.dataset.photo);
+}
 async function imageSize(blob) {
   try { const b = await createImageBitmap(blob); const s = { width: b.width, height: b.height }; b.close?.(); return s; } catch { return {}; }
 }
 
-// ---------- language chip ----------
+// ---------- the card ----------
+// There is always exactly one card in view. Blank, it is only the light. Speaking, photos and writing fill it.
+// It stays the same card until it is settled (or another is opened from earlier).
+let card = db.newCard();
+let listening = null;      // the talk under way, if any
+let sessionPhotos = [];    // photos taken during this talk: [{id, takenAt, t, ...}]
+let writing = false, marginOpen = false, editing = false;
+
+const isEmpty = c => !c.recordings.length && !(c.photos || []).length && !(c.text || '').trim() && !(c.margin || '').trim();
+const phrasesOf = c => c.transcript.edited || c.transcript.live;
+// A card is kept only once something is in it; an emptied card is removed.
+async function keep(c = card) {
+  if (isEmpty(c)) return db.deleteCard(c.id);
+  await db.saveCard(c);
+}
+
+function showNote(text, ms) {
+  const el = $('note');
+  el.textContent = text;
+  el.hidden = !text;
+  clearTimeout(showNote.t);
+  if (text && ms) showNote.t = setTimeout(() => showNote(''), ms);
+}
+
+let scrollTopNext = false;
+function setCard(c) {
+  stopAudio();
+  showNote('');
+  scrollTopNext = true;
+  c.photos ||= [];
+  card = c;
+  writing = marginOpen = editing = false;
+  recIdx = 0;
+  render();
+  if (c.recordings.length) loadRec(0);
+  $('flow').scrollTop = 0;
+}
+
+function render() {
+  const c = card;
+  const on = !!listening;
+  const blank = isEmpty(c) && !writing && !on;
+  body.classList.toggle('blank', blank);
+  body.classList.toggle('listening', on);
+
+  const d = new Date(c.createdAt);
+  $('title').textContent = lightWords(d);
+  const old = c.settledAt || Date.now() - c.createdAt > 3600e3;
+  $('cardTime').textContent = !blank && old ? `${fmtDay(d)} · ${fmtTime(d)}` : '';
+
+  $('flow').hidden = blank;
+  $('player').hidden = !c.recordings.length || on;
+  $('typed').hidden = !(writing || c.text);
+  if ($('typed').value !== (c.text || '')) $('typed').value = c.text || '';
+  $('marginWrap').hidden = !(marginOpen || c.margin);
+  if ($('margin').value !== (c.margin || '')) $('margin').value = c.margin || '';
+  const loose = c.photos.filter(p => !p.rec);
+  $('loose').hidden = !loose.length;
+  $('loose').innerHTML = loose.map(p => shot(p.id, '')).join('');
+  fillPhotos($('loose'));
+  renderWords();
+  if (!on) { $('live').innerHTML = ''; $('live').dataset.html = ''; }
+
+  $('tools').hidden = on;
+  $('fixBtn').hidden = !c.recordings.length;
+  $('fixBtn').textContent = editing ? 'done fixing' : 'fix words';
+  $('writeLink').hidden = !$('typed').hidden;
+  $('marginLink').hidden = !$('marginWrap').hidden;
+  $('againBtn').hidden = !c.recordings.length;
+  $('againBtn').setAttribute('aria-pressed', String(!!c.retranscribe));
+  $('againBtn').textContent = c.retranscribe ? 'will listen again later ✓' : 'listen again later';
+  $('forgetBtn').hidden = isEmpty(c);
+
+  // The three controls around the light.
+  $('leftBtn').textContent = on ? 'mark' : 'photo';
+  $('rightBtn').textContent = on ? 'photo' : blank ? 'write' : 'let it settle';
+  $('rightBtn').classList.toggle('strong', !on && !blank);
+  $('sun').setAttribute('aria-label', on ? 'Rest' : 'Speak');
+  renderHint();
+  $('foot').hidden = on;
+}
+
+function renderHint() {
+  const on = !!listening;
+  $('hint').textContent = on
+    ? 'listening · touch the light to rest' + (settings.clock ? ' · ' + mmss(listening.now()) : '')
+    : isEmpty(card) && !writing ? lightCall() : 'touch the light to go on';
+}
+
+function renderWords() {
+  const c = card;
+  const el = $('words');
+  el.contentEditable = editing ? 'true' : 'false';
+  const list = phrasesOf(c);
+  const items = timeline(c, list);
+  let html = flowHTML(items, w => `<span class="ph" data-i="${w.i}"${langAttr(w)}>${esc(w.text)}</span>`);
+  if (!list.length && c.recordings.length && !listening) {
+    html += editing ? '<p></p>' : '<p class="empty">no words were caught as you spoke. your voice is kept: play it, fix words to write them, or ask to listen again later.</p>';
+  }
+  el.innerHTML = html;
+  el.hidden = !html;
+  fillPhotos(el);
+}
+
+// ---------- sky, title and language ----------
+function tick() {
+  applySky(new Date());
+  if (isEmpty(card) && !listening) { card.createdAt = Date.now(); $('title').textContent = lightWords(); }
+  renderHint();
+}
+setInterval(tick, 30000);
+setInterval(() => { if (listening && settings.clock) renderHint(); }, 1000);
+
 function renderLang() {
   const chip = $('langChip');
   chip.hidden = settings.langs.length < 2;
@@ -114,286 +196,181 @@ $('langChip').onclick = () => {
   renderLang();
   listening?.setLang(settings.lang);
 };
-renderLang();
 
-// ---------- the now ----------
-let card = db.newCard();      // already started: the blank is the card
-let saved = false;            // a card is kept once something is put in it
-let listening = null;
-let appendTo = null;          // "keep talking" adds to this card
-let sessionPhotos = [];       // photos taken during this talk: [{id, blob, takenAt, t}]
-
-// A card is kept only once something is in it; an emptied card is removed.
-const isEmpty = c => !c.recordings.length && !(c.photos || []).length && !(c.text || '').trim() && !(c.margin || '').trim();
-async function keep(c = card) {
-  if (isEmpty(c)) {
-    await db.deleteCard(c.id);
-    if (c === card) saved = false;
-    return;
-  }
-  await db.saveCard(c);
-  if (c === card) saved = true;
-}
-
-// The open card stays open until it is settled: talking again adds to it.
-function renderOpenLine() {
-  const show = saved && !card.settledAt && !isEmpty(card);
-  const el = $('openLine');
-  el.hidden = !show;
-  if (!show) return;
-  const dur = card.recordings.reduce((s, r) => s + r.duration, 0);
-  const n = card.photos?.length || 0;
-  el.textContent = ['this moment is still open', dur ? mmss(dur) : '', n ? `${n} photo${n > 1 ? 's' : ''}` : ''].filter(Boolean).join(' · ');
-}
-$('openLine').onclick = () => go('card-' + card.id);
-
-function showNote(text, el = $('note')) {
-  el.textContent = text;
-  el.hidden = !text;
-}
-
-async function begin() {
-  if (listening) {
-    listening.state === 'on' ? listening.pause() : listening.resume();
-    return;
-  }
-  showNote('');
-  sessionPhotos = [];
-  listening = new Listening({
-    lang: settings.lang || navigator.language || 'en-US',
-    liveWords: settings.live,
-    onWords: renderLive,
-    onLevel: l => document.documentElement.style.setProperty('--level', l.toFixed(3)),
-    onState: s => {
-      body.classList.toggle('resting', s === 'paused');
-      $('restBtn').textContent = s === 'paused' ? 'go on' : 'rest';
-      $('hint').textContent = s === 'paused' ? 'resting. touch the light to go on' : '';
-      $('sun').setAttribute('aria-label', s === 'paused' ? 'Go on' : 'Rest');
-    },
-    onNote: t => showNote(t),
-  });
-  try {
-    await listening.start();
-  } catch (e) {
-    listening = null;
-    showNote(e?.name === 'NotAllowedError'
-      ? 'The microphone needs your yes. Allow it for this site, then tap the sun again.'
-      : 'Could not reach the microphone on this device.');
-    return;
-  }
-  body.classList.add('listening');
-  $('live').hidden = false;
-  $('live').dataset.html = '';
-  stickToEnd = true;
-  $('live').innerHTML = settings.live && !liveWordsSupported
-    ? '<p class="interim">this browser cannot show words as you speak. your voice is being kept.</p>' : '';
-  $('during').hidden = false;
-  $('hint').textContent = '';
-  $('clock').hidden = !settings.clock;
-  renderNowPhotos();
-}
-
-// Only the person's own scrolling decides whether we follow the newest words.
+// ---------- speaking ----------
+// Touch the light to speak; touch it again to rest. Each stretch joins the bottom of the card.
 let stickToEnd = true, touching = false;
 {
-  const el = $('live');
-  const near = () => el.scrollHeight - el.scrollTop - el.clientHeight < 60;
+  const el = $('flow');
+  const near = () => el.scrollHeight - el.scrollTop - el.clientHeight < 80;
   el.addEventListener('touchstart', () => { touching = true; }, { passive: true });
   el.addEventListener('touchend', () => { touching = false; stickToEnd = near(); }, { passive: true });
   el.addEventListener('wheel', () => { setTimeout(() => { stickToEnd = near(); }, 200); }, { passive: true });
   el.addEventListener('scroll', () => { if (touching) stickToEnd = near(); }, { passive: true });
 }
+const toEnd = (smooth = true) => requestAnimationFrame(() => $('flow').scrollTo({ top: $('flow').scrollHeight, behavior: smooth ? 'smooth' : 'auto' }));
 
-function renderLive(words = listening?.words || []) {
+async function begin() {
+  if (listening) return;
+  if (editing) await doneFixing();
+  stopAudio();
+  showNote('');
+  sessionPhotos = [];
+  const l = new Listening({
+    lang: settings.lang || navigator.language || 'en-US',
+    liveWords: settings.live,
+    onWords: () => renderLive(),
+    onLevel: v => document.documentElement.style.setProperty('--level', v.toFixed(3)),
+    onNote: t => showNote(t, 6000),
+  });
+  try {
+    await l.start();
+  } catch (e) {
+    showNote(e?.name === 'NotAllowedError'
+      ? 'The microphone needs your yes. Allow it for this site, then touch the light again.'
+      : 'Could not reach the microphone on this device.', 8000);
+    return false;
+  }
+  listening = l;
+  stickToEnd = true;
+  render();
+  if (settings.live && !liveWordsSupported) showNote('this browser cannot show words as you speak. your voice is being kept.', 6000);
+  toEnd(false);
+  return true;
+}
+
+function renderLive() {
+  if (!listening) return;
   const el = $('live');
-  const list = settings.live ? clean(words).map(w => ({ kind: 'w', rec: 'now', ...w })) : [];
-  const items = [...list, ...sessionPhotos.map(p => ({ kind: 'p', rec: 'now', id: p.id, t: p.t }))]
-    .sort((a, b) => a.t - b.t || (a.kind === 'p' ? -1 : 1));
-  if (!items.length && el.innerHTML) return;
-  // Follow the newest words unless the person has scrolled up to look back.
-  const follow = stickToEnd;
-  const html = paragraphs(items).map(p => p[0][0].kind === 'p'
-    ? shot(p[0][0].id)
-    : '<p>' + p.map(([w], k) => (k ? gap(p[k - 1][0].text, w.text) : '') + `<span class="${w.final ? '' : 'interim'}"${langAttr(w)}>${esc(w.text)}</span>`).join('') + '</p>').join('');
+  const words = settings.live ? listening.words.map(w => ({ kind: 'w', rec: 'now', ...w })) : [];
+  const items = [...words, ...sessionPhotos.map(p => ({ kind: 'p', rec: 'now', id: p.id, t: p.t }))]
+    .sort((a, b) => a.t - b.t || (a.kind === b.kind ? 0 : a.kind === 'p' ? -1 : 1));
+  const html = flowHTML(items, w => `<span class="${w.final ? '' : 'interim'}"${langAttr(w)}>${esc(w.text)}</span>`);
   if (html === el.dataset.html) return;
   el.dataset.html = html;
   el.innerHTML = html;
   for (const img of el.querySelectorAll('img[data-photo]')) {
-    const u = photoURLs.get(img.dataset.photo);
-    if (u) img.src = u;
-    img.onload = () => { if (follow) el.scrollTo({ top: el.scrollHeight, behavior: 'smooth' }); };
+    img.src = photoURLs.get(img.dataset.photo) || '';
+    img.onload = () => { if (stickToEnd) toEnd(); };
   }
-  if (follow) requestAnimationFrame(() => el.scrollTo({ top: el.scrollHeight, behavior: 'smooth' }));
+  if (stickToEnd) toEnd();
 }
-
-// Photos on the open card before (or while) talking.
-function renderNowPhotos() {
-  const pre = (card.photos || []).map(p => p.id);
-  const el = $('nowPhotos');
-  el.hidden = !pre.length || !!listening;
-  el.innerHTML = pre.map(id => shot(id, '')).join('');
-  fillPhotos(el);
-}
-
-async function addPhoto(blob, target, place) {
-  const id = db.uid();
-  await db.putPhoto(id, blob);
-  photoURLs.set(id, URL.createObjectURL(blob));
-  const p = { id, mime: blob.type || 'image/jpeg', takenAt: Date.now(), rec: place?.rec ?? null, t: place?.t ?? null, ...(await imageSize(blob)) };
-  (target.photos ||= []).push(p);
-  return p;
-}
-
-// Photo while talking: the recording keeps going, the photo is pinned to this moment of it.
-$('photoBtn').onclick = async () => {
-  if (!listening) return;
-  const t = Math.round(listening.now());
-  const blob = await takePhoto({ listening: true });
-  if (blob && listening) await pinPhoto(blob, t);
-};
-async function pinPhoto(blob, t) {
-  const id = db.uid();
-  await db.putPhoto(id, blob);
-  photoURLs.set(id, URL.createObjectURL(blob));
-  sessionPhotos.push({ id, blob, takenAt: Date.now(), t, mime: blob.type || 'image/jpeg', ...(await imageSize(blob)) });
-  renderLive();
-}
-
-// Photo first, then straight into listening: the photo opens the talk, like an image heading a post.
-async function photoThenTalk(target) {
-  const blob = await takePhoto();
-  if (!blob) return;
-  if (target !== card) appendTo = target;
-  if (!location.hash.match(/^#(now)?$/)) go('now');
-  await begin();
-  if (listening) {
-    await pinPhoto(blob, 0);
-  } else {
-    // No microphone: keep the photo on the card anyway.
-    await addPhoto(blob, appendTo || card);
-    await keep(appendTo || card);
-    appendTo = null;
-    renderNowPhotos();
-  }
-}
-$('nowPhotoBtn').onclick = () => photoThenTalk(card);
 
 async function finish() {
   if (!listening) return;
   const l = listening;
   listening = null;
   const out = await l.stop();
-  body.classList.remove('listening', 'resting');
   document.documentElement.style.setProperty('--level', 0);
-  $('during').hidden = true;
-  $('live').hidden = true;
-  $('clock').hidden = true;
-  $('hint').textContent = lightCall();
-  const target = appendTo || card;
-  appendTo = null;
   const shots = sessionPhotos;
   sessionPhotos = [];
-  if (!out || (out.duration < 400 && !shots.length)) { renderNowPhotos(); return; }
-
-  const recId = db.uid();
-  await db.putAudio(recId, out.blob);
-  target.recordings.push({ id: recId, mime: out.mime, startedAt: out.startedAt, duration: out.duration, marks: out.marks, lang: l.lang });
-  (target.photos ||= []).push(...shots.map(({ blob, ...p }) => ({ ...p, rec: recId })));
-  const heard = clean(out.words).map(w => ({ rec: recId, t: w.t, text: w.text, lang: w.lang, source: 'browser-speech' }));
-  target.transcript.live.push(...heard);
-  if (target.transcript.edited) target.transcript.edited.push(...heard);
-  if (!heard.length && settings.live) target.retranscribe = true;  // nothing caught live: offer a later listen
-  await keep(target);
-  go('card-' + target.id);
+  if (out && (out.duration >= 400 || shots.length)) {
+    const recId = db.uid();
+    await db.putAudio(recId, out.blob);
+    card.recordings.push({ id: recId, mime: out.mime, startedAt: out.startedAt, duration: out.duration, marks: out.marks, lang: l.lang });
+    card.photos.push(...shots.map(p => ({ ...p, rec: recId })));
+    const heard = out.words.map(w => ({ rec: recId, t: w.t, text: w.text, lang: w.lang, source: 'browser-speech' }));
+    card.transcript.live.push(...heard);
+    if (card.transcript.edited) card.transcript.edited.push(...heard);
+    if (!heard.length && settings.live && out.duration > 3000) card.retranscribe = true;  // nothing caught live: listen later
+    await keep();
+  }
+  render();
+  if (card.recordings.length) loadRec(card.recordings.length - 1);
+  toEnd(false);
 }
 
-$('sun').onclick = begin;
-$('restBtn').onclick = begin;
-$('markBtn').onclick = () => {
-  listening?.mark();
-  const b = $('markBtn');
-  b.textContent = 'marked';
-  setTimeout(() => { b.textContent = 'mark'; }, 1200);
-};
-$('doneBtn').onclick = finish;
-setInterval(() => { if (listening && settings.clock) $('clock').textContent = mmss(listening.now()); }, 500);
+$('sun').onclick = () => listening ? finish() : begin();
 
-$('writeBtn').onclick = () => go('card-' + card.id, { write: true });
-$('earlierBtn').onclick = () => go('earlier');
-
-// ---------- afterwards ----------
-let open = null;         // card shown
-let editing = false;
-const audio = new Audio();
-let recIdx = 0, audioURL = null;
-
-function phrasesOf(c) { return c.transcript.edited || c.transcript.live; }
-
-async function showCard(id, opts = {}) {
-  const c = id === card.id ? card : await db.getCard(id);
-  if (!c) return go('now');
-  c.photos ||= [];
-  open = c;
-  editing = false;
-  stopAudio();
-  const d = new Date(c.createdAt);
-  $('cardTime').textContent = `${fmtDay(d)} · ${fmtTime(d)}`;
-  $('cardWords').textContent = lightWords(d);
-  $('player').hidden = !c.recordings.length;
-  $('typed').hidden = !(opts.write || c.text);
-  $('typed').value = c.text || '';
-  $('margin').value = c.margin || '';
-  $('againBtn').setAttribute('aria-pressed', String(!!c.retranscribe));
-  $('againBtn').hidden = !c.recordings.length;
-  $('moreBtn').textContent = c.recordings.length ? 'keep talking' : 'speak';
-  showNote('', $('cardNote'));
-  renderCardPhotos();
-  renderWords();
-  if (c.recordings.length) await loadRec(0);
-  if (opts.write) $('typed').focus();
+// ---------- photos ----------
+async function storePhoto(blob, extra) {
+  const id = db.uid();
+  await db.putPhoto(id, blob);
+  photoURLs.set(id, URL.createObjectURL(blob));
+  return { id, mime: blob.type || 'image/jpeg', takenAt: Date.now(), rec: null, t: null, ...(await imageSize(blob)), ...extra };
 }
 
-// Photos not tied to a moment of talking sit in a strip above the words.
-function renderCardPhotos() {
-  const loose = open.photos.filter(p => !p.rec);
-  const el = $('cardPhotos');
-  el.hidden = !loose.length;
-  el.innerHTML = loose.map(p => shot(p.id, '')).join('');
-  fillPhotos(el);
-}
-
-function renderWords() {
-  const c = open;
-  const el = $('words');
-  $('fixBtn').textContent = editing ? 'done fixing' : 'fix words';
-  el.contentEditable = editing ? 'true' : 'false';
-  const hasWords = c.recordings.length || c.transcript.live.length;
-  el.hidden = !hasWords;
-  $('fixBtn').hidden = !hasWords;
-  const list = phrasesOf(c);
-  const items = timeline(c, list);
-  if (!list.length && !editing) {
-    el.innerHTML = items.filter(x => x.kind === 'p').map(p => shot(p.id)).join('') +
-      '<p class="empty">no words were caught as you spoke. your voice is kept: tap play to hear it, fix words to write it, or ask to listen again later.</p>';
-    fillPhotos(el);
+async function photo() {
+  if (listening) {
+    // Mid-talk: the recording keeps going, and what is said next lands below the photo.
+    const t = Math.round(listening.now());
+    listening.cut(t);
+    const blob = await takePhoto({ listening: true });
+    if (!blob || !listening) return;
+    sessionPhotos.push(await storePhoto(blob, { t }));
+    stickToEnd = true;
+    renderLive();
     return;
   }
-  el.innerHTML = paragraphs(items).map(p => p[0][0].kind === 'p'
-    ? shot(p[0][0].id)
-    : '<p>' + p.map(([w], k) => (k ? gap(p[k - 1][0].text, w.text) : '') + `<span class="ph" data-i="${w.i}"${langAttr(w)}>${esc(w.text)}</span>`).join('') + '</p>').join('')
-    || '<p></p>';
-  fillPhotos(el);
+  // Not talking yet: take the photo, then go straight into listening, the photo opening that stretch.
+  const blob = await takePhoto();
+  if (!blob) return;
+  if (await begin()) {
+    sessionPhotos.push(await storePhoto(blob, { t: 0 }));
+    renderLive();
+  } else {
+    card.photos.push(await storePhoto(blob));   // no microphone: keep the photo on the card anyway
+    await keep();
+    render();
+  }
 }
 
+let shown = null;
+async function showPhoto(id) {
+  shown = card.photos.find(p => p.id === id);
+  if (!shown) return;
+  $('lbImg').src = await photoURL(id);
+  $('lbHear').hidden = !shown.rec || !!listening;
+  $('lightbox').showModal();
+}
+$('lbHear').onclick = () => { $('lightbox').close(); if (shown?.rec) playFrom(shown.rec, Math.max(0, shown.t - 1500)); };
+$('lbForget').onclick = async () => {
+  if (!shown) return;
+  card.photos = card.photos.filter(p => p.id !== shown.id);
+  await db.deletePhoto(shown.id);
+  await keep();
+  $('lightbox').close();
+  render();
+};
+$('loose').onclick = e => { const b = e.target.closest('[data-photo-id]'); if (b) showPhoto(b.dataset.photoId); };
+
+// ---------- the controls around the light ----------
+$('leftBtn').onclick = () => {
+  if (!listening) return photo();
+  listening.mark();
+  $('leftBtn').textContent = 'marked';
+  setTimeout(() => { if (listening) $('leftBtn').textContent = 'mark'; }, 1200);
+};
+$('rightBtn').onclick = () => listening ? photo() : isEmpty(card) && !writing ? write() : settle();
+
+function write() {
+  writing = true;
+  render();
+  $('typed').focus();
+}
+$('writeLink').onclick = write;
+$('marginLink').onclick = () => { marginOpen = true; render(); $('margin').focus(); };
+
+// Finish the card for now. It can be opened again from earlier and added to.
+async function settle() {
+  if (listening) await finish();
+  if (editing) await doneFixing();
+  stopAudio();
+  const had = !isEmpty(card);
+  if (had) { card.settledAt = Date.now(); await keep(); }
+  setCard(db.newCard());
+  if (had) showNote('it has settled into the light', 3500);
+}
+
+// ---------- fixing words ----------
 // Read the edited words back, keeping each phrase's place in the audio. Photos are not text and are skipped.
 function readEdits() {
-  const c = open;
-  const el = $('words');
+  const c = card;
   const before = phrasesOf(c);
   const fallback = before[0] || { rec: c.recordings[0]?.id, t: 0 };
   const out = [];
   let lastEl;
-  const walk = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+  const walk = document.createTreeWalker($('words'), NodeFilter.SHOW_TEXT);
   for (let n = walk.nextNode(); n; n = walk.nextNode()) {
     if (n.parentElement.closest('[data-photo-id]')) continue;
     const ph = n.parentElement.closest('.ph');
@@ -406,141 +383,98 @@ function readEdits() {
   }
   c.transcript.edited = out.map(w => ({ ...w, text: w.text.replace(/\s+/g, ' ').trim() })).filter(w => w.text);
 }
-
-$('fixBtn').onclick = async () => {
-  if (editing) {
-    readEdits();
-    editing = false;
-    await keep(open);
-    renderWords();
-  } else {
-    stopAudio(true);
-    editing = true;
-    renderWords();
-    $('words').focus();
-  }
+async function doneFixing() {
+  readEdits();
+  editing = false;
+  await keep();
+  render();
+}
+$('fixBtn').onclick = () => {
+  if (editing) return doneFixing();
+  stopAudio(true);
+  editing = true;
+  render();
+  $('words').focus();
 };
 
 $('words').addEventListener('click', e => {
   const pic = e.target.closest('[data-photo-id]');
   if (pic) { e.preventDefault(); return showPhoto(pic.dataset.photoId); }
-  if (editing) return;
+  if (editing || listening) return;
   const ph = e.target.closest('.ph');
   if (!ph) return;
-  const w = phrasesOf(open)[+ph.dataset.i];
+  const w = phrasesOf(card)[+ph.dataset.i];
   playFrom(w.rec, w.t);
 });
-$('cardPhotos').onclick = e => { const b = e.target.closest('[data-photo-id]'); if (b) showPhoto(b.dataset.photoId); };
-
-// ---------- photo view ----------
-let shown = null;
-async function showPhoto(id) {
-  shown = open?.photos.find(p => p.id === id);
-  if (!shown) return;
-  $('lbImg').src = await photoURL(id);
-  $('lbHear').hidden = !shown.rec;
-  $('lightbox').showModal();
-}
-$('lbHear').onclick = () => { $('lightbox').close(); if (shown?.rec) playFrom(shown.rec, Math.max(0, shown.t - 1500)); };
-$('lbForget').onclick = async () => {
-  if (!shown) return;
-  open.photos = open.photos.filter(p => p.id !== shown.id);
-  await db.deletePhoto(shown.id);
-  await keep(open);
-  $('lightbox').close();
-  renderCardPhotos();
-  renderWords();
-};
-
-$('addPhotoBtn').onclick = async () => {
-  if (editing) { readEdits(); editing = false; await keep(open); }
-  stopAudio();
-  photoThenTalk(open);
-};
 
 // ---------- player ----------
+const audio = new Audio();
+let recIdx = 0, audioURL = null;
+
 async function loadRec(i) {
-  const r = open.recordings[i];
+  const r = card.recordings[i];
   if (!r) return;
   recIdx = i;
   const blob = await db.getAudio(r.id);
   if (audioURL) URL.revokeObjectURL(audioURL);
   audioURL = blob ? URL.createObjectURL(blob) : '';
   audio.src = audioURL;
-  drawMarks();
+  const m = card.recordings[recIdx];
+  $('markDots').innerHTML = (m?.marks || []).map(x => `<i style="left:${(x / m.duration * 100).toFixed(2)}%"></i>`).join('');
   updatePos();
 }
-
 function stopAudio(keepSrc) {
   audio.pause();
   $('playBtn').classList.remove('on');
-  if (!keepSrc) { audio.removeAttribute('src'); }
+  if (!keepSrc) audio.removeAttribute('src');
 }
-
 async function playFrom(recId, t) {
-  const i = open.recordings.findIndex(r => r.id === recId);
+  const i = card.recordings.findIndex(r => r.id === recId);
   if (i < 0) return;
   if (i !== recIdx || !audio.src) await loadRec(i);
-  const go = () => { try { audio.currentTime = Math.max(0, t / 1000); } catch {} audio.play().catch(() => {}); };
-  audio.readyState >= 1 ? go() : audio.addEventListener('loadedmetadata', go, { once: true });
+  const start = () => { try { audio.currentTime = Math.max(0, t / 1000); } catch {} audio.play().catch(() => {}); };
+  audio.readyState >= 1 ? start() : audio.addEventListener('loadedmetadata', start, { once: true });
 }
-
-const curDur = () => open?.recordings[recIdx]?.duration || 0;
-
+const curDur = () => card.recordings[recIdx]?.duration || 0;
 function updatePos() {
-  if (!open) return;
   const ms = audio.currentTime * 1000;
   const d = curDur();
   $('scrub').value = d ? Math.round(ms / d * 1000) : 0;
-  const n = open.recordings.length;
+  const n = card.recordings.length;
   $('pos').textContent = `${mmss(ms)} / ${mmss(d)}` + (n > 1 ? ` · ${recIdx + 1} of ${n}` : '');
-  // glow the phrase being heard
-  const rec = open.recordings[recIdx]?.id;
+  const rec = card.recordings[recIdx]?.id;
   let cur = -1;
-  phrasesOf(open).forEach((w, i) => { if (w.rec === rec && w.t <= ms) cur = i; });
+  phrasesOf(card).forEach((w, i) => { if (w.rec === rec && w.t <= ms) cur = i; });
   document.querySelectorAll('.words .ph.now').forEach(e => e.classList.remove('now'));
-  if (!audio.paused) document.querySelector(`.words .ph[data-i="${cur}"]`)?.classList.add('now');
+  if (!audio.paused) document.querySelector(`#words .ph[data-i="${cur}"]`)?.classList.add('now');
 }
-
-function drawMarks() {
-  const r = open.recordings[recIdx];
-  $('markDots').innerHTML = (r?.marks || []).map(m => `<i style="left:${(m / r.duration * 100).toFixed(2)}%"></i>`).join('');
-}
-
 $('playBtn').onclick = () => {
-  if (!audio.src) return loadRec(recIdx).then(() => audio.play());
+  if (!audio.src) return loadRec(recIdx).then(() => audio.play().catch(() => {}));
   audio.paused ? audio.play().catch(() => {}) : audio.pause();
 };
 audio.onplay = () => $('playBtn').classList.add('on');
 audio.onpause = () => { $('playBtn').classList.remove('on'); updatePos(); };
 audio.ontimeupdate = updatePos;
 audio.onended = async () => {
-  if (recIdx + 1 < open.recordings.length) { await loadRec(recIdx + 1); audio.play().catch(() => {}); }
+  if (recIdx + 1 < card.recordings.length) { await loadRec(recIdx + 1); audio.play().catch(() => {}); }
 };
 $('scrub').oninput = e => {
-  const t = e.target.value / 1000 * curDur() / 1000;
-  try { audio.currentTime = t; } catch {}
+  try { audio.currentTime = e.target.value / 1000 * curDur() / 1000; } catch {}
   updatePos();
 };
 
-// ---------- card actions ----------
+// ---------- writing, margin, later, letting go ----------
 let typeTimer;
-$('typed').oninput = e => { open.text = e.target.value; clearTimeout(typeTimer); typeTimer = setTimeout(() => keep(open), 400); };
-$('margin').oninput = e => { open.margin = e.target.value; clearTimeout(typeTimer); typeTimer = setTimeout(() => keep(open), 400); };
+const saveSoon = () => { clearTimeout(typeTimer); typeTimer = setTimeout(() => keep(), 400); };
+$('typed').oninput = e => { card.text = e.target.value; saveSoon(); };
+$('margin').oninput = e => { card.margin = e.target.value; saveSoon(); };
+$('typed').onblur = () => { if (!card.text) { writing = false; render(); } };
+$('margin').onblur = () => { if (!card.margin) { marginOpen = false; render(); } };
 
 $('againBtn').onclick = async () => {
-  open.retranscribe = !open.retranscribe;
-  $('againBtn').setAttribute('aria-pressed', String(open.retranscribe));
-  await keep(open);
-  showNote(open.retranscribe ? 'marked. a better ear will listen to this one later.' : '', $('cardNote'));
-};
-
-$('moreBtn').onclick = async () => {
-  if (editing) { readEdits(); editing = false; await keep(open); }
-  stopAudio();
-  appendTo = open;
-  go('now');
-  begin();
+  card.retranscribe = !card.retranscribe;
+  await keep();
+  render();
 };
 
 $('forgetBtn').onclick = () => {
@@ -549,37 +483,17 @@ $('forgetBtn').onclick = () => {
   $('confirm').showModal();
 };
 $('confirm').addEventListener('close', async () => {
-  if ($('confirm').returnValue !== 'yes' || !open) return;
+  if ($('confirm').returnValue !== 'yes') return;
   stopAudio();
-  await db.deleteCard(open.id);
-  if (open.id === card.id) { card = db.newCard(); saved = false; }
-  go('now');
+  await db.deleteCard(card.id);
+  setCard(db.newCard());
 });
-
-// Finish the card for now. It can be reopened from earlier and added to.
-$('settleBtn').onclick = async () => {
-  if (editing) { readEdits(); editing = false; }
-  stopAudio();
-  const c = open;
-  if (!isEmpty(c)) {
-    c.settledAt = Date.now();
-    await keep(c);
-  }
-  if (c === card) { card = db.newCard(); saved = false; }
-  go('now');
-  if (!isEmpty(c)) {
-    showNote('it has settled into the light');
-    setTimeout(() => showNote(''), 3500);
-  }
-};
-let cameFrom = 'now';
-$('backBtn').onclick = () => go(cameFrom);
 
 // ---------- earlier ----------
 async function showEarlier() {
   const all = await db.allCards();
-  const cards = all.filter(c => !isEmpty({ photos: [], ...c }) || c.id === card.id);
-  for (const c of all) if (!cards.includes(c)) db.deleteCard(c.id);  // clear empty cards kept by older versions
+  const cards = all.filter(c => !isEmpty(c));
+  for (const c of all) if (!cards.includes(c) && c.id !== card.id) db.deleteCard(c.id);  // clear empty cards kept by older versions
   let day = '';
   $('list').innerHTML = cards.length ? cards.map(c => {
     const d = new Date(c.createdAt);
@@ -589,7 +503,8 @@ async function showEarlier() {
     const words = (joinWords(phrasesOf(c)) || c.text || c.margin || 'a moment without words').slice(0, 220);
     const dur = c.recordings.reduce((s, r) => s + r.duration, 0);
     const n = c.photos?.length || 0;
-    const bits = [fmtTime(d), dur ? mmss(dur) : '', n ? `${n} photo${n > 1 ? 's' : ''}` : '', c.settledAt ? '' : 'still open', c.retranscribe ? 'to listen again' : '', c.margin ? esc(c.margin) : ''].filter(Boolean).join(' · ');
+    const bits = [fmtTime(d), dur ? mmss(dur) : '', n ? `${n} photo${n > 1 ? 's' : ''}` : '', c.id === card.id ? 'the one you are in' : c.settledAt ? '' : 'still open',
+      c.retranscribe ? 'to listen again' : '', c.margin ? esc(c.margin) : ''].filter(Boolean).join(' · ');
     return `${head}<li class="item"><button data-id="${esc(c.id)}"><span class="small">${bits}</span><span class="first">${esc(words)}</span></button><button class="letgo" data-go="${esc(c.id)}" aria-label="Let this one go">let go</button></li>`;
   }).join('') : '<li class="small">nothing yet. the first moment is the one you are in.</li>';
 }
@@ -603,17 +518,21 @@ $('list').onclick = async e => {
       setTimeout(() => { if (x.isConnected) { x.classList.remove('sure'); x.textContent = 'let go'; } }, 3000);
       return;
     }
-    const id = x.dataset.go;
-    const li = x.closest('li');
-    li.classList.add('going');
-    await db.deleteCard(id);
-    if (id === card.id) { card = db.newCard(); saved = false; }
+    x.closest('li').classList.add('going');
+    await db.deleteCard(x.dataset.go);
+    if (x.dataset.go === card.id) setCard(db.newCard());
     setTimeout(showEarlier, 250);
     return;
   }
   const b = e.target.closest('button[data-id]');
-  if (b) go('card-' + b.dataset.id);
+  if (!b) return;
+  if (b.dataset.id !== card.id) {
+    const c = await db.getCard(b.dataset.id);
+    if (c) setCard(c);
+  }
+  go('now');
 };
+$('earlierBtn').onclick = () => go('earlier');
 $('earlierBack').onclick = () => go('now');
 
 // ---------- settings ----------
@@ -645,51 +564,41 @@ $('exportBtn').onclick = async () => {
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 5000);
 };
-$('nowPhotos').onclick = e => {
-  const b = e.target.closest('[data-photo-id]');
-  if (!b) return;
-  open = card;
-  showPhoto(b.dataset.photoId);
-};
 
 // ---------- views ----------
-let pending = {};
-function go(view, opts = {}) {
-  pending = opts;
+function go(view) {
   const h = '#' + view;
   if (location.hash === h) route(); else location.hash = h;
 }
-
-let lastView = 'now';
-function route() {
-  const h = location.hash.slice(1) || 'now';
-  const opts = pending; pending = {};
-  if (h.startsWith('card-') && !lastView.startsWith('card-')) cameFrom = lastView === 'earlier' ? 'earlier' : 'now';
-  if (lastView.startsWith('card-') && !h.startsWith('card-') && open && isEmpty(open)) keep(open);
-  lastView = h === 'listen' ? 'now' : h;
-  if (!h.startsWith('card-')) { stopAudio(); }
-  $('now').hidden = !(h === 'now' || h === 'listen');
-  $('card').hidden = !h.startsWith('card-');
+async function route() {
+  let h = location.hash.slice(1) || 'now';
+  if (h.startsWith('card-')) {   // links from older versions
+    const c = await db.getCard(h.slice(5));
+    if (c && c.id !== card.id && !listening) setCard(c);
+    history.replaceState(null, '', '#now');
+    h = 'now';
+  }
+  if (h === 'earlier' && listening) await finish();
+  if (h !== 'now' && h !== 'listen') stopAudio(true);
+  $('card').hidden = h === 'earlier';
   $('earlier').hidden = h !== 'earlier';
-  window.scrollTo(0, 0);
-  if (h.startsWith('card-')) showCard(h.slice(5), opts);
-  if (h === 'earlier') showEarlier();
-  if (h === 'now' || h === 'listen') { renderNowPhotos(); renderOpenLine(); }
+  if (h !== 'earlier' && scrollTopNext) { scrollTopNext = false; $('flow').scrollTop = 0; }
+  if (h === 'earlier') { window.scrollTo(0, 0); showEarlier(); }
   if (h === 'listen') {
     // From a home-screen or lock-screen shortcut: start right away if the browser lets us.
     history.replaceState(null, '', '#now');
-    if (!listening) begin();
+    begin();
   }
 }
 addEventListener('hashchange', route);
-// Coming back soon after: the card that was still open is still the now.
+
+// Start: the sky, then the card. Coming back soon after, the card that was still open is still the now.
+tick();
+renderLang();
+render();
 db.allCards().then(cs => {
   const last = cs.find(c => !isEmpty({ photos: [], ...c }));
-  if (last && !last.settledAt && Date.now() - last.updatedAt < 30 * 60 * 1000 && !saved && !listening) {
-    last.photos ||= [];
-    card = last;
-    saved = true;
-  }
+  if (last && !last.settledAt && Date.now() - last.updatedAt < 30 * 60e3 && isEmpty(card) && !listening) setCard(last);
 }).catch(() => {}).finally(route);
 
 // Leaving mid-thought: keep what we have.

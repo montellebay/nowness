@@ -18,85 +18,55 @@
 </head>
 <body>
 
-<!-- The now: a card is already open. -->
-<main id="now" class="view">
+<!-- One screen: the card you are in. Blank, it is just the light. As you speak, it fills. -->
+<main id="card" class="view">
   <header class="when">
-    <div class="toprow"><span></span><button id="langChip" class="chip" hidden></button></div>
-    <h1 id="nowWords">the light is here</h1>
+    <div class="toprow"><p id="cardTime" class="small"></p><button id="langChip" class="chip" hidden></button></div>
+    <h1 id="title">the light is here</h1>
   </header>
 
-  <section class="stage">
-    <button id="sun" class="sun" aria-label="Begin speaking"><span class="core"></span></button>
-    <p id="hint" class="hint">touch the light</p>
-    <p id="clock" class="small clock" hidden></p>
-    <button id="openLine" class="link small openline" hidden></button>
+  <section id="flow" class="flow" hidden>
+    <div id="player" class="player" hidden>
+      <button id="playBtn" class="play" aria-label="Play"><span></span></button>
+      <div class="track"><input id="scrub" type="range" min="0" max="1000" value="0" aria-label="Position"><div id="markDots" class="dots"></div></div>
+      <span id="pos" class="small">0:00</span>
+    </div>
+    <div id="loose" class="strip" hidden></div>
+    <textarea id="typed" class="typed" placeholder="write what is here…" rows="3" hidden></textarea>
+    <article id="words" class="words" spellcheck="true"></article>
+    <div id="live" class="words live" aria-live="polite"></div>
+    <label id="marginWrap" class="margin" hidden>
+      <span class="small">margin</span>
+      <textarea id="margin" rows="2" placeholder="a tag, a focus, a hint for later"></textarea>
+    </label>
+    <nav id="tools" class="tools">
+      <button id="fixBtn" class="link small">fix words</button>
+      <button id="writeLink" class="link small">write</button>
+      <button id="marginLink" class="link small">margin</button>
+      <button id="againBtn" class="link small" aria-pressed="false">listen again later</button>
+      <button id="forgetBtn" class="link small">let this one go</button>
+    </nav>
   </section>
 
-  <div id="nowPhotos" class="strip" hidden></div>
-  <section id="live" class="live" aria-live="polite" hidden></section>
   <p id="note" class="small note" hidden></p>
 
-  <nav id="during" class="during" hidden>
-    <button id="restBtn" class="pill">rest</button>
-    <button id="markBtn" class="pill" aria-label="Mark this moment">mark</button>
-    <button id="photoBtn" class="pill" aria-label="Take a photo while talking">photo</button>
-    <button id="doneBtn" class="pill strong">done</button>
-  </nav>
-
-  <footer id="nowFoot" class="foot">
-    <button id="earlierBtn" class="link">earlier</button>
-    <button id="nowPhotoBtn" class="link">photo</button>
-    <button id="writeBtn" class="link">write</button>
-    <button id="settingsBtn" class="link" aria-label="Settings">settings</button>
-  </footer>
-  <p id="versionLine" class="small version"><span id="versionText"></span> · <button id="refreshBtn" class="link small">refresh</button></p>
-</main>
-
-<!-- Afterwards: one card, heard and kept. -->
-<main id="card" class="view" hidden>
-  <header class="when">
-    <button id="backBtn" class="link small">back</button>
-    <p id="cardTime" class="small"></p>
-    <h1 id="cardWords"></h1>
-  </header>
-
-  <section id="player" class="player">
-    <button id="playBtn" class="play" aria-label="Play"><span></span></button>
-    <div class="track"><input id="scrub" type="range" min="0" max="1000" value="0" aria-label="Position"><div id="markDots" class="dots"></div></div>
-    <span id="pos" class="small">0:00</span>
+  <section class="stage">
+    <button id="leftBtn" class="pill">photo</button>
+    <button id="sun" class="sun" aria-label="Speak"><span class="core"></span></button>
+    <button id="rightBtn" class="pill">write</button>
+    <p id="hint" class="hint">touch the light</p>
   </section>
 
-  <div class="layers">
-    <span class="grow"></span>
-    <button id="fixBtn" class="pill">fix words</button>
-  </div>
-
-  <div id="cardPhotos" class="strip" hidden></div>
-  <article id="words" class="words" spellcheck="true"></article>
-  <textarea id="typed" class="typed" placeholder="write what is here…" rows="3" hidden></textarea>
-
-  <label class="margin">
-    <span class="small">margin</span>
-    <textarea id="margin" rows="2" placeholder="a tag, a focus, a hint for later"></textarea>
-  </label>
-
-  <div class="actions">
-    <button id="moreBtn" class="pill">keep talking</button>
-    <button id="addPhotoBtn" class="pill">add a photo</button>
-    <button id="againBtn" class="pill" aria-pressed="false">listen again later</button>
-  </div>
-  <p id="cardNote" class="small note" hidden></p>
-
-  <footer class="foot">
-    <button id="forgetBtn" class="link">let this one go</button>
-    <button id="settleBtn" class="pill strong">let it settle</button>
+  <footer id="foot" class="foot">
+    <button id="earlierBtn" class="link">earlier</button>
+    <p id="versionLine" class="small version"><span id="versionText"></span> · <button id="refreshBtn" class="link small">refresh</button></p>
+    <button id="settingsBtn" class="link" aria-label="Settings">settings</button>
   </footer>
 </main>
 
-<!-- Earlier moments (simple for now; the ink scroll comes later). -->
 <main id="earlier" class="view" hidden>
   <header class="when">
-    <button id="earlierBack" class="link small">back to now</button>
+    <button id="earlierBack" class="link small">back</button>
     <h1>earlier</h1>
   </header>
   <ol id="list" class="list"></ol>
