@@ -206,51 +206,49 @@ body.camera-open { overflow: hidden; }
 [lang='zh-Hant'] { font-family: 'LXGW WenKai TC', var(--kai); }
 
 /* ---------- templates ---------- */
-/* Any template but the sky brings its own drawing to touch. */
-.sun.art { background: none; border-radius: 0; filter: drop-shadow(0 6px 14px #0003); }
-.sun.art svg { width: 100%; height: 100%; display: block; overflow: visible; }
-body.listening .sun.art { filter: drop-shadow(0 0 18px var(--sun)) drop-shadow(0 6px 14px #0003); }
-.sun .spin { transform-origin: 100px 100px; animation: spin 60s linear infinite; }
-body.listening .sun .spin { animation-duration: 9s; }
-@keyframes spin { to { transform: rotate(360deg); } }
-.sun .tongue { transform-origin: 100px 128px; transform: scaleY(0); transition: transform .3s; }
-body.listening .sun .tongue { transform: scaleY(1); animation: pant .5s ease-in-out infinite alternate; }
-@keyframes pant { to { transform: scaleY(.8); } }
-.sun .awake { opacity: 0; transition: opacity .8s; }
-body.listening .sun .awake { opacity: 1; }
-body.listening .sun .asleep { opacity: 0; }
+/* A painted template: the cover painting while the card is blank, its quieter twin behind the words. */
+.scene .paint { position: absolute; inset: 0; background: center / cover no-repeat; transition: opacity .9s; }
+.scene .paint.card { opacity: 0; }
+body:not(.blank) .scene .paint.cover { opacity: 0; }
+body:not(.blank) .scene .paint.card { opacity: 1; }
+html[data-paint='1'] body:not(.blank) .scene { opacity: 1; }
+html[data-paint='1'] body.past .scene { opacity: .35; }
+html[data-paint='1'] body { background: var(--bottom); }
+html[data-paint='1'] { --veil: color-mix(in srgb, #fff 62%, transparent); --faint: color-mix(in srgb, var(--ink) 22%, transparent); --soft: color-mix(in srgb, var(--ink) 78%, transparent); }
+/* Words over a painting get a soft halo of the paper behind them. */
+html[data-paint='1'] .when h1, html[data-paint='1'] .hint { text-shadow: 0 0 10px color-mix(in srgb, var(--bottom) 85%, transparent), 0 0 22px color-mix(in srgb, var(--bottom) 60%, transparent); }
+html[data-paint='1'] .pill { background: color-mix(in srgb, #fff 58%, transparent); -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px); }
+html[data-paint='1'] .sun .core { box-shadow: 0 0 40px 14px var(--sun); opacity: .85; }
+/* On a cover the painting is the picture: the light waits low, under it, rather than covering it. */
+html[data-paint='1'] body.blank .stage { align-content: end; gap: 14px; padding-bottom: 6px; }
+html[data-paint='1'] body.blank .sun { --size: 96px; }
+html[data-paint='1'] .foot { text-shadow: 0 0 8px color-mix(in srgb, var(--bottom) 90%, transparent), 0 0 16px color-mix(in srgb, var(--bottom) 70%, transparent); }
 
 .tpls { display: grid; grid-auto-rows: max-content; gap: 8px; max-height: 56dvh; overflow-y: auto; }
 .tpl { display: grid; grid-template-columns: 56px minmax(0, 1fr); gap: 2px 14px; align-items: center; text-align: left; border: 1px solid var(--faint); border-radius: 16px; background: none; padding: 8px 12px 8px 8px; min-height: 72px; }
 .tpl[aria-pressed=true] { border-color: var(--ink); background: var(--veil); }
 .tpl .thumb { grid-row: 1 / 3; width: 56px; height: 56px; border-radius: 14px; display: grid; place-items: center; overflow: hidden; }
-.tpl .thumb svg { width: 46px; height: 46px; overflow: visible; }
-.tpl .thumb .spin { animation: none; }
-.tpl .thumb .tongue, .tpl .thumb .awake { display: none; }
 .tpl .skythumb i { width: 26px; height: 26px; border-radius: 50%; background: #fffbe8; box-shadow: 0 0 14px 5px #fffbe8aa; }
 .tpl b { font-weight: 500; font-size: 17px; align-self: end; }
 .tpl span.small { align-self: start; }
 
-html[data-tpl='dahua'] { --soft: color-mix(in srgb, var(--ink) 86%, transparent); --veil: #8f0f18cc; --faint: #ffd76b99; }
-html[data-tpl='dahua'] .pill { border-radius: 12px; border-width: 2px; }
-html[data-tpl='dahua'] .pill.strong { background: #ffd76b; color: #8f0f18; border-color: #ffd76b; }
-html[data-tpl='dahua'] .when h1, html[data-tpl='dahua'] .hint { text-shadow: 0 1px 0 #8f0f18, 0 0 12px #8f0f18; }
-html[data-tpl='dahua'] .sheet { background: #9c111b; }
-html[data-tpl='samoyed'] .pill { border: 0; background: #fff; box-shadow: 0 3px 0 #c9d9ea; font-weight: 500; }
-html[data-tpl='samoyed'] .pill.strong { background: #ff8fa5; color: #fff; box-shadow: 0 3px 0 #e56f88; }
-html[data-tpl='sloth'] .pill { border-radius: 18px 26px 20px 28px; border-color: #7a5b3f66; background: #f6eedaaa; }
-html[data-tpl='sloth'] .pill.strong { background: #7a5b3f; color: #f6eeda; border-color: #7a5b3f; }
-html[data-tpl='mythical'] { --faint: #ecc96f66; --veil: #1a1f4d99; }
-html[data-tpl='mythical'] .pill { border-radius: 6px; letter-spacing: .08em; }
-html[data-tpl='mythical'] .pill.strong { background: #ecc96f; color: #10163a; border-color: #ecc96f; }
-html[data-tpl='shasta'] { --veil: #16304f99; --faint: #fbeeda55; }
-html[data-tpl='shasta'] .pill { border-radius: 4px; text-transform: uppercase; letter-spacing: .12em; font-size: 13px; border-width: 2px; }
-html[data-tpl='shasta'] .pill.strong { background: #fbeeda; color: #16304f; border-color: #fbeeda; }
-html[data-tpl='shasta'] .hint, html[data-tpl='shasta'] h1 { letter-spacing: .08em; }
-html[data-tpl='swans'] .pill { border-color: #d9b25a88; }
+/* The geode sits a little higher so the light can wait beneath it. */
+/* The grove is dark at the top: its words are light while the cover shows. */
+html[data-tpl='forest'] body.blank .when h1, html[data-tpl='forest'] body.blank .hint, html[data-tpl='forest'] body.blank .foot { color: #fff6e6; text-shadow: 0 1px 10px #2a160cb0, 0 0 3px #2a160c80; }
+html[data-tpl='swans'] .pill { border-color: #d9b25a99; }
 html[data-tpl='swans'] .pill.strong { background: #c9442e; border-color: #c9442e; color: #fbfaf3; }
+html[data-tpl='kailash'] .pill { border-color: #c9873a88; }
+html[data-tpl='kailash'] .pill.strong { background: #8e3b2c; border-color: #8e3b2c; color: #fff4dc; }
+html[data-tpl='shasta'] .pill { border-color: #2f4a3a66; }
+html[data-tpl='shasta'] .pill.strong { background: #2f4a3a; border-color: #2f4a3a; color: #ffe9cf; }
+html[data-tpl='ocean'] .pill { border-color: #1f6f7866; border-radius: 22px 22px 22px 8px; }
+html[data-tpl='ocean'] .pill.strong { background: #1f6f78; border-color: #1f6f78; color: #fffbea; }
+html[data-tpl='forest'] .pill { border-color: #8a4a2a66; }
+html[data-tpl='forest'] .pill.strong { background: #8a4a2a; border-color: #8a4a2a; color: #fff1d0; }
+html[data-tpl='crystal'] .pill { border-color: #7a5aa888; }
+html[data-tpl='crystal'] .pill.strong { background: #5b3a8c; border-color: #5b3a8c; color: #fff7ee; }
 
 @media (prefers-reduced-motion: reduce) {
-  .sun .spin, .sun .tongue { animation: none !important; }
+  .scene .paint { transition: none; }
   .sun { animation: none !important; transition: none; transform: none; }
   }

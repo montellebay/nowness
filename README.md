@@ -39,4 +39,4 @@ The now screen shows the version with a **refresh** link. Refresh clears the cac
 
 ## Templates
 
-The art style is separate from the app. `js/templates.js` holds each template: colours, backdrop drawing (SVG), the thing you touch to speak, lettering and wording. Sky is the default; the picker is the middle link at the foot of the screen. To add one, add an entry to `TEMPLATES`.
+The art style is separate from the app. `js/templates.js` holds each template: colours, wording and, for the painted ones, its paintings in `art/`. Sky is the default and is drawn by code. Each painted template has two pictures: `<id>-cover.jpg`, the full painting shown while the card is blank, and `<id>-card.jpg`, a quieter painting of the same place behind the words; `<id>-thumb.jpg` is the picker tile. The picker is the middle link at the foot of the screen. To add one, add the three images and an entry to `TEMPLATES`.
