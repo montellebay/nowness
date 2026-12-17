@@ -21,7 +21,7 @@
 <!-- The now: a card is already open. -->
 <main id="now" class="view">
   <header class="when">
-    <p id="nowTime" class="small"></p>
+    <div class="toprow"><p id="nowTime" class="small"></p><button id="langChip" class="chip" hidden></button></div>
     <h1 id="nowWords">the light is here</h1>
   </header>
 
@@ -31,18 +31,21 @@
     <p id="clock" class="small clock" hidden></p>
   </section>
 
+  <div id="nowPhotos" class="strip" hidden></div>
   <section id="live" class="live" aria-live="polite" hidden></section>
   <p id="note" class="small note" hidden></p>
 
   <nav id="during" class="during" hidden>
     <button id="restBtn" class="pill">rest</button>
     <button id="markBtn" class="pill" aria-label="Mark this moment">mark</button>
+    <button id="photoBtn" class="pill" aria-label="Take a photo while talking">photo</button>
     <button id="doneBtn" class="pill strong">done</button>
   </nav>
 
   <footer id="nowFoot" class="foot">
     <button id="earlierBtn" class="link">earlier</button>
-    <button id="writeBtn" class="link">write instead</button>
+    <button id="nowPhotoBtn" class="link">photo</button>
+    <button id="writeBtn" class="link">write</button>
     <button id="settingsBtn" class="link" aria-label="Settings">settings</button>
   </footer>
   <p id="versionLine" class="small version"><span id="versionText"></span> · <button id="refreshBtn" class="link small">refresh</button></p>
@@ -62,13 +65,12 @@
     <span id="pos" class="small">0:00</span>
   </section>
 
-  <div class="layers" role="tablist">
-    <button id="layerSpoken" class="tab on" role="tab">as spoken</button>
-    <button id="layerTidy" class="tab" role="tab" hidden>tidied</button>
+  <div class="layers">
     <span class="grow"></span>
     <button id="fixBtn" class="pill">fix words</button>
   </div>
 
+  <div id="cardPhotos" class="strip" hidden></div>
   <article id="words" class="words" spellcheck="true"></article>
   <textarea id="typed" class="typed" placeholder="write what is here…" rows="3" hidden></textarea>
 
@@ -79,7 +81,7 @@
 
   <div class="actions">
     <button id="moreBtn" class="pill strong">keep talking</button>
-    <button id="tidyBtn" class="pill">tidy with Claude</button>
+    <button id="addPhotoBtn" class="pill">add a photo</button>
     <button id="againBtn" class="pill" aria-pressed="false">listen again later</button>
   </div>
   <p id="cardNote" class="small note" hidden></p>
@@ -104,9 +106,8 @@
     <h2>settings</h2>
     <label class="row"><input type="checkbox" id="optLive" checked> show words while I speak</label>
     <label class="row"><input type="checkbox" id="optClock"> show how long I've been talking</label>
-    <label class="field">language of speech <input id="optLang" placeholder="en-US" autocomplete="off"></label>
-    <label class="field">Claude API key, for tidying <input id="optKey" type="password" autocomplete="off" placeholder="sk-ant-…"></label>
-    <p class="small">The key stays in this browser only and is sent only to Anthropic when you tap tidy.</p>
+    <fieldset class="field langs"><legend>languages I speak (tap the chip on the opening screen to switch, even mid-talk)</legend><div id="optLangs"></div>
+      <label class="field">another, by code <input id="optLangOther" placeholder="e.g. ja-JP" autocomplete="off"></label></fieldset>
     <p class="small">Live words use your phone's own speech service (on Android, Google; on iPhone, Apple). Your recording itself never leaves this phone unless you export it.</p>
     <div class="actions">
       <button type="button" id="exportBtn" class="pill">export everything</button>
@@ -114,6 +115,30 @@
     </div>
   </form>
 </dialog>
+
+<dialog id="lightbox" class="lightbox">
+  <form method="dialog">
+    <img id="lbImg" alt="">
+    <div class="actions">
+      <button type="button" id="lbHear" class="pill">hear from here</button>
+      <button type="button" id="lbForget" class="pill">remove photo</button>
+      <button value="close" class="pill strong">close</button>
+    </div>
+  </form>
+</dialog>
+
+<div id="camera" class="camera" hidden>
+  <video id="viewfinder" playsinline muted autoplay></video>
+  <div id="camFlash" class="flash"></div>
+  <p id="camNote" class="camnote">still listening. keep talking</p>
+  <div class="cambar">
+    <button id="camLibrary" class="link">from photos</button>
+    <button id="shutter" class="shutter" aria-label="Take photo"></button>
+    <button id="camFlip" class="link">flip</button>
+  </div>
+  <button id="camClose" class="link camclose">close</button>
+</div>
+<input type="file" id="photoFile" accept="image/*" hidden>
 
 <dialog id="confirm" class="sheet">
   <form method="dialog">

@@ -2,7 +2,7 @@
 // Nothing here organizes anything: a card is a moment, kept as it was made.
 
 const DB_NAME = 'nowness';
-const VERSION = 1;
+const VERSION = 2;
 let dbp;
 
 function open() {
@@ -15,6 +15,7 @@ function open() {
         db.createObjectStore('cards', { keyPath: 'id' }).createIndex('createdAt', 'createdAt');
       }
       if (!db.objectStoreNames.contains('audio')) db.createObjectStore('audio', { keyPath: 'id' });
+      if (!db.objectStoreNames.contains('photos')) db.createObjectStore('photos', { keyPath: 'id' });
     };
     req.onsuccess = () => resolve(req.result);
     req.onerror = () => reject(req.error);
@@ -47,7 +48,8 @@ export function newCard() {
     createdAt: now,          // when the card was opened (the "now")
     updatedAt: now,
     margin: '',              // the side note: tags, focus, processing hints. Text only.
-    recordings: [],          // [{id, mime, startedAt, duration, marks:[ms]}]; raw audio lives in the audio store
+    recordings: [],          // [{id, mime, startedAt, duration, marks:[ms], lang}]; raw audio lives in the audio store
+    photos: [],              // [{id, mime, takenAt, rec, t, width, height}]; rec/t place it in a recording, if taken while talking
     transcript: {
       live: [],              // raw words as heard live: [{rec, t, text, source}]
       edited: null,          // the person's own fixes: same shape as live, or null if untouched
@@ -64,12 +66,16 @@ export const deleteCard = async id => {
   const card = await getCard(id);
   await tx('cards', 'readwrite', s => s.delete(id));
   if (card) await tx('audio', 'readwrite', s => card.recordings.forEach(r => s.delete(r.id)));
+  if (card?.photos) await tx('photos', 'readwrite', s => card.photos.forEach(p => s.delete(p.id)));
 };
 export const allCards = () => tx('cards', 'readonly', s => req2p(s.getAll()))
   .then(a => a.sort((x, y) => y.createdAt - x.createdAt));
 
 export const putAudio = (id, blob) => tx('audio', 'readwrite', s => { s.put({ id, blob }); });
 export const getAudio = id => tx('audio', 'readonly', s => req2p(s.get(id))).then(r => r?.blob);
+export const putPhoto = (id, blob) => tx('photos', 'readwrite', s => { s.put({ id, blob }); });
+export const getPhoto = id => tx('photos', 'readonly', s => req2p(s.get(id))).then(r => r?.blob);
+export const deletePhoto = id => tx('photos', 'readwrite', s => { s.delete(id); });
 
 // Export everything as one JSON file, audio inlined as data URLs, so other apps and agents can read it.
 export async function exportAll() {
@@ -81,7 +87,12 @@ export async function exportAll() {
       const blob = await getAudio(r.id);
       recs.push({ ...r, data: blob ? await blobToDataURL(blob) : null });
     }
-    out.cards.push({ ...c, recordings: recs });
+    const photos = [];
+    for (const p of c.photos || []) {
+      const blob = await getPhoto(p.id);
+      photos.push({ ...p, data: blob ? await blobToDataURL(blob) : null });
+    }
+    out.cards.push({ ...c, recordings: recs, photos });
   }
   return new Blob([JSON.stringify(out, null, 1)], { type: 'application/json' });
 }

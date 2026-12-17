@@ -14,10 +14,12 @@ export class Listening {
     this.state = 'idle';
     this.chunks = [];
     this.marks = [];
-    this.words = [];      // [{t, text, final}] t = ms of active (unpaused) audio
+    this.segs = [];       // one list per recognizer run: [{t, text, final, lang}], t = ms of active (unpaused) audio
     this.activeMs = 0;
     this.runStart = 0;
   }
+
+  get words() { return this.segs.flat(); }
 
   // Milliseconds of audio recorded so far, excluding pauses.
   now() { return this.activeMs + (this.state === 'on' ? performance.now() - this.runStart : 0); }
@@ -60,6 +62,15 @@ export class Listening {
 
   mark() { this.marks.push(Math.round(this.now())); }
 
+  // Switch the live-words language mid-talk (the recording itself is unaffected).
+  setLang(lang) {
+    this.lang = lang;
+    if (this.state !== 'on' || !this.liveWords || !SR) return;
+    this.stopListening();
+    this.srFailed = null;
+    this.listen();
+  }
+
   // Ends the run. Resolves with {blob, mime, startedAt, duration, marks, words}.
   stop() {
     if (this.state === 'idle' || this.state === 'done') return Promise.resolve(null);
@@ -74,7 +85,7 @@ export class Listening {
         this.stream.getTracks().forEach(t => t.stop());
         const blob = new Blob(this.chunks, { type: this.mime });
         // Let the last interim phrase count: it is all we heard.
-        const words = this.words.filter(w => w.text.trim()).map(w => ({ t: w.t, text: w.text.trim(), final: w.final }));
+        const words = this.words.filter(w => w?.text.trim()).map(w => ({ t: w.t, text: w.text.trim(), final: w.final, lang: w.lang }));
         resolve({ blob, mime: this.mime, startedAt: this.startedAt, duration, marks: this.marks, words });
         this.onState?.(this.state);
       };
@@ -88,13 +99,13 @@ export class Listening {
     r.lang = this.lang;
     r.continuous = true;
     r.interimResults = true;
-    let base = this.words.length;     // index offset for this recognition session
-    const firstHeard = {};
+    let mine = [];
+    this.segs.push(mine);
     r.onresult = e => {
       for (let i = e.resultIndex; i < e.results.length; i++) {
         const res = e.results[i];
-        if (firstHeard[i] == null) firstHeard[i] = Math.max(0, Math.round(this.now()) - 1200);
-        this.words[base + i] = { t: firstHeard[i], text: res[0].transcript, final: res.isFinal };
+        const t = mine[i]?.t ?? Math.max(0, Math.round(this.now()) - 1200);
+        mine[i] = { t, text: res[0].transcript, final: res.isFinal, lang: r.lang };
       }
       this.onWords?.(this.words);
     };
@@ -109,8 +120,8 @@ export class Listening {
     r.onend = () => {
       if (this.sr !== r) return;
       if (this.state === 'on' && !this.srFailed) {
-        base = this.words.length;
-        for (const k in firstHeard) delete firstHeard[k];
+        mine = [];
+        this.segs.push(mine);
         try { this.startRecognizer(r); } catch { /* give up quietly */ }
       }
     };

@@ -1,17 +1,27 @@
 import { applySky, lightWords } from './sky.js';
 import { Listening, liveWordsSupported } from './session.js';
+import { takePhoto, pickFile } from './camera.js';
 import * as db from './db.js';
-import { tidy } from './claude.js';
 import { VERSION } from './version.js';
 
 const $ = id => document.getElementById(id);
 const body = document.body;
 
 // ---------- settings (this browser only) ----------
+const LANGS = [
+  ['en-US', 'English'], ['zh-CN', '中文 普通话 (简体)'], ['zh-TW', '中文 國語 (繁體)'], ['zh-HK', '粵語'],
+  ['en-GB', 'English (UK)'], ['ja-JP', '日本語'], ['ko-KR', '한국어'], ['es-ES', 'Español'], ['fr-FR', 'Français'],
+];
+const chipName = code => ({ en: 'English', zh: '中文', ja: '日本語', ko: '한국어', es: 'Español', fr: 'Français' }[code.split('-')[0]] || code);
+
 const SKEY = 'nowness.settings';
-const settings = Object.assign({ live: true, clock: false, lang: '', key: '' }, safeJSON(localStorage.getItem(SKEY)));
+const settings = Object.assign({ live: true, clock: false, lang: '', langs: null }, safeJSON(localStorage.getItem(SKEY)));
+if (!Array.isArray(settings.langs)) settings.langs = [...new Set([settings.lang || 'en-US', 'en-US', 'zh-CN'])];
+if (!settings.langs.includes(settings.lang)) settings.lang = settings.langs[0];
+delete settings.key;  // the tidy feature is gone; don't keep its key around
 function safeJSON(s) { try { return JSON.parse(s) || {}; } catch { return {}; } }
 function saveSettings() { try { localStorage.setItem(SKEY, JSON.stringify(settings)); } catch {} }
+saveSettings();
 
 // ---------- time words ----------
 const fmtDay = d => d.toLocaleDateString(undefined, { weekday: 'long', month: 'short', day: 'numeric' });
@@ -27,7 +37,7 @@ function tickNow() {
 tickNow();
 setInterval(tickNow, 30000);
 
-// ---------- words: tidy up what the recognizer gives ----------
+// ---------- words ----------
 // Some Android recognizers repeat earlier phrases inside later ones; keep only what is new.
 function clean(words) {
   const out = [];
@@ -43,25 +53,74 @@ function clean(words) {
   return out;
 }
 
-// Group phrases into paragraphs where the speaker paused or a new recording began.
-function paragraphs(phrases) {
+// No space between two pieces of Chinese (or Japanese); a space otherwise.
+const CJK = /[\u2e80-\u9fff\u3000-\u303f\uff00-\uffef]/;
+const gap = (a, b) => (a && b && CJK.test(a.slice(-1)) && CJK.test(b[0])) ? '' : ' ';
+const joinWords = list => list.reduce((s, w, i) => s + (i ? gap(s, w.text) : '') + w.text, '');
+
+// Lay out phrases and photos in time order; a new paragraph where the speaker paused, a photo or a new recording began.
+// items: [{kind:'w'|'p', rec, t, ...}] in order. Returns [[item, index], ...] per paragraph.
+function paragraphs(items) {
   const ps = [];
   let last;
-  phrases.forEach((w, i) => {
-    if (!last || w.rec !== last.rec || w.t - last.t > 9000) ps.push([]);
+  items.forEach((w, i) => {
+    if (!last || w.kind === 'p' || last.kind === 'p' || w.rec !== last.rec || w.t - last.t > 9000) ps.push([]);
     ps[ps.length - 1].push([w, i]);
     last = w;
   });
   return ps;
 }
 
+// Merge phrases and in-recording photos for one card, ordered by recording then time.
+function timeline(c, phrases) {
+  const order = Object.fromEntries(c.recordings.map((r, i) => [r.id, i]));
+  const items = phrases.map((w, i) => ({ kind: 'w', i, ...w }));
+  for (const p of c.photos || []) if (p.rec && p.rec in order) items.push({ kind: 'p', ...p });
+  return items.sort((a, b) => (order[a.rec] ?? 1e9) - (order[b.rec] ?? 1e9) || a.t - b.t || (a.kind === 'p' ? -1 : 1));
+}
+
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+// Photo thumbnails, made once per photo.
+const photoURLs = new Map();
+async function photoURL(id, blob) {
+  if (photoURLs.has(id)) return photoURLs.get(id);
+  blob ||= await db.getPhoto(id);
+  const u = blob ? URL.createObjectURL(blob) : '';
+  photoURLs.set(id, u);
+  return u;
+}
+async function fillPhotos(root) {
+  for (const img of root.querySelectorAll('img[data-photo]')) img.src = await photoURL(img.dataset.photo);
+}
+const shot = (id, cls = 'shot') => `<button class="${cls}" data-photo-id="${esc(id)}" contenteditable="false" aria-label="Photo"><img data-photo="${esc(id)}" alt=""></button>`;
+
+async function imageSize(blob) {
+  try { const b = await createImageBitmap(blob); const s = { width: b.width, height: b.height }; b.close?.(); return s; } catch { return {}; }
+}
+
+// ---------- language chip ----------
+function renderLang() {
+  const chip = $('langChip');
+  chip.hidden = settings.langs.length < 2;
+  chip.textContent = chipName(settings.lang);
+  chip.setAttribute('aria-label', `Speaking ${chipName(settings.lang)}. Tap to switch.`);
+}
+$('langChip').onclick = () => {
+  const i = settings.langs.indexOf(settings.lang);
+  settings.lang = settings.langs[(i + 1) % settings.langs.length];
+  saveSettings();
+  renderLang();
+  listening?.setLang(settings.lang);
+};
+renderLang();
 
 // ---------- the now ----------
 let card = db.newCard();      // already started: the blank is the card
 let saved = false;            // a card is kept once something is put in it
 let listening = null;
 let appendTo = null;          // "keep talking" adds to this card
+let sessionPhotos = [];       // photos taken during this talk: [{id, blob, takenAt, t}]
 
 async function keep(c = card) { await db.saveCard(c); if (c === card) saved = true; }
 
@@ -76,6 +135,7 @@ async function begin() {
     return;
   }
   showNote('');
+  sessionPhotos = [];
   listening = new Listening({
     lang: settings.lang || navigator.language || 'en-US',
     liveWords: settings.live,
@@ -99,21 +159,68 @@ async function begin() {
     return;
   }
   body.classList.add('listening');
-  $('live').hidden = !settings.live;
+  $('live').hidden = false;
   $('live').innerHTML = settings.live && !liveWordsSupported
     ? '<p class="interim">this browser cannot show words as you speak. your voice is being kept.</p>' : '';
   $('during').hidden = false;
   $('hint').textContent = '';
   $('clock').hidden = !settings.clock;
+  renderNowPhotos();
 }
 
-function renderLive(words) {
+function renderLive(words = listening?.words || []) {
   const el = $('live');
-  const list = clean(words);
-  el.innerHTML = paragraphs(list).map(p =>
-    '<p>' + p.map(([w]) => `<span class="${w.final ? '' : 'interim'}">${esc(w.text)} </span>`).join('') + '</p>').join('');
+  const list = settings.live ? clean(words).map(w => ({ kind: 'w', rec: 'now', ...w })) : [];
+  const items = [...list, ...sessionPhotos.map(p => ({ kind: 'p', rec: 'now', id: p.id, t: p.t }))]
+    .sort((a, b) => a.t - b.t || (a.kind === 'p' ? -1 : 1));
+  if (!items.length && el.innerHTML) return;
+  el.innerHTML = paragraphs(items).map(p => p[0][0].kind === 'p'
+    ? shot(p[0][0].id)
+    : '<p>' + p.map(([w], k) => (k ? gap(p[k - 1][0].text, w.text) : '') + `<span class="${w.final ? '' : 'interim'}">${esc(w.text)}</span>`).join('') + '</p>').join('');
+  fillPhotos(el);
   el.scrollTop = el.scrollHeight;
 }
+
+// Photos on the open card before (or while) talking.
+function renderNowPhotos() {
+  const pre = (card.photos || []).map(p => p.id);
+  const el = $('nowPhotos');
+  el.hidden = !pre.length || !!listening;
+  el.innerHTML = pre.map(id => shot(id, '')).join('');
+  fillPhotos(el);
+}
+
+async function addPhoto(blob, target, place) {
+  const id = db.uid();
+  await db.putPhoto(id, blob);
+  photoURLs.set(id, URL.createObjectURL(blob));
+  const p = { id, mime: blob.type || 'image/jpeg', takenAt: Date.now(), rec: place?.rec ?? null, t: place?.t ?? null, ...(await imageSize(blob)) };
+  (target.photos ||= []).push(p);
+  return p;
+}
+
+// Photo while talking: the recording keeps going, the photo is pinned to this moment of it.
+$('photoBtn').onclick = async () => {
+  if (!listening) return;
+  const t = Math.round(listening.now());
+  const blob = await takePhoto({ listening: true });
+  if (!blob || !listening) return;
+  const id = db.uid();
+  await db.putPhoto(id, blob);
+  photoURLs.set(id, URL.createObjectURL(blob));
+  sessionPhotos.push({ id, blob, takenAt: Date.now(), t, mime: blob.type || 'image/jpeg', ...(await imageSize(blob)) });
+  renderLive();
+};
+
+// Photo first, then talk about it.
+$('nowPhotoBtn').onclick = async () => {
+  const blob = await takePhoto();
+  if (!blob) return;
+  await addPhoto(blob, card);
+  await keep();
+  renderNowPhotos();
+  $('hint').textContent = 'tap the sun and talk about it';
+};
 
 async function finish() {
   if (!listening) return;
@@ -126,14 +233,17 @@ async function finish() {
   $('live').hidden = true;
   $('clock').hidden = true;
   $('hint').textContent = 'tap the sun and think out loud';
-  if (!out || out.duration < 400) return;
-
   const target = appendTo || card;
   appendTo = null;
+  const shots = sessionPhotos;
+  sessionPhotos = [];
+  if (!out || (out.duration < 400 && !shots.length)) { renderNowPhotos(); return; }
+
   const recId = db.uid();
   await db.putAudio(recId, out.blob);
-  target.recordings.push({ id: recId, mime: out.mime, startedAt: out.startedAt, duration: out.duration, marks: out.marks });
-  const heard = clean(out.words).map(w => ({ rec: recId, t: w.t, text: w.text, source: 'browser-speech' }));
+  target.recordings.push({ id: recId, mime: out.mime, startedAt: out.startedAt, duration: out.duration, marks: out.marks, lang: l.lang });
+  (target.photos ||= []).push(...shots.map(({ blob, ...p }) => ({ ...p, rec: recId })));
+  const heard = clean(out.words).map(w => ({ rec: recId, t: w.t, text: w.text, lang: w.lang, source: 'browser-speech' }));
   target.transcript.live.push(...heard);
   if (target.transcript.edited) target.transcript.edited.push(...heard);
   if (!heard.length && settings.live) target.retranscribe = true;  // nothing caught live: offer a later listen
@@ -160,7 +270,6 @@ $('earlierBtn').onclick = () => go('earlier');
 
 // ---------- afterwards ----------
 let open = null;         // card shown
-let layer = 'spoken';    // or 'tidy'
 let editing = false;
 const audio = new Audio();
 let recIdx = 0, audioURL = null;
@@ -170,9 +279,9 @@ function phrasesOf(c) { return c.transcript.edited || c.transcript.live; }
 async function showCard(id, opts = {}) {
   const c = await db.getCard(id);
   if (!c) return go('now');
+  c.photos ||= [];
   open = c;
   editing = false;
-  layer = 'spoken';
   stopAudio();
   const d = new Date(c.createdAt);
   $('cardTime').textContent = `${fmtDay(d)} · ${fmtTime(d)}`;
@@ -183,55 +292,61 @@ async function showCard(id, opts = {}) {
   $('margin').value = c.margin || '';
   $('againBtn').setAttribute('aria-pressed', String(!!c.retranscribe));
   $('againBtn').hidden = !c.recordings.length;
-  $('tidyBtn').hidden = !c.recordings.length;
   $('moreBtn').textContent = c.recordings.length ? 'keep talking' : 'speak';
   showNote('', $('cardNote'));
+  renderCardPhotos();
   renderWords();
   if (c.recordings.length) await loadRec(0);
   if (opts.write) $('typed').focus();
 }
 
+// Photos not tied to a moment of talking sit in a strip above the words.
+function renderCardPhotos() {
+  const loose = open.photos.filter(p => !p.rec);
+  const el = $('cardPhotos');
+  el.hidden = !loose.length;
+  el.innerHTML = loose.map(p => shot(p.id, '')).join('');
+  fillPhotos(el);
+}
+
 function renderWords() {
   const c = open;
   const el = $('words');
-  $('layerTidy').hidden = !c.transcript.tidy;
-  $('layerSpoken').classList.toggle('on', layer === 'spoken');
-  $('layerTidy').classList.toggle('on', layer === 'tidy');
   $('fixBtn').textContent = editing ? 'done fixing' : 'fix words';
   el.contentEditable = editing ? 'true' : 'false';
-  $('words').hidden = !c.recordings.length && !c.transcript.live.length;
-  $('fixBtn').hidden = $('words').hidden;
-  if (layer === 'tidy') {
-    el.innerHTML = c.transcript.tidy.text.split(/\n\s*\n/).map(p => `<p>${esc(p)}</p>`).join('');
-    return;
-  }
+  const hasWords = c.recordings.length || c.transcript.live.length;
+  el.hidden = !hasWords;
+  $('fixBtn').hidden = !hasWords;
   const list = phrasesOf(c);
-  if (!list.length) {
-    el.innerHTML = editing ? '<p></p>' : '<p class="empty">no words were caught as you spoke. your voice is kept: tap play to hear it, fix words to write it, or ask to listen again later.</p>';
+  const items = timeline(c, list);
+  if (!list.length && !editing) {
+    el.innerHTML = items.filter(x => x.kind === 'p').map(p => shot(p.id)).join('') +
+      '<p class="empty">no words were caught as you spoke. your voice is kept: tap play to hear it, fix words to write it, or ask to listen again later.</p>';
+    fillPhotos(el);
     return;
   }
-  el.innerHTML = paragraphs(list).map(p => '<p>' + p.map(([w, i]) =>
-    `<span class="ph" data-i="${i}">${esc(w.text)}</span> `).join('') + '</p>').join('');
+  el.innerHTML = paragraphs(items).map(p => p[0][0].kind === 'p'
+    ? shot(p[0][0].id)
+    : '<p>' + p.map(([w], k) => (k ? gap(p[k - 1][0].text, w.text) : '') + `<span class="ph" data-i="${w.i}">${esc(w.text)}</span>`).join('') + '</p>').join('')
+    || '<p></p>';
+  fillPhotos(el);
 }
 
-// Read the edited words back, keeping each phrase's place in the audio.
+// Read the edited words back, keeping each phrase's place in the audio. Photos are not text and are skipped.
 function readEdits() {
   const c = open;
   const el = $('words');
-  if (layer === 'tidy') {
-    c.transcript.tidy.text = [...el.querySelectorAll('p')].map(p => p.innerText.trim()).filter(Boolean).join('\n\n') || el.innerText.trim();
-    return;
-  }
   const before = phrasesOf(c);
   const fallback = before[0] || { rec: c.recordings[0]?.id, t: 0 };
   const out = [];
-  let lastEl = undefined;
+  let lastEl;
   const walk = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
   for (let n = walk.nextNode(); n; n = walk.nextNode()) {
+    if (n.parentElement.closest('[data-photo-id]')) continue;
     const ph = n.parentElement.closest('.ph');
     if (ph !== lastEl || !out.length) {
       const base = ph ? before[+ph.dataset.i] : (out[out.length - 1] || fallback);
-      out.push({ rec: base.rec, t: base.t, text: '', source: ph ? base.source : 'typed' });
+      out.push({ rec: base.rec, t: base.t, lang: base.lang, text: '', source: ph ? base.source : 'typed' });
       lastEl = ph;
     }
     out[out.length - 1].text += n.textContent;
@@ -254,15 +369,43 @@ $('fixBtn').onclick = async () => {
 };
 
 $('words').addEventListener('click', e => {
+  const pic = e.target.closest('[data-photo-id]');
+  if (pic) { e.preventDefault(); return showPhoto(pic.dataset.photoId); }
   if (editing) return;
   const ph = e.target.closest('.ph');
   if (!ph) return;
   const w = phrasesOf(open)[+ph.dataset.i];
   playFrom(w.rec, w.t);
 });
+$('cardPhotos').onclick = e => { const b = e.target.closest('[data-photo-id]'); if (b) showPhoto(b.dataset.photoId); };
 
-$('layerSpoken').onclick = () => { if (editing) return; layer = 'spoken'; renderWords(); };
-$('layerTidy').onclick = () => { if (editing) return; layer = 'tidy'; renderWords(); };
+// ---------- photo view ----------
+let shown = null;
+async function showPhoto(id) {
+  shown = open?.photos.find(p => p.id === id);
+  if (!shown) return;
+  $('lbImg').src = await photoURL(id);
+  $('lbHear').hidden = !shown.rec;
+  $('lightbox').showModal();
+}
+$('lbHear').onclick = () => { $('lightbox').close(); if (shown?.rec) playFrom(shown.rec, Math.max(0, shown.t - 1500)); };
+$('lbForget').onclick = async () => {
+  if (!shown) return;
+  open.photos = open.photos.filter(p => p.id !== shown.id);
+  await db.deletePhoto(shown.id);
+  await keep(open);
+  $('lightbox').close();
+  renderCardPhotos();
+  renderWords();
+};
+
+$('addPhotoBtn').onclick = async () => {
+  const blob = await takePhoto();
+  if (!blob) return;
+  await addPhoto(blob, open);
+  await keep(open);
+  renderCardPhotos();
+};
 
 // ---------- player ----------
 async function loadRec(i) {
@@ -294,6 +437,7 @@ async function playFrom(recId, t) {
 const curDur = () => open?.recordings[recIdx]?.duration || 0;
 
 function updatePos() {
+  if (!open) return;
   const ms = audio.currentTime * 1000;
   const d = curDur();
   $('scrub').value = d ? Math.round(ms / d * 1000) : 0;
@@ -304,7 +448,7 @@ function updatePos() {
   let cur = -1;
   phrasesOf(open).forEach((w, i) => { if (w.rec === rec && w.t <= ms) cur = i; });
   document.querySelectorAll('.words .ph.now').forEach(e => e.classList.remove('now'));
-  if (!audio.paused && layer === 'spoken') document.querySelector(`.words .ph[data-i="${cur}"]`)?.classList.add('now');
+  if (!audio.paused) document.querySelector(`.words .ph[data-i="${cur}"]`)?.classList.add('now');
 }
 
 function drawMarks() {
@@ -348,35 +492,8 @@ $('moreBtn').onclick = async () => {
   begin();
 };
 
-$('tidyBtn').onclick = async () => {
-  if (!settings.key) {
-    showNote('add your Claude API key in settings to tidy.', $('cardNote'));
-    $('settings').showModal();
-    return;
-  }
-  if (editing) { readEdits(); editing = false; }
-  const text = paragraphs(phrasesOf(open)).map(p => p.map(([w]) => w.text).join(' ')).join('\n\n');
-  if (!text.trim()) return showNote('there are no words to tidy yet.', $('cardNote'));
-  const b = $('tidyBtn');
-  b.disabled = true;
-  b.textContent = 'tidying…';
-  try {
-    const t = await tidy(text, settings.key);
-    open.transcript.tidy = { text: t, model: 'claude', at: Date.now(), from: open.transcript.edited ? 'edited' : 'live' };
-    await keep(open);
-    layer = 'tidy';
-    renderWords();
-    showNote('', $('cardNote'));
-  } catch (e) {
-    showNote('tidying did not work: ' + (e?.message || e), $('cardNote'));
-  } finally {
-    b.disabled = false;
-    b.textContent = 'tidy with Claude';
-  }
-};
-
 $('forgetBtn').onclick = () => {
-  $('confirmText').textContent = 'Let this moment go? Its recording and words will be removed from this phone.';
+  $('confirmText').textContent = 'Let this moment go? Its recordings, photos and words will be removed from this phone.';
   $('confirm').returnValue = '';
   $('confirm').showModal();
 };
@@ -404,29 +521,56 @@ async function showEarlier() {
     const dd = fmtDay(d);
     const head = dd !== day ? `<li><h3>${esc(dd)}</h3></li>` : '';
     day = dd;
-    const words = (c.transcript.tidy?.text || phrasesOf(c).map(w => w.text).join(' ') || c.text || c.margin || 'a moment without words').slice(0, 220);
+    const words = (joinWords(phrasesOf(c)) || c.text || c.margin || 'a moment without words').slice(0, 220);
     const dur = c.recordings.reduce((s, r) => s + r.duration, 0);
-    const bits = [fmtTime(d), dur ? mmss(dur) : '', c.retranscribe ? 'to listen again' : '', c.margin ? esc(c.margin) : ''].filter(Boolean).join(' · ');
-    return `${head}<li><button data-id="${esc(c.id)}"><span class="small">${bits}</span><span class="first">${esc(words)}</span></button></li>`;
+    const n = c.photos?.length || 0;
+    const bits = [fmtTime(d), dur ? mmss(dur) : '', n ? `${n} photo${n > 1 ? 's' : ''}` : '', c.retranscribe ? 'to listen again' : '', c.margin ? esc(c.margin) : ''].filter(Boolean).join(' · ');
+    return `${head}<li class="item"><button data-id="${esc(c.id)}"><span class="small">${bits}</span><span class="first">${esc(words)}</span></button><button class="letgo" data-go="${esc(c.id)}" aria-label="Let this one go">let go</button></li>`;
   }).join('') : '<li class="small">nothing yet. the first moment is the one you are in.</li>';
 }
-$('list').onclick = e => { const b = e.target.closest('button[data-id]'); if (b) go('card-' + b.dataset.id); };
+// Two taps to let a card go: the first asks "sure?", the second removes it.
+$('list').onclick = async e => {
+  const x = e.target.closest('button[data-go]');
+  if (x) {
+    if (!x.classList.contains('sure')) {
+      x.classList.add('sure');
+      x.textContent = 'sure? tap again';
+      setTimeout(() => { if (x.isConnected) { x.classList.remove('sure'); x.textContent = 'let go'; } }, 3000);
+      return;
+    }
+    const id = x.dataset.go;
+    const li = x.closest('li');
+    li.classList.add('going');
+    await db.deleteCard(id);
+    if (id === card.id) { card = db.newCard(); saved = false; }
+    setTimeout(showEarlier, 250);
+    return;
+  }
+  const b = e.target.closest('button[data-id]');
+  if (b) go('card-' + b.dataset.id);
+};
 $('earlierBack').onclick = () => go('now');
 
 // ---------- settings ----------
 $('settingsBtn').onclick = () => {
   $('optLive').checked = settings.live;
   $('optClock').checked = settings.clock;
-  $('optLang').value = settings.lang;
-  $('optKey').value = settings.key;
+  const known = LANGS.map(l => l[0]);
+  $('optLangs').innerHTML = LANGS.map(([code, name]) =>
+    `<label class="row"><input type="checkbox" value="${code}" ${settings.langs.includes(code) ? 'checked' : ''}> ${esc(name)}</label>`).join('');
+  $('optLangOther').value = settings.langs.filter(l => !known.includes(l)).join(', ');
   $('settings').showModal();
 };
 $('settings').addEventListener('close', () => {
   settings.live = $('optLive').checked;
   settings.clock = $('optClock').checked;
-  settings.lang = $('optLang').value.trim();
-  settings.key = $('optKey').value.trim();
+  const picked = [...$('optLangs').querySelectorAll('input:checked')].map(i => i.value);
+  const other = $('optLangOther').value.split(/[,\s]+/).map(s => s.trim()).filter(Boolean);
+  settings.langs = [...new Set([...picked, ...other])];
+  if (!settings.langs.length) settings.langs = [navigator.language || 'en-US'];
+  if (!settings.langs.includes(settings.lang)) settings.lang = settings.langs[0];
   saveSettings();
+  renderLang();
 });
 $('exportBtn').onclick = async () => {
   const blob = await db.exportAll();
@@ -435,6 +579,12 @@ $('exportBtn').onclick = async () => {
   a.download = `nowness-${new Date().toISOString().slice(0, 10)}.json`;
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+};
+$('nowPhotos').onclick = e => {
+  const b = e.target.closest('[data-photo-id]');
+  if (!b) return;
+  open = card;
+  showPhoto(b.dataset.photoId);
 };
 
 // ---------- views ----------
@@ -455,6 +605,7 @@ function route() {
   window.scrollTo(0, 0);
   if (h.startsWith('card-')) showCard(h.slice(5), opts);
   if (h === 'earlier') showEarlier();
+  if (h === 'now' || h === 'listen') renderNowPhotos();
   if (h === 'listen') {
     // From a home-screen or lock-screen shortcut: start right away if the browser lets us.
     history.replaceState(null, '', '#now');

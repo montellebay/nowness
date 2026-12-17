@@ -20,15 +20,25 @@ Everything lives on the phone in IndexedDB (`nowness` database). **Settings → 
       "startedAt": 1797463323680,       // epoch ms when this recording began
       "duration": 2526,                 // ms of audio, pauses excluded
       "marks": [1695],                  // ms offsets where the person tapped "mark"
+      "lang": "en-US",                  // live-words language when the recording started
       "data": "data:audio/webm;base64,…" // raw audio, untouched (export only)
     }],
+    "photos": [{
+      "id": "mxqr97ab12cd34",
+      "mime": "image/jpeg",
+      "takenAt": 1797463325000,         // epoch ms
+      "rec": "mxqr96vinho2yn",          // recording it was taken during, or null
+      "t": 1200,                        // ms into that recording, or null
+      "width": 1920, "height": 1440,
+      "data": "data:image/jpeg;base64,…" // export only
+    }],
     "transcript": {
-      "live":   [{ "rec": "mxqr96vinho2yn", "t": 0, "text": "so I was thinking about", "source": "browser-speech" }],
+      "live":   [{ "rec": "mxqr96vinho2yn", "t": 0, "text": "so I was thinking about", "lang": "en-US", "source": "browser-speech" }],
       "edited": null,                   // same shape as live once the person fixes words
-      "tidy":   null                    // { text, model, at, from } optional AI tidy layer
+      "tidy":   null                    // reserved for an optional cleaned-up layer (not used now)
     }
   }]
 }
 ```
 
-Layers never replace each other: `live` is what the recognizer heard, `edited` is the person's own fixes, `tidy` is an optional cleaned copy. `t` is the approximate ms offset into the recording where the phrase began (used to jump the audio to that phrase).
+Layers never replace each other: `live` is what the recognizer heard, `edited` is the person's own fixes, `tidy` is reserved for a cleaned copy later. `t` is the approximate ms offset into the recording where the phrase began (used to jump the audio to that phrase).

@@ -8,7 +8,10 @@ It is a static web app (no build step, no server). Data stays on the phone in In
 
 - **Tap to start, no rush.** Tap the sun to begin, tap again (or "rest") to pause, "done" to keep it. "mark" drops a dot on the recording at a moment worth returning to.
 - **Live words** via the phone's own speech service (Web Speech API). Best effort: if the phone can't do it, the recording still happens.
-- **Afterwards**: player, transcript where tapping a phrase jumps the audio there, "fix words" to edit inline, "keep talking" to add more to the same card, a margin note, "listen again later" to queue it for a better transcription, and "tidy with Claude" for an optional cleaned-up copy (original words kept).
+- **Photos while talking**: "photo" opens a camera inside the app, so the recording keeps going; the photo sits at that moment in the words. You can also start a card with a photo and then talk about it, or add photos afterwards.
+- **Languages**: pick the languages you speak in settings; a chip on the opening screen switches the live words (for example English and 中文), even mid-talk. Each phrase remembers its language.
+- **Afterwards**: player, transcript where tapping a phrase jumps the audio there, "fix words" to edit inline, "keep talking" to add more to the same card, a margin note, and "listen again later" to queue it for a better transcription.
+- **Earlier**: every moment, newest first; "let go" (two taps) removes one.
 - **Shortcuts**: install it to the home screen. On Android, long-press the icon for "Think out loud". On iPhone, make a Shortcut that opens `…/#listen` and put it on the Lock Screen or Action button.
 - **Export**: settings → export everything (JSON with audio inlined). Format: [docs/DATA.md](docs/DATA.md).
 
