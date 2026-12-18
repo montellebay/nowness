@@ -103,6 +103,29 @@ async function keep(c = card, opts) {
   await db.saveCard(c, opts);
 }
 
+// ---------- the cover ----------
+// A new card always starts on the cover: the app opens there, and save and close both lead back to it.
+// A card left open in the last half hour is one touch away from the cover, never reopened by itself.
+const RECENT = 30 * 60e3;
+let recent = null;
+const stillRecent = () => recent && !db.isSealed(recent) && Date.now() - recent.updatedAt < RECENT && recent.id !== card.id;
+async function findRecent() {
+  let found = null;
+  try {
+    const cs = await db.allCards();
+    found = cs.filter(c => !isEmpty({ photos: [], ...c }) && !c.sealedAt && c.id !== card.id).sort((a, b) => b.updatedAt - a.updatedAt)[0] || null;
+  } catch {}
+  recent = found;
+  renderResume();
+}
+function renderResume() {
+  const show = isEmpty(card) && !writing && !listening && !stopping && !!stillRecent();
+  $('resume').hidden = !show;
+  if (!show) return;
+  const m = Math.round((Date.now() - recent.updatedAt) / 60e3);
+  $('resumeBtn').textContent = 'back to the card from ' + (m < 1 ? 'a moment ago' : m === 1 ? 'a minute ago' : `${m} minutes ago`);
+}
+
 // ---------- sealing ----------
 // Nobody seals a card by hand. Left untouched for 24 hours it seals by itself: its recordings, photos and words
 // then never change, and only its annotation stays open. It never seals mid-thought.
@@ -134,6 +157,7 @@ function setCard(c) {
   if (c.recordings.length) loadRec(0);
   $('flow').scrollTop = 0;
   sealIfDue();
+  if (isEmpty(c)) findRecent();
 }
 
 function render() {
@@ -188,6 +212,7 @@ function render() {
   $('ending').hidden = on || blank;
   $('sun').setAttribute('aria-label', on ? 'Rest' : 'Speak');
   renderHint();
+  renderResume();
   $('foot').hidden = on;
 }
 
@@ -219,6 +244,7 @@ function tick() {
   applyTemplate(T, new Date());
   if (isEmpty(card) && !listening) { card.createdAt = Date.now(); $('title').textContent = say(T.title); }
   renderHint();
+  renderResume();
   sealIfDue();
 }
 setInterval(tick, 30000);
@@ -442,6 +468,10 @@ const isBlank = () => isEmpty(card) && !writing && !listening;
 $('leftBtn').onclick = () => stopping ? null : listening ? finish() : isBlank() ? photo() : begin();
 $('rightBtn').onclick = () => stopping ? null : isBlank() ? write() : photo();
 $('settleBtn').onclick = settle;
+$('resumeBtn').onclick = async () => {
+  const c = recent && await db.getCard(recent.id);
+  if (c && !listening) setCard(c);
+};
 
 function write() {
   writing = true;
@@ -848,15 +878,14 @@ async function route() {
 }
 addEventListener('hashchange', route);
 
-// Start: the sky, then the card. Coming back soon after, the card that was still open is still the now.
+// Start: the sky, then the cover. A card left open a little while ago is offered there, not reopened.
 tick();
 renderLang();
 render();
 loadVibes();
 db.allCards().then(async cs => {
   for (const c of cs) if (!isEmpty({ photos: [], ...c })) await db.seal(c);
-  const last = cs.find(c => !isEmpty({ photos: [], ...c }));
-  if (last && !last.settledAt && !last.sealedAt && Date.now() - last.updatedAt < 30 * 60e3 && isEmpty(card) && !listening) setCard(last);
+  await findRecent();
 }).catch(() => {}).finally(route);
 
 // Leaving mid-thought: keep what we have.

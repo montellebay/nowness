@@ -138,6 +138,9 @@ body.blank .stage { flex: 1; align-content: center; gap: 22px 14px; grid-templat
 body.blank .sun { --size: min(58vw, 260px); }
 body.blank .hint { font-size: calc(25px * var(--display-scale)); }
 
+/* On the cover: the way back to a card left open a little while ago. */
+.resume { flex: none; margin: 0; text-align: center; }
+.resume .link { padding: 8px 6px; min-height: 40px; text-decoration: underline; text-underline-offset: 3px; text-decoration-color: var(--faint); }
 .foot { flex: none; display: flex; justify-content: space-between; align-items: center; gap: 8px; }
 .version { text-align: left; }
 #settingsBtn.fresh::after { content: ' •'; color: var(--ink); }

@@ -6,7 +6,7 @@ It is a static web app (no build step, no server). Data stays on the phone in In
 
 ## What it does now
 
-- **One card, always in view.** Blank, the card is just the light. Touch the sun to speak, touch it again to rest; each stretch of talking joins the bottom of the same card, so what you already said stays on screen. "save" puts the card away and a fresh one begins. A card left untouched for 24 hours seals by itself: from then on only its annotation can change. Empty cards are never kept.
+- **One card, always in view.** Blank, the card is just the light. Touch the sun to speak, touch it again to rest; each stretch of talking joins the bottom of the same card, so what you already said stays on screen. "save" puts the card away and returns to the cover, where every new card starts. The app always opens on the cover; a card left open in the last half hour is one touch away there. A card left untouched for 24 hours seals by itself: from then on only its annotation can change. Empty cards are never kept.
 - **Live words** via the phone's own speech service (Web Speech API). Best effort: if the phone can't do it, the recording still happens. Your raw audio is always kept.
 - **Photos like a blog post.** "photo" opens a camera inside the app. Mid-talk, the recording keeps going and what you say next lands below the photo; when not talking, the photo starts a new stretch of listening.
 - **Read the words in a photo** (optional): with your Claude API key in settings, "read the words" on a card or a photo asks Claude to write out the text it sees (中文 and English). Only on request; the words are kept beside the photo as their own layer.
