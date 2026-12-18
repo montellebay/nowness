@@ -123,12 +123,58 @@ async function findRecent() {
   renderResume();
 }
 function renderResume() {
-  const show = isEmpty(card) && !writing && !listening && !stopping && !!stillRecent();
+  const show = isEmpty(card) && !card.parent && !writing && !listening && !stopping && !!stillRecent();
   $('resume').hidden = !show;
   if (!show) return;
   const m = Math.round((Date.now() - recent.updatedAt) / 60e3);
   $('resumeBtn').textContent = 'back to the card from ' + (m < 1 ? 'a moment ago' : m === 1 ? 'a minute ago' : `${m} minutes ago`);
 }
+
+// ---------- the cards a card continues ----------
+// Above a card that continues another, the earlier ones are shown, oldest first, dimmed, to scroll back through.
+// Touching one opens it. A parent that is not on this phone (deleted, or not restored) is shown as absent.
+const BEFORE_MAX = 40;
+async function renderBefore(c) {
+  const el = $('before');
+  if (!c.parent) { el.hidden = true; el.innerHTML = ''; return; }
+  const chain = [], seen = new Set([c.id]);
+  for (let id = c.parent; id && !seen.has(id) && chain.length < BEFORE_MAX; ) {
+    seen.add(id);
+    const p = await db.getCard(id);
+    chain.push(p || { id, missing: true });
+    id = p?.parent;
+  }
+  if (card !== c) return;   // another card was opened meanwhile
+  const more = chain.length === BEFORE_MAX && chain[chain.length - 1].parent;
+  el.innerHTML = (more ? '<p class="small">and more before these</p>' : '') + chain.reverse().map(p => {
+    if (p.missing) return '<p class="prior gone small">an earlier moment, not on this phone</p>';
+    const d = new Date(p.createdAt);
+    const words = [joinWords(phrasesOf(p)), p.text].filter(s => s && s.trim()).join('\n\n');
+    const pics = (p.photos || []).map(x => `<span class="pshot"><img data-photo="${esc(x.id)}" alt=""></span>`).join('');
+    return `<div class="prior" role="button" tabindex="0" data-open="${esc(p.id)}"><span class="small">${esc(fmtDay(d))} · ${esc(fmtTime(d))}</span>`
+      + (pics ? `<span class="pshots">${pics}</span>` : '')
+      + (words ? `<span class="pwords">${esc(words).replace(/\n/g, '<br>')}</span>` : '') + '</div>';
+  }).join('') + '<p class="small continuing">new card</p>';
+  el.hidden = false;
+  fillPhotos(el);
+  alignBefore();
+}
+// Bring the card itself into view, with the end of the card before it just above.
+function alignBefore() {
+  const el = $('before'), flow = $('flow');
+  if (el.hidden || !el.childElementCount) return;
+  requestAnimationFrame(() => {
+    if (listening) return;
+    flow.scrollTop = Math.max(0, el.offsetTop - flow.offsetTop + el.offsetHeight - flow.clientHeight * .45);
+  });
+}
+$('before').onclick = async e => {
+  const id = e.target.closest('[data-open]')?.dataset.open;
+  if (!id || listening || stopping) return;
+  const c = await db.getCard(id);
+  if (c) setCard(c);
+};
+$('before').onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.target.click(); } };
 
 // ---------- sealing ----------
 // Nobody seals a card by hand. Left untouched for 24 hours it seals by itself: its recordings, photos and words
@@ -161,6 +207,7 @@ function setCard(c) {
   render();
   if (c.recordings.length) loadRec(0);
   $('flow').scrollTop = 0;
+  renderBefore(c);
   sealIfDue();
   if (isEmpty(c)) findRecent();
 }
@@ -168,7 +215,8 @@ function setCard(c) {
 function render() {
   const c = card;
   const on = !!listening || stopping;   // still the talk until it has been put away
-  const blank = isEmpty(c) && !writing && !on;
+  const fresh = isEmpty(c) && !writing && !on;   // nothing in it yet
+  const blank = fresh && !c.parent;              // a card that continues another shows that one above it, so it is never bare
   const shut = db.isSealed(c);   // sealed: only delete, close and the annotation remain
   body.classList.toggle('blank', blank);
   body.classList.toggle('listening', on);
@@ -204,14 +252,15 @@ function render() {
   $('readBtn').textContent = unread > 1 ? `read the words in ${unread} photos` : 'read the words in the photo';
 
   // The three controls around the light.
-  $('leftBtn').textContent = on ? T.w.rest : blank ? T.w.photo : T.w.keepGoing;
-  $('rightBtn').textContent = on || !blank ? T.w.photo : T.w.write;
+  $('leftBtn').textContent = on ? T.w.rest : fresh ? T.w.photo : T.w.keepGoing;
+  $('rightBtn').textContent = on || !fresh ? T.w.photo : T.w.write;
   for (const id of ['leftBtn', 'rightBtn', 'sun', 'hint']) $(id).hidden = shut;
   $('langChip').hidden = shut;   // nothing more is spoken into a sealed card
   $('settleBtn').textContent = shut ? 'close' : T.w.settle;
   $('forgetBtn').textContent = T.w.letGo;
   $('earlierBtn').textContent = T.w.earlier;
-  $('ending').hidden = on || blank;
+  $('ending').hidden = on || fresh;
+  $('continueBtn').hidden = !shut;
   $('sun').setAttribute('aria-label', on ? 'Rest' : 'Speak');
   renderHint();
   renderResume();
@@ -470,6 +519,14 @@ const isBlank = () => isEmpty(card) && !writing && !listening;
 $('leftBtn').onclick = () => stopping ? null : listening ? finish() : isBlank() ? photo() : begin();
 $('rightBtn').onclick = () => stopping ? null : isBlank() ? write() : photo();
 $('settleBtn').onclick = settle;
+// Continue: a new card that points back to this one. It holds only what is new; the earlier card stays as it was.
+$('continueBtn').onclick = () => {
+  const from = card;
+  if (!db.isSealed(from)) return;
+  const c = db.newCard();
+  c.parent = from.id;
+  setCard(c);
+};
 $('resumeBtn').onclick = async () => {
   const c = recent && await db.getCard(recent.id);
   if (c && !listening) setCard(c);
@@ -620,7 +677,7 @@ function fitTyped() {
   const t = $('typed');
   if (t.hidden) return;
   t.style.height = 'auto';
-  t.style.height = t.scrollHeight + 'px';
+  t.style.height = t.scrollHeight ? t.scrollHeight + 'px' : '';   // measured 0 while the card is out of view: measure again when it is shown
 }
 $('typed').oninput = e => { fitTyped(); if (db.isSealed(card)) return; card.text = e.target.value; saveSoon(true); };
 $('margin').oninput = e => { card.margin = e.target.value; saveSoon(false); };
@@ -658,6 +715,10 @@ async function showEarlier() {
   renderEarlier();
 }
 
+const continuesWhat = c => {
+  const p = earlier.find(x => x.id === c.parent);
+  return p ? new Date(p.createdAt).toLocaleDateString(undefined, { month: 'short', day: 'numeric' }) : 'an earlier card';
+};
 function renderEarlier() {
   const q = $('find').value.trim().toLowerCase();
   const terms = q.split(/\s+/).filter(Boolean);
@@ -690,7 +751,7 @@ function renderEarlier() {
     for (const t of terms) words = words.replace(new RegExp(esc(t).replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'gi'), m => `<mark>${m}</mark>`);
     const dur = c.recordings.reduce((s, r) => s + r.duration, 0);
     const n = c.photos?.length || 0;
-    const bits = [fmtTime(d), dur ? mmss(dur) : '', n ? `${n} photo${n > 1 ? 's' : ''}` : '', c.id === card.id ? 'the one you are in' : c.sealedAt ? '' : 'open'].filter(Boolean).join(' · ');
+    const bits = [fmtTime(d), c.parent ? 'from ' + continuesWhat(c) : '', dur ? mmss(dur) : '', n ? `${n} photo${n > 1 ? 's' : ''}` : '', c.id === card.id ? 'the one you are in' : c.sealedAt ? '' : 'open'].filter(Boolean).join(' · ');
     return `${head}<li class="item"><button data-id="${esc(c.id)}"><span class="small">${c.sealedAt ? '' : '<i class="opendot" aria-hidden="true"></i>'}${bits}</span><span class="first">${words}</span></button><button class="letgo" data-go="${esc(c.id)}" aria-label="Delete this card">delete</button></li>`;
   }).join('') : `<li class="small">${earlier.length ? 'nothing here matches. try fewer words.' : 'nothing yet. the first moment is the one you are in.'}</li>`;
 }
@@ -872,11 +933,12 @@ async function route() {
   if (h !== 'make' && $('maker').childElementCount) { await closeMaker(); $('maker').innerHTML = ''; }
   if (h === 'make' && !$('maker').childElementCount) openMaker(null, makerHooks);
   $('card').hidden = h === 'earlier' || h === 'make';
+  if (!$('card').hidden) fitTyped();
   $('earlier').hidden = h !== 'earlier';
   $('maker').hidden = h !== 'make';
   body.classList.toggle('making', h === 'make');
   body.classList.toggle('past', h === 'earlier');
-  if (h !== 'earlier' && scrollTopNext) { scrollTopNext = false; $('flow').scrollTop = 0; }
+  if (h !== 'earlier' && scrollTopNext) { scrollTopNext = false; $('flow').scrollTop = 0; alignBefore(); }
   if (h === 'earlier' || h === 'make') window.scrollTo(0, 0);
   if (h === 'earlier') showEarlier();
   if (h === 'listen') {

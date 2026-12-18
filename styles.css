@@ -406,3 +406,16 @@ body.cropping { overflow: hidden; }
 [data-photo-id].gone { cursor: default; width: auto; height: auto; }
 [data-photo-id].gone img { display: none; }
 [data-photo-id].gone::after { content: 'a photo, not on this phone'; display: block; padding: 18px; border: 1px dashed var(--faint); border-radius: 14px; font-size: 14px; color: var(--soft); }
+
+/* ---------- the cards a card continues, above it ---------- */
+.before { display: grid; gap: 18px; padding-bottom: 4px; }
+.before[hidden] { display: none; }
+.prior { display: grid; gap: 6px; text-align: left; cursor: pointer; opacity: .62; border-left: 2px solid var(--faint); padding: 2px 0 2px 12px; }
+.prior:active { opacity: .85; }
+.prior.gone { cursor: default; font-style: italic; }
+.pwords { font: 19px/1.4 var(--serif); overflow-wrap: anywhere; }
+.pshots { display: flex; gap: 6px; flex-wrap: wrap; }
+.pshot img { display: block; height: 64px; width: auto; max-width: 110px; object-fit: cover; border-radius: 10px; }
+.pshot.gone { display: none; }
+.continuing { text-align: center; letter-spacing: .04em; display: flex; align-items: center; gap: 10px; }
+.continuing::before, .continuing::after { content: ''; flex: 1; border-top: 1px solid var(--faint); }

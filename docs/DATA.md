@@ -17,6 +17,7 @@ The shape below is also the old **export everything** file (`nowness/1`), which 
     "settledAt": 1797463400000,       // when the person tapped "save"; saving puts the card away but does not seal it
     "sealedAt": 1797549728964,        // set by the app 24 quiet hours after touchedAt; from then on only "margin" can change
     "text": "",                        // typed main content, if any
+    "parent": "mxo2aa71k0p3d1",        // the card this one continues ("continue" on a sealed card); absent if none. Holds only the new content.
     "margin": "#river slowness",       // shown in the app as "annotation": free text for #tags, focus and hints, written by the person or by an AI agent; editable at any time
     "marginStamp": { "k3f9": 2 },      // version of the annotation: one counter per device, raised by one on each save that changes it
     "marginAt": 1797463390000,         // when the annotation last changed
