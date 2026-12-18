@@ -101,6 +101,12 @@ html[data-night='1'] .play span { border-left-color: var(--top); }
 }
 .typed { font: 24px/1.4 var(--serif); }
 .margin { display: grid; gap: 6px; }
+/* An open card glows softly at its edge and shows its tools. A sealed card is still: no glow, nothing to change but its annotation. */
+body.opencard::after { content: ''; position: fixed; inset: 0; z-index: 0; pointer-events: none; box-shadow: inset 0 0 38px 2px color-mix(in srgb, var(--sun) 55%, transparent); }
+body.past::after, body.making::after { display: none; }
+body.sealed .typed { background: none; border-color: transparent; padding-left: 0; padding-right: 0; resize: none; }
+body.sealed .ending { margin-top: 0; }
+.opendot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 8px; background: var(--sun); box-shadow: 0 0 7px 2px var(--sun), 0 0 0 1px var(--faint); }
 .actions { display: flex; gap: 10px; flex-wrap: wrap; }
 .note { text-align: center; flex: none; }
 

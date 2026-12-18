@@ -11,9 +11,13 @@ Everything lives on the phone in IndexedDB (`nowness` database). **Settings → 
     "kind": "moment",
     "createdAt": 1797463322391,      // when the card opened (epoch ms)
     "updatedAt": 1797463328964,
-    "settledAt": 1797463400000,       // when the person said "let it settle"; absent while the card is still open
+    "touchedAt": 1797463328964,       // when the card's own content last changed (annotation edits don't count)
+    "settledAt": 1797463400000,       // when the person tapped "save"; saving puts the card away but does not seal it
+    "sealedAt": 1797549728964,        // set by the app 24 quiet hours after touchedAt; from then on only "margin" can change
     "text": "",                        // typed main content, if any
-    "margin": "#river slowness",       // shown in the app as "afterglow": free text for #tags, focus and notes, written by the person or by an AI agent
+    "margin": "#river slowness",       // shown in the app as "annotation": free text for #tags, focus and hints, written by the person or by an AI agent; editable at any time
+    "marginStamp": { "k3f9": 2 },      // version of the annotation: one counter per device, raised by one on each save that changes it
+    "marginAt": 1797463390000,         // when the annotation last changed
     "retranscribe": false,             // person asked for a better transcription later
     "recordings": [{
       "id": "mxqr96vinho2yn",
@@ -42,5 +46,7 @@ Everything lives on the phone in IndexedDB (`nowness` database). **Settings → 
   }]
 }
 ```
+
+**Sealing.** A card is open while it is being made. Once its content has been left untouched for 24 hours the app seals it (`sealedAt`): recordings, photos, text and transcript never change again, and only `margin` stays editable. A deleted card leaves a small record (`{ id, at, device }`, no content) in the `deleted` store, so a later restore cannot bring it back by accident.
 
 Layers never replace each other: `live` is what the recognizer heard, `edited` is the person's own fixes, `tidy` is reserved for a cleaned copy later. `t` is the approximate ms offset into the recording where the phrase began (used to jump the audio to that phrase).

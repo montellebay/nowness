@@ -2,7 +2,7 @@
 // Kept on the phone (IndexedDB "vibes"), packed into one file to share, and read back from a file
 // or from the community list (community/index.json, published with the app once Hoshun approves).
 import * as db from './db.js';
-import { PLAIN } from './templates.js';
+import { PLAIN, OLD_PLAIN } from './templates.js';
 
 export const FORMAT = 'nowness-vibe/1';
 
@@ -13,7 +13,7 @@ export const DAYPARTS = [['night', 'night', 0], ['dawn', 'dawn', 5], ['morning',
 export const WORD_GROUPS = [
   ['on a blank card', [['photo', 'the photo button'], ['write', 'the write button']]],
   ['while you speak', [['listening', 'under the light'], ['rest', 'the pause button']]],
-  ['after you speak', [['resting', 'under the light'], ['keepGoing', 'to speak again'], ['settle', 'to finish the card'], ['letGo', 'to let the card go'], ['settled', 'when the card has settled']]],
+  ['after you speak', [['resting', 'under the light'], ['keepGoing', 'to speak again'], ['settle', 'to save the card'], ['letGo', 'to delete the card'], ['settled', 'after the card is saved']]],
   ['at the foot', [['earlier', 'past cards']]],
 ];
 
@@ -94,7 +94,7 @@ export function asTemplate(m) {
     w: { ...PLAIN, ...clean(m.words.buttons) },
   };
 }
-const clean = o => Object.fromEntries(Object.entries(o || {}).filter(([k, v]) => k in PLAIN && typeof v === 'string' && v.trim()).map(([k, v]) => [k, v.trim()]));
+const clean = o => Object.fromEntries(Object.entries(o || {}).filter(([k, v]) => k in PLAIN && typeof v === 'string' && v.trim() && v.trim() !== OLD_PLAIN[k]).map(([k, v]) => [k, v.trim()]));
 
 // ---------- pictures ----------
 const W = 768, H = 1376;   // the same 9:16 size as the painted vibes
