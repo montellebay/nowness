@@ -109,6 +109,7 @@ export function readable(card, media) {
     const m = media.get(r.id);
     out.push(m?.here ? `[recording, ${Math.round((r.duration || 0) / 1000)}s](../${m.file})` : `(recording, in the backup that covers ${dayOf(card.createdAt)})`, '');
   }
+  if (card.parent) out.splice(2, 0, `(continues card ${card.parent})`, '');
   if (card.margin) out.push('---', '', 'annotation: ' + card.margin, '');
   out.push(`<!-- card ${card.id}${card.sealedAt ? ', sealed' : ', still open when backed up'} -->`, '');
   return out.join('\n');
