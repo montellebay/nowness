@@ -34,17 +34,16 @@
       <span id="pos" class="small">0:00</span>
     </div>
     <div id="loose" class="strip" hidden></div>
-    <textarea id="typed" class="typed" placeholder="write what is here…" rows="3" hidden></textarea>
+    <textarea id="typed" class="typed" placeholder="write what is here…" rows="1" hidden></textarea>
     <article id="words" class="words" spellcheck="true"></article>
     <div id="live" class="words live" aria-live="polite"></div>
     <label id="marginWrap" class="margin" hidden>
-      <span class="small">afterglow</span>
-      <textarea id="margin" rows="2" placeholder="what lingers: #tags, a focus, a note for later, by you or your AI"></textarea>
+      <span class="small">annotation</span>
+      <textarea id="margin" rows="2" placeholder="#tags, a focus, a hint for later, by you or your AI"></textarea>
     </label>
     <nav id="tools" class="tools">
-      <button id="fixBtn" class="link small">fix words</button>
-      <button id="writeLink" class="link small">write</button>
-      <button id="marginLink" class="link small">afterglow</button>
+      <button id="editBtn" class="link small">edit</button>
+      <button id="marginLink" class="link small">annotation</button>
       <button id="againBtn" class="link small" aria-pressed="false">retranscribe later</button>
       <button id="readBtn" class="link small" hidden>read the words in the photo</button>
     </nav>
@@ -58,10 +57,12 @@
     <button id="rightBtn" class="pill">write</button>
     <p id="hint" class="hint">touch the light</p>
     <div id="ending" class="ending" hidden>
-      <button id="forgetBtn" class="pill">let go</button>
-      <button id="settleBtn" class="pill strong">let it settle</button>
+      <button id="forgetBtn" class="pill">delete</button>
+      <button id="settleBtn" class="pill strong">save</button>
     </div>
   </section>
+
+  <p id="resume" class="resume" hidden><button id="resumeBtn" class="link small"></button></p>
 
   <footer id="foot" class="foot">
     <button id="earlierBtn" class="link">earlier</button>
@@ -159,8 +160,8 @@
   <form method="dialog">
     <p id="confirmText"></p>
     <div class="actions">
-      <button value="no" class="pill">keep it</button>
-      <button value="yes" class="pill strong">let it go</button>
+      <button value="no" class="pill">cancel</button>
+      <button value="yes" class="pill strong">delete</button>
     </div>
   </form>
 </dialog>

@@ -2,7 +2,7 @@
 // colours, lettering, and every word the app says, grouped by where it shows up.
 import * as db from './db.js';
 import { DAYPARTS, WORD_GROUPS, FONTS, CJK_FONTS, blankVibe, fontStyle, renderPicture, toBlob, makeThumb, colorsFrom, loadBitmap, packVibe } from './vibes.js';
-import { PLAIN } from './templates.js';
+import { PLAIN, OLD_PLAIN } from './templates.js';
 
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -106,7 +106,7 @@ function draw() {
   <section class="mk-sec"><h3>button words</h3>
     <p class="small">Leave one empty to keep the usual word.</p>
     ${WORD_GROUPS.map(([g, list]) => `<fieldset class="mk-group"><legend>${g}</legend>${list.map(([k, l]) =>
-      `<label><span class="small">${l}</span><input data-btn="${k}" value="${esc(m.words.buttons[k] === PLAIN[k] ? '' : m.words.buttons[k] || '')}" placeholder="${esc(PLAIN[k])}" maxlength="30"></label>`).join('')}</fieldset>`).join('')}
+      `<label><span class="small">${l}</span><input data-btn="${k}" value="${esc(m.words.buttons[k] === PLAIN[k] || m.words.buttons[k] === OLD_PLAIN[k] ? '' : m.words.buttons[k] || '')}" placeholder="${esc(PLAIN[k])}" maxlength="30"></label>`).join('')}</fieldset>`).join('')}
   </section>
 
   <section class="mk-sec"><h3>keep and share</h3>
@@ -145,7 +145,7 @@ async function preview() {
   ph.classList.toggle('cardview', view === 'card');
   ph.classList.toggle('lightcover', view === 'cover' && !!m.lightCover && !!pic);
   const say = v => typeof v === 'string' ? v : (v[DAYPARTS.filter(([, , h]) => h <= new Date().getHours()).pop()[0]] || Object.values(v).find(Boolean) || '');
-  const b = m.words.buttons, w = k => esc(b[k] || PLAIN[k]);
+  const b = m.words.buttons, w = k => esc(b[k] && b[k] !== OLD_PLAIN[k] ? b[k] : PLAIN[k]);
   ph.querySelector('.mk-face').innerHTML = view === 'cover'
     ? `<p class="mk-t">${esc(say(m.words.title))}</p><span class="mk-sun big"></span><p class="mk-c">${esc(say(m.words.call))}</p>
        <div class="mk-pills"><span>${w('photo')}</span><span>${w('write')}</span></div><div class="mk-foot"><span>${w('earlier')}</span><span>vibes</span><span>settings</span></div>`

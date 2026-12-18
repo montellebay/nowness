@@ -2,7 +2,7 @@
 // Nothing here organizes anything: a card is a moment, kept as it was made.
 
 const DB_NAME = 'nowness';
-const VERSION = 3;
+const VERSION = 4;
 let dbp;
 
 function open() {
@@ -17,6 +17,7 @@ function open() {
       if (!db.objectStoreNames.contains('audio')) db.createObjectStore('audio', { keyPath: 'id' });
       if (!db.objectStoreNames.contains('photos')) db.createObjectStore('photos', { keyPath: 'id' });
       if (!db.objectStoreNames.contains('vibes')) db.createObjectStore('vibes', { keyPath: 'id' });   // vibes people make themselves
+      if (!db.objectStoreNames.contains('deleted')) db.createObjectStore('deleted', { keyPath: 'id' });   // a small record of each deleted card, so an old backup cannot bring it back
     };
     req.onsuccess = () => resolve(req.result);
     req.onerror = () => reject(req.error);
@@ -41,6 +42,25 @@ const req2p = r => new Promise((res, rej) => { r.onsuccess = () => res(r.result)
 
 export const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
 
+// A short random code for this device (this browser's storage). Version stamps count saves per device.
+const DKEY = 'nowness.device';
+let device;
+export function deviceId() {
+  if (device) return device;
+  try { device = localStorage.getItem(DKEY); } catch {}
+  if (!device) {
+    device = Math.random().toString(36).slice(2, 6).padEnd(4, '0');
+    try { localStorage.setItem(DKEY, device); } catch {}
+  }
+  return device;
+}
+
+// A card seals once it has been left untouched this long. Sealed, its content never changes; its annotation still can.
+export const SEAL_AFTER = 24 * 3600e3;
+export const quietSince = c => c.touchedAt || c.updatedAt || c.createdAt;
+export const isSealed = c => !!c.sealedAt;
+export const sealDue = (c, now = Date.now()) => !c.sealedAt && now - quietSince(c) >= SEAL_AFTER;
+
 export function newCard() {
   const now = Date.now();
   return {
@@ -48,7 +68,8 @@ export function newCard() {
     kind: 'moment',
     createdAt: now,          // when the card was opened (the "now")
     updatedAt: now,
-    margin: '',              // the side note: tags, focus, processing hints. Text only.
+    touchedAt: now,          // when the card's own content last changed; 24 quiet hours after this it seals
+    margin: '',              // the annotation: tags, focus, processing hints. Text only. The one part that stays editable after sealing.
     recordings: [],          // [{id, mime, startedAt, duration, marks:[ms], lang}]; raw audio lives in the audio store
     photos: [],              // [{id, mime, takenAt, rec, t, width, height}]; rec/t place it in a recording, if taken while talking
     transcript: {
@@ -61,14 +82,45 @@ export function newCard() {
   };
 }
 
-export const saveCard = card => tx('cards', 'readwrite', s => { card.updatedAt = Date.now(); s.put(card); });
+// Save a card. `content` says the card's own content changed (not only its annotation), which restarts its quiet time.
+// A sealed card's content is never written again: only its annotation, and the stamp that versions it, may change.
+export async function saveCard(card, { content = true } = {}) {
+  const now = Date.now();
+  const before = await getCard(card.id);
+  if (before?.sealedAt) {
+    const kept = { ...before, margin: card.margin };
+    if ((before.margin || '') !== (card.margin || '')) stampMargin(kept, now);
+    Object.assign(card, kept);
+  } else {
+    if ((before?.margin || '') !== (card.margin || '')) stampMargin(card, now);
+    if (content || !card.touchedAt) card.touchedAt = content ? now : quietSince(card);
+  }
+  card.updatedAt = now;
+  await tx('cards', 'readwrite', s => { s.put(card); });
+}
+// The annotation's version stamp: one counter per device, raised by one on each save that changes it.
+function stampMargin(card, now) {
+  const d = deviceId();
+  card.marginStamp = { ...card.marginStamp, [d]: (card.marginStamp?.[d] || 0) + 1 };
+  card.marginAt = now;
+}
+// Seal a card whose quiet time has passed. Returns true if it was sealed just now.
+export async function seal(card) {
+  if (!sealDue(card)) return false;
+  card.sealedAt = quietSince(card) + SEAL_AFTER;
+  await tx('cards', 'readwrite', s => { s.put(card); });
+  return true;
+}
 export const getCard = id => tx('cards', 'readonly', s => req2p(s.get(id)));
+// Delete a card with its audio and photos. A card that was stored leaves a small record behind (its id, no content).
 export const deleteCard = async id => {
   const card = await getCard(id);
   await tx('cards', 'readwrite', s => s.delete(id));
+  if (card) await tx('deleted', 'readwrite', s => { s.put({ id, at: Date.now(), device: deviceId() }); });
   if (card) await tx('audio', 'readwrite', s => card.recordings.forEach(r => s.delete(r.id)));
   if (card?.photos) await tx('photos', 'readwrite', s => card.photos.forEach(p => s.delete(p.id)));
 };
+export const allDeleted = () => tx('deleted', 'readonly', s => req2p(s.getAll()));
 export const allCards = () => tx('cards', 'readonly', s => req2p(s.getAll()))
   .then(a => a.sort((x, y) => y.createdAt - x.createdAt));
 

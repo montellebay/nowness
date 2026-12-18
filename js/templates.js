@@ -11,7 +11,9 @@ const paint = id => ({ art: `art/${id}` });
 // The words on the buttons are the same in every vibe, so the controls are easy to follow.
 // Only the title and the prompt under the light change with the vibe.
 export const PLAIN = { listening: 'listening', resting: 'resting', rest: 'rest', keepGoing: 'keep going', photo: 'photo', write: 'write',
-  settle: 'let it settle', letGo: 'let go', settled: 'it has settled', earlier: 'earlier' };
+  settle: 'save', letGo: 'delete', settled: 'saved', earlier: 'earlier' };
+// Action words from before they were made plain. A vibe that still carries one of these gets today's word.
+export const OLD_PLAIN = { settle: 'let it settle', letGo: 'let go', settled: 'it has settled' };
 
 // ---------- the vibes ----------
 export const TEMPLATES = [
