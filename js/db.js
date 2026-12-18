@@ -77,7 +77,7 @@ export function newCard() {
       edited: null,          // the person's own fixes: same shape as live, or null if untouched
       tidy: null,            // {text, model, at}: optional AI tidy layer, never replaces the others
     },
-    retranscribe: false,     // marked to retranscribe later with a better model
+    retranscribe: false,     // no longer set by the app; kept so older cards read the same
     text: '',                // typed main content, if any
   };
 }
