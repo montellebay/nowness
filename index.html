@@ -44,7 +44,6 @@
     <nav id="tools" class="tools">
       <button id="editBtn" class="link small">edit</button>
       <button id="marginLink" class="link small">annotation</button>
-      <button id="againBtn" class="link small" aria-pressed="false">retranscribe later</button>
       <button id="readBtn" class="link small" hidden>read the words in the photo</button>
     </nav>
   </section>
@@ -90,16 +89,31 @@
 <dialog id="settings" class="sheet">
   <form method="dialog">
     <h2>settings</h2>
-    <label class="row"><input type="checkbox" id="optLive" checked> show words while I speak</label>
-    <label class="row"><input type="checkbox" id="optClock"> show how long I've been talking</label>
-    <fieldset class="field langs"><legend>languages I speak (tap the chip on the opening screen to switch, even mid-talk)</legend><div id="optLangs"></div>
-      <label class="field">another, by code <input id="optLangOther" placeholder="e.g. ja-JP" autocomplete="off"></label></fieldset>
-    <label class="field">Claude API key, for reading the words in photos <input id="optKey" type="password" autocomplete="off" placeholder="sk-ant-…"></label>
-    <p class="small">Photos are read only when you tap "read the words". The key stays in this browser and is sent only to Anthropic, along with that photo.</p>
-    <p class="small">Live words use your phone's own speech service (on Android, Google; on iPhone, Apple). Your recording itself never leaves this phone unless you export it.</p>
+    <!-- Each group folds away, showing what is chosen on its own line, so no one group crowds out the rest. -->
+    <details class="sec" name="settings" open>
+      <summary><b>speaking</b><span id="sumSpeak" class="small"></span></summary>
+      <label class="row"><input type="checkbox" id="optLive" checked> show words while I speak</label>
+      <label class="row"><input type="checkbox" id="optClock"> show how long I've been talking</label>
+      <p class="small">Live words use your phone's own speech service (on Android, Google; on iPhone, Apple). Your recording itself never leaves this phone unless you export it.</p>
+    </details>
+    <details class="sec" name="settings">
+      <summary><b>languages</b><span id="sumLangs" class="small"></span></summary>
+      <p class="small">The languages you speak. Tap the chip on the cover to switch, even mid-talk.</p>
+      <div id="optLangs" class="langs"></div>
+      <label class="field">another, by code <input id="optLangOther" placeholder="e.g. ja-JP" autocomplete="off"></label>
+    </details>
+    <details class="sec" name="settings">
+      <summary><b>AI</b><span id="sumAI" class="small"></span></summary>
+      <label class="field">Claude API key, for reading the words in photos <input id="optKey" type="password" autocomplete="off" placeholder="sk-ant-…"></label>
+      <p class="small">Photos are read only when you tap "read the words". The key stays in this browser and is sent only to Anthropic, along with that photo.</p>
+    </details>
+    <details class="sec" name="settings">
+      <summary><b>your data</b><span class="small">kept on this phone</span></summary>
+      <p class="small">One file with every card, its recordings and photos, that other apps and AI agents can read.</p>
+      <div class="actions"><button type="button" id="exportBtn" class="pill">export everything</button></div>
+    </details>
     <p id="versionLine" class="small version"><span id="versionText"></span> · <button type="button" id="refreshBtn" class="link small">refresh</button></p>
     <div class="actions">
-      <button type="button" id="exportBtn" class="pill">export everything</button>
       <button value="close" class="pill strong">close</button>
     </div>
   </form>

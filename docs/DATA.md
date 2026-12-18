@@ -18,7 +18,7 @@ Everything lives on the phone in IndexedDB (`nowness` database). **Settings → 
     "margin": "#river slowness",       // shown in the app as "annotation": free text for #tags, focus and hints, written by the person or by an AI agent; editable at any time
     "marginStamp": { "k3f9": 2 },      // version of the annotation: one counter per device, raised by one on each save that changes it
     "marginAt": 1797463390000,         // when the annotation last changed
-    "retranscribe": false,             // person asked for a better transcription later
+    "retranscribe": false,             // no longer set by the app (older cards may carry true)
     "recordings": [{
       "id": "mxqr96vinho2yn",
       "mime": "audio/webm;codecs=opus", // iPhone gives audio/mp4

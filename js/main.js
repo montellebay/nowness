@@ -194,9 +194,6 @@ function render() {
   $('editBtn').hidden = shut || (!c.text && !c.recordings.length && !editing);
   $('editBtn').textContent = editing ? 'done' : 'edit';
   $('marginLink').hidden = !$('marginWrap').hidden;
-  $('againBtn').hidden = !c.recordings.length || shut;
-  $('againBtn').setAttribute('aria-pressed', String(!!c.retranscribe));
-  $('againBtn').textContent = c.retranscribe ? 'marked to retranscribe ✓' : 'retranscribe later';
   const unread = c.photos.filter(p => !p.seen).length;
   $('readBtn').hidden = !unread || reading || shut;
   $('readBtn').textContent = unread > 1 ? `read the words in ${unread} photos` : 'read the words in the photo';
@@ -232,7 +229,7 @@ function renderWords() {
   const items = timeline(c, list);
   let html = flowHTML(items, w => `<span class="ph" data-i="${w.i}"${langAttr(w)}>${esc(w.text)}</span>`);
   if (!list.length && c.recordings.length && !listening) {
-    html += editing ? '<p></p>' : `<p class="empty">no words were caught as you spoke. your voice is kept${db.isSealed(c) ? '.' : ': play it, edit to write them, or mark it to retranscribe later.'}</p>`;
+    html += editing ? '<p></p>' : `<p class="empty">no words were caught as you spoke. your voice is kept${db.isSealed(c) ? '.' : ': play it, or edit to write them.'}</p>`;
   }
   el.innerHTML = html;
   el.hidden = !html;
@@ -345,7 +342,6 @@ async function finish() {
       const heard = out.words.map(w => ({ rec: recId, t: w.t, text: w.text, lang: w.lang, source: 'browser-speech' }));
       card.transcript.live.push(...heard);
       if (card.transcript.edited) card.transcript.edited.push(...heard);
-      if (!heard.length && settings.live && out.duration > 3000) card.retranscribe = true;  // nothing caught live: retranscribe later
       await keep();
     }
   } finally {
@@ -624,12 +620,6 @@ $('margin').oninput = e => { card.margin = e.target.value; saveSoon(false); };
 $('typed').onblur = () => { if (!card.text && !editing) { writing = false; render(); } };
 $('margin').onblur = () => { if (!card.margin) { marginOpen = false; render(); } };
 
-$('againBtn').onclick = async () => {
-  card.retranscribe = !card.retranscribe;
-  await keep();
-  render();
-};
-
 $('forgetBtn').onclick = () => {
   $('confirmText').textContent = 'Delete this card? Its recordings, photos and words will be removed from this phone.';
   $('confirm').returnValue = '';
@@ -647,7 +637,7 @@ $('confirm').addEventListener('close', async () => {
 // Everything a card says, for searching: spoken words, typed words, words read from photos, the annotation.
 const cardText = c => [joinWords(phrasesOf(c)), c.text, c.margin, ...(c.photos || []).map(p => p.seen?.text)].filter(Boolean).join('\n');
 const tagsOf = c => [...new Set(((c.margin || '').match(/#[^\s#,，。]+/g) || []).map(t => t.toLowerCase()))];
-const FILTERS = { photos: ['with photos', c => (c.photos || []).length], open: ['open', c => !c.sealedAt], again: ['to retranscribe', c => c.retranscribe] };
+const FILTERS = { photos: ['with photos', c => (c.photos || []).length], open: ['open', c => !c.sealedAt] };
 let earlier = [], pick = new Set();
 
 async function showEarlier() {
@@ -693,8 +683,7 @@ function renderEarlier() {
     for (const t of terms) words = words.replace(new RegExp(esc(t).replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'gi'), m => `<mark>${m}</mark>`);
     const dur = c.recordings.reduce((s, r) => s + r.duration, 0);
     const n = c.photos?.length || 0;
-    const bits = [fmtTime(d), dur ? mmss(dur) : '', n ? `${n} photo${n > 1 ? 's' : ''}` : '', c.id === card.id ? 'the one you are in' : c.sealedAt ? '' : 'open',
-      c.retranscribe ? 'to retranscribe' : ''].filter(Boolean).join(' · ');
+    const bits = [fmtTime(d), dur ? mmss(dur) : '', n ? `${n} photo${n > 1 ? 's' : ''}` : '', c.id === card.id ? 'the one you are in' : c.sealedAt ? '' : 'open'].filter(Boolean).join(' · ');
     return `${head}<li class="item"><button data-id="${esc(c.id)}"><span class="small">${c.sealedAt ? '' : '<i class="opendot" aria-hidden="true"></i>'}${bits}</span><span class="first">${words}</span></button><button class="letgo" data-go="${esc(c.id)}" aria-label="Delete this card">delete</button></li>`;
   }).join('') : `<li class="small">${earlier.length ? 'nothing here matches. try fewer words.' : 'nothing yet. the first moment is the one you are in.'}</li>`;
 }
@@ -741,14 +730,22 @@ $('settingsBtn').onclick = () => {
     `<label class="row"><input type="checkbox" value="${code}" ${settings.langs.includes(code) ? 'checked' : ''}> ${esc(name)}</label>`).join('');
   $('optLangOther').value = settings.langs.filter(l => !known.includes(l)).join(', ');
   $('optKey').value = settings.key;
+  settingsSummaries();
   $('settings').showModal();
 };
+// What each folded group shows on its one line.
+const pickedLangs = () => [...new Set([...[...$('optLangs').querySelectorAll('input:checked')].map(i => i.value), ...$('optLangOther').value.split(/[,\s]+/).map(s => s.trim()).filter(Boolean)])];
+function settingsSummaries() {
+  $('sumSpeak').textContent = [$('optLive').checked ? 'live words' : 'no live words', $('optClock').checked ? 'timer' : ''].filter(Boolean).join(' · ');
+  const names = pickedLangs().map(code => LANGS.find(l => l[0] === code)?.[1].split(' (')[0] || code);
+  $('sumLangs').textContent = names.join(', ') || 'none picked';
+  $('sumAI').textContent = $('optKey').value.trim() ? 'Claude key added' : 'no key';
+}
+$('settings').addEventListener('input', settingsSummaries);
 $('settings').addEventListener('close', () => {
   settings.live = $('optLive').checked;
   settings.clock = $('optClock').checked;
-  const picked = [...$('optLangs').querySelectorAll('input:checked')].map(i => i.value);
-  const other = $('optLangOther').value.split(/[,\s]+/).map(s => s.trim()).filter(Boolean);
-  settings.langs = [...new Set([...picked, ...other])];
+  settings.langs = pickedLangs();
   if (!settings.langs.length) settings.langs = [navigator.language || 'en-US'];
   if (!settings.langs.includes(settings.lang)) settings.lang = settings.langs[0];
   settings.key = $('optKey').value.trim();
