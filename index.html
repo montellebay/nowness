@@ -33,6 +33,7 @@
       <div class="track"><input id="scrub" type="range" min="0" max="1000" value="0" aria-label="Position"><div id="markDots" class="dots"></div></div>
       <span id="pos" class="small">0:00</span>
     </div>
+    <p id="noSound" class="small" hidden>The sound of this card is not on this phone. Restore the backup that covers its day to hear it.</p>
     <div id="loose" class="strip" hidden></div>
     <textarea id="typed" class="typed" placeholder="write what is here…" rows="1" hidden></textarea>
     <article id="words" class="words" spellcheck="true"></article>
@@ -94,7 +95,7 @@
       <summary><b>speaking</b><span id="sumSpeak" class="small"></span></summary>
       <label class="row"><input type="checkbox" id="optLive" checked> show words while I speak</label>
       <label class="row"><input type="checkbox" id="optClock"> show how long I've been talking</label>
-      <p class="small">Live words use your phone's own speech service (on Android, Google; on iPhone, Apple). Your recording itself never leaves this phone unless you export it.</p>
+      <p class="small">Live words use your phone's own speech service (on Android, Google; on iPhone, Apple). Your recording itself never leaves this phone unless you back it up somewhere yourself.</p>
     </details>
     <details class="sec" name="settings">
       <summary><b>languages</b><span id="sumLangs" class="small"></span></summary>
@@ -108,14 +109,77 @@
       <p class="small">Photos are read only when you tap "read the words". The key stays in this browser and is sent only to Anthropic, along with that photo.</p>
     </details>
     <details class="sec" name="settings">
-      <summary><b>your data</b><span class="small">kept on this phone</span></summary>
-      <p class="small">One file with every card, its recordings and photos, that other apps and AI agents can read.</p>
-      <div class="actions"><button type="button" id="exportBtn" class="pill">export everything</button></div>
+      <summary><b>your data</b><span id="sumData" class="small">kept on this phone</span></summary>
+      <p id="bkLine" class="small"></p>
+      <div class="actions">
+        <button type="button" id="backupBtn" class="pill strong">back up</button>
+        <button type="button" id="restoreBtn" class="pill">restore</button>
+        <button type="button" id="checkBtn" class="pill">check a backup</button>
+      </div>
+      <p id="undoLine" class="small" hidden><span id="undoText"></span> · <button type="button" id="undoBtn" class="link small">undo</button></p>
+      <ul id="bkList" class="bklist small"></ul>
+      <p id="keepLine" class="small"></p>
     </details>
     <p id="versionLine" class="small version"><span id="versionText"></span> · <button type="button" id="refreshBtn" class="link small">refresh</button></p>
     <div class="actions">
       <button value="close" class="pill strong">close</button>
     </div>
+  </form>
+</dialog>
+
+<dialog id="backup" class="sheet">
+  <form method="dialog">
+    <h2>back up</h2>
+    <div id="bkPick" class="step">
+      <p class="small">One zip file to save wherever you like: Drive, iCloud, Files. It holds the words of every card, and the recordings and photos of the days you choose.</p>
+      <label class="field">which days
+        <select id="bkRange">
+          <option value="since">what is not backed up yet</option>
+          <option value="month">this month</option>
+          <option value="last">last month</option>
+          <option value="all">everything</option>
+          <option value="dates">between two dates</option>
+        </select>
+      </label>
+      <div class="dates"><label class="field">from <input type="date" id="bkFrom"></label><label class="field">to <input type="date" id="bkTo"></label></div>
+      <p id="bkSize" class="small"></p>
+      <div class="actions"><button type="button" id="bkMake" class="pill strong">make the backup</button><button value="close" class="pill">close</button></div>
+    </div>
+    <div id="bkBusy" class="step" hidden><p id="bkBusyText" class="small" role="status"></p></div>
+    <div id="bkReady" class="step" hidden>
+      <p id="bkReadyText"></p>
+      <div class="actions"><button type="button" id="bkSave" class="pill strong">save it</button></div>
+      <div id="bkAsk" hidden>
+        <p>saved it?</p>
+        <p class="small">Nowness cannot see whether the file reached its place, so it asks once.</p>
+        <div class="actions"><button type="button" id="bkYes" class="pill strong">yes</button><button type="button" id="bkNo" class="pill">not now</button></div>
+      </div>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="restore" class="sheet">
+  <form method="dialog">
+    <h2 id="rsTitle">restore</h2>
+    <p id="rsIntro" class="small"></p>
+    <input type="file" id="rsFiles" accept=".zip,.json,application/zip,application/json" multiple hidden>
+    <div class="actions"><button type="button" id="rsChoose" class="pill strong">choose backup files</button></div>
+    <p id="rsBusy" class="small" role="status" hidden></p>
+    <ul id="rsPacks" class="bklist small"></ul>
+    <div id="rsOptions" hidden>
+      <label class="field">recordings and photos
+        <select id="rsRange">
+          <option value="all">all that these files hold</option>
+          <option value="dates">only between two dates</option>
+        </select>
+      </label>
+      <div id="rsDates" class="dates" hidden><label class="field">from <input type="date" id="rsFrom"></label><label class="field">to <input type="date" id="rsTo"></label></div>
+      <ul id="rsSummary" class="summary"></ul>
+      <label id="rsGoneRow" class="row small" hidden><input type="checkbox" id="rsGone"> <span id="rsGoneText"></span></label>
+      <p id="rsNote" class="small"></p>
+    </div>
+    <p id="rsDone" role="status" hidden></p>
+    <div class="actions"><button type="button" id="rsGo" class="pill strong" hidden>restore</button><button value="close" class="pill">close</button></div>
   </form>
 </dialog>
 

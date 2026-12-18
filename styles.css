@@ -132,8 +132,18 @@ body.sealed .ending { margin-top: 0; }
 }
 .sun .core { width: 46%; height: 46%; border-radius: 50%; background: var(--sun); box-shadow: 0 0 60px 20px var(--sun); opacity: .5; transition: opacity .6s; }
 @keyframes breathe { 50% { filter: brightness(1.06); scale: 1.04; } }
-body.listening .sun { animation: none; }
-body.listening .sun .core { opacity: 1; }
+body.listening .sun { animation: none; position: relative; }
+body.listening .sun .core { opacity: 1; animation: glowing 3.6s ease-in-out infinite; }
+/* Listening: soft rings of light leave the sun, one after another, like ripples. The sun itself still swells with the voice. */
+body.listening .sun::before, body.listening .sun::after {
+  content: ''; position: absolute; inset: 0; border-radius: 50%; pointer-events: none;
+  border: 1.5px solid color-mix(in srgb, var(--sun) 80%, transparent);
+  box-shadow: 0 0 14px color-mix(in srgb, var(--sun) 35%, transparent);
+  opacity: 0; animation: ripple 3.6s cubic-bezier(.2, .6, .35, 1) infinite;
+}
+body.listening .sun::after { animation-delay: 1.8s; }
+@keyframes ripple { 0% { transform: scale(.92); opacity: 0; } 12% { opacity: .7; } 100% { transform: scale(2.05); opacity: 0; } }
+@keyframes glowing { 50% { filter: brightness(1.12); transform: scale(1.1); } }
 body.blank .stage { flex: 1; align-content: center; gap: 22px 14px; grid-template-columns: 1fr 1fr; grid-template-areas: "sun sun" "hint hint" "left right"; }
 body.blank .sun { --size: min(58vw, 260px); }
 body.blank .hint { font-size: calc(25px * var(--display-scale)); }
@@ -143,7 +153,7 @@ body.blank .hint { font-size: calc(25px * var(--display-scale)); }
 .resume .link { padding: 8px 6px; min-height: 40px; text-decoration: underline; text-underline-offset: 3px; text-decoration-color: var(--faint); }
 .foot { flex: none; display: flex; justify-content: space-between; align-items: center; gap: 8px; }
 .version { text-align: left; }
-#settingsBtn.fresh::after { content: ' •'; color: var(--ink); }
+#settingsBtn.fresh::after, #settingsBtn.due::after { content: ' •'; color: var(--ink); }
 .version .link { min-height: 32px; padding: 4px; font-size: 14px; text-decoration: underline; text-underline-offset: 3px; }
 .version.fresh, .version.fresh .link { color: var(--ink); }
 
@@ -283,6 +293,9 @@ html[data-tpl='crystal'] .pill.strong { background: #5b3a8c; border-color: #5b3a
 @media (prefers-reduced-motion: reduce) {
   .scene .paint { transition: none; }
   .sun { animation: none !important; transition: none; transform: none; }
+  body.listening .sun .core { animation: none; }
+  body.listening .sun::before { animation: none; opacity: .5; transform: scale(1.25); }
+  body.listening .sun::after { display: none; }
   }
 
 /* ---------- vibes people make ---------- */
@@ -371,3 +384,25 @@ body.making .scene { opacity: .14; }
 body.cropping { overflow: hidden; }
 @media (max-height: 700px) { .cr-panel .mk-range { min-height: 32px; } }
 .maker input::placeholder { color: var(--soft); opacity: .75; }
+
+/* ---------- back up and restore ---------- */
+.step { display: grid; gap: 14px; }
+.step[hidden], #rsOptions[hidden] { display: none; }
+#rsOptions { display: grid; gap: 14px; }
+.field select, .field input[type=date] {
+  font: inherit; color: var(--ink); background: color-mix(in srgb, var(--ink) 6%, transparent);
+  border: 1px solid var(--faint); border-radius: 12px; padding: 10px 12px; min-height: 44px; width: 100%; box-sizing: border-box;
+}
+.dates { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.dates[hidden] { display: none; }
+.bklist, .summary { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.bklist:empty, .summary:empty { display: none; }
+.bklist li { overflow-wrap: anywhere; }
+.bklist .bad { color: var(--ink); }
+.summary li { display: grid; grid-template-columns: minmax(1.4em, auto) 1fr; gap: 10px; align-items: baseline; font-size: 16px; }
+.summary li b { text-align: right; font-weight: 500; font-variant-numeric: tabular-nums; }
+.summary li span { color: var(--soft); }
+.summary li.quiet b { color: var(--soft); font-weight: 400; }
+[data-photo-id].gone { cursor: default; width: auto; height: auto; }
+[data-photo-id].gone img { display: none; }
+[data-photo-id].gone::after { content: 'a photo, not on this phone'; display: block; padding: 18px; border: 1px dashed var(--faint); border-radius: 14px; font-size: 14px; color: var(--soft); }

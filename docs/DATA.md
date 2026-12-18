@@ -1,6 +1,8 @@
 # Nowness data format (v1)
 
-Everything lives on the phone in IndexedDB (`nowness` database). **Settings → export everything** writes one JSON file that other apps and AI agents can read.
+Everything lives on the phone in IndexedDB (`nowness` database). Backups (settings → your data → back up) are plain zip files that other apps and AI agents can read: see [BACKUP.md](BACKUP.md). Inside a backup each card is one JSON file with the fields below, minus the annotation (`margin`, `marginStamp`, `marginAt`, `updatedAt`), which lives in `margins.json`; each recording and photo carries `sha256` and `file` instead of `data`.
+
+The shape below is also the old **export everything** file (`nowness/1`), which the app no longer writes but still restores.
 
 ```jsonc
 {

@@ -6,6 +6,7 @@ import { VERSION } from './version.js';
 import { readPhoto, MODEL } from './claude.js';
 import { asTemplate, unpackVibe, communityList, fetchCommunityVibe, freeURLs } from './vibes.js';
 import { openMaker, closeMaker } from './maker.js';
+import { initBackup, refreshBackupLine } from './backup/ui.js';
 
 const $ = id => document.getElementById(id);
 const body = document.body;
@@ -68,7 +69,10 @@ async function photoURL(id) {
   return photoURLs.get(id);
 }
 async function fillPhotos(root) {
-  for (const img of root.querySelectorAll('img[data-photo]:not([src])')) img.src = await photoURL(img.dataset.photo);
+  for (const img of root.querySelectorAll('img[data-photo]:not([src])')) {
+    const url = await photoURL(img.dataset.photo);
+    if (url) img.src = url; else img.parentElement.classList.add('gone');   // restored without its photos: the file is in another backup
+  }
 }
 async function imageSize(blob) {
   try { const b = await createImageBitmap(blob); const s = { width: b.width, height: b.height }; b.close?.(); return s; } catch { return {}; }
@@ -148,6 +152,7 @@ function setCard(c) {
   flushSave();
   stopAudio();
   showNote('');
+  $('noSound').hidden = true;
   scrollTopNext = true;
   c.photos ||= [];
   card = c;
@@ -277,8 +282,13 @@ let stickToEnd = true, touching = false;
 }
 const toEnd = (smooth = true) => requestAnimationFrame(() => $('flow').scrollTo({ top: $('flow').scrollHeight, behavior: smooth ? 'smooth' : 'auto' }));
 
+let starting = false;   // the microphone is being reached: a second touch in that moment must not start a second talk
 async function begin() {
-  if (listening || db.isSealed(card)) return;
+  if (listening || starting || db.isSealed(card)) return;
+  starting = true;
+  try { return await beginTalk(); } finally { starting = false; }
+}
+async function beginTalk() {
   if (editing) await doneFixing();
   stopAudio();
   showNote('');
@@ -386,15 +396,9 @@ async function photo() {
     renderLive();
     return;
   }
-  // Not talking yet: take the photo, then go straight into listening, the photo opening that stretch.
+  // Not talking: the photo goes on the card and nothing else starts. Speaking begins only when the light is touched.
   const blobs = [await takePhoto()].flat().filter(Boolean);
-  if (!blobs.length) return;
-  if (await begin()) {
-    await keepShots(blobs, { t: 0 });
-    renderLive();
-  } else {
-    await loosePhotos(blobs);   // no microphone: keep the photos on the card anyway
-  }
+  if (blobs.length) await loosePhotos(blobs);
 }
 
 async function loosePhotos(blobs) {
@@ -407,7 +411,9 @@ let shown = null;
 async function showPhoto(id) {
   shown = card.photos.find(p => p.id === id);
   if (!shown) return;
-  $('lbImg').src = await photoURL(id);
+  const url = await photoURL(id);
+  if (!url) return;   // the photo itself is not on this phone
+  $('lbImg').src = url;
   $('lbSeen').textContent = shown.seen ? (shown.seen.text || 'no words were found in this photo') : '';
   $('lbSeen').hidden = !shown.seen;
   $('lbRead').textContent = shown.seen ? 'read again' : 'read the words';
@@ -549,6 +555,7 @@ async function loadRec(i) {
   if (audioURL) URL.revokeObjectURL(audioURL);
   audioURL = blob ? URL.createObjectURL(blob) : '';
   audio.src = audioURL;
+  $('noSound').hidden = !!blob;   // restored without its recordings: the file is in another backup
   const m = card.recordings[recIdx];
   $('markDots').innerHTML = (m?.marks || []).map(x => `<i style="left:${(x / m.duration * 100).toFixed(2)}%"></i>`).join('');
   updatePos();
@@ -731,6 +738,7 @@ $('settingsBtn').onclick = () => {
   $('optLangOther').value = settings.langs.filter(l => !known.includes(l)).join(', ');
   $('optKey').value = settings.key;
   settingsSummaries();
+  refreshBackupLine();
   $('settings').showModal();
 };
 // What each folded group shows on its one line.
@@ -752,14 +760,18 @@ $('settings').addEventListener('close', () => {
   saveSettings();
   renderLang();
 });
-$('exportBtn').onclick = async () => {
-  const blob = await db.exportAll();
-  const a = document.createElement('a');
-  a.href = URL.createObjectURL(blob);
-  a.download = `nowness-${new Date().toISOString().slice(0, 10)}.json`;
-  a.click();
-  setTimeout(() => URL.revokeObjectURL(a.href), 5000);
-};
+// Back up and restore live in js/backup/. After a restore (or its undo) the cover is shown, and everything is read afresh.
+initBackup({
+  busy: () => !!listening,
+  restored: async () => {
+    for (const u of photoURLs.values()) if (u) URL.revokeObjectURL(u);
+    photoURLs.clear();
+    pending = null;
+    setCard(db.newCard());
+    await loadVibes();
+    if (location.hash === '#earlier') showEarlier();
+  },
+});
 
 // ---------- vibes ----------
 const tplButton = t => `<button type="button" class="tpl" data-tpl="${esc(t.id)}" aria-pressed="${t.id === T.id}">${thumb(t)}<b>${esc(t.name)}</b><span class="small">${esc(t.blurb)}</span></button>`;

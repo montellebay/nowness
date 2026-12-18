@@ -2,7 +2,7 @@
 // Nothing here organizes anything: a card is a moment, kept as it was made.
 
 const DB_NAME = 'nowness';
-const VERSION = 4;
+const VERSION = 5;
 let dbp;
 
 function open() {
@@ -18,6 +18,8 @@ function open() {
       if (!db.objectStoreNames.contains('photos')) db.createObjectStore('photos', { keyPath: 'id' });
       if (!db.objectStoreNames.contains('vibes')) db.createObjectStore('vibes', { keyPath: 'id' });   // vibes people make themselves
       if (!db.objectStoreNames.contains('deleted')) db.createObjectStore('deleted', { keyPath: 'id' });   // a small record of each deleted card, so an old backup cannot bring it back
+      if (!db.objectStoreNames.contains('packs')) db.createObjectStore('packs', { keyPath: 'id' });   // the backups made here that the person said were saved
+      if (!db.objectStoreNames.contains('undo')) db.createObjectStore('undo', { keyPath: 'id' });     // what the last restore replaced, kept a week
     };
     req.onsuccess = () => resolve(req.result);
     req.onerror = () => reject(req.error);
@@ -136,24 +138,32 @@ export const getVibe = id => tx('vibes', 'readonly', s => req2p(s.get(id)));
 export const allVibes = () => tx('vibes', 'readonly', s => req2p(s.getAll())).then(a => a.sort((x, y) => x.createdAt - y.createdAt));
 export const deleteVibe = id => tx('vibes', 'readwrite', s => { s.delete(id); });
 
-// Export everything as one JSON file, audio inlined as data URLs, so other apps and agents can read it.
-export async function exportAll() {
-  const cards = await allCards();
-  const out = { format: 'nowness/1', exportedAt: new Date().toISOString(), cards: [] };
-  for (const c of cards) {
-    const recs = [];
-    for (const r of c.recordings) {
-      const blob = await getAudio(r.id);
-      recs.push({ ...r, data: blob ? await blobToDataURL(blob) : null });
-    }
-    const photos = [];
-    for (const p of c.photos || []) {
-      const blob = await getPhoto(p.id);
-      photos.push({ ...p, data: blob ? await blobToDataURL(blob) : null });
-    }
-    out.cards.push({ ...c, recordings: recs, photos });
-  }
-  return new Blob([JSON.stringify(out, null, 1)], { type: 'application/json' });
+// ---------- for back up and restore (js/backup/) ----------
+const mediaStore = kind => kind === 'audio' ? 'audio' : 'photos';
+// A recording or photo as stored: { id, blob, sha256, crc }. The fingerprints are worked out once, at the first backup.
+export const getMedia = (kind, id) => tx(mediaStore(kind), 'readonly', s => req2p(s.get(id)));
+export const putMedia = (kind, id, blob, sha256) => tx(mediaStore(kind), 'readwrite', s => { s.put(sha256 ? { id, blob, sha256 } : { id, blob }); });
+export const rememberMedia = async (kind, id, marks) => {
+  const rec = await getMedia(kind, id);
+  if (rec) await tx(mediaStore(kind), 'readwrite', s => { s.put({ ...rec, ...marks }); });
+};
+export const deleteMedia = (kind, id) => tx(mediaStore(kind), 'readwrite', s => { s.delete(id); });
+// The size of every recording and photo on the phone, by id.
+export async function mediaSizes() {
+  const out = new Map();
+  for (const store of ['audio', 'photos']) for (const r of await tx(store, 'readonly', s => req2p(s.getAll()))) if (r.blob) out.set(r.id, r.blob.size);
+  return out;
 }
+// Restore writes cards as the backup holds them, so these skip the checks saveCard makes.
+export const putCardAsIs = card => tx('cards', 'readwrite', s => { s.put(card); });
+export const removeCardOnly = id => tx('cards', 'readwrite', s => { s.delete(id); });
+export const stampMarginOf = card => stampMargin(card, Date.now());
+export const forgetDeleted = id => tx('deleted', 'readwrite', s => { s.delete(id); });
+export const putDeleted = rec => tx('deleted', 'readwrite', s => { s.put(rec); });
+export const putPack = rec => tx('packs', 'readwrite', s => { s.put(rec); });
+export const allPacks = () => tx('packs', 'readonly', s => req2p(s.getAll())).then(a => a.sort((x, y) => y.madeAt - x.madeAt));
+export const getUndo = () => tx('undo', 'readonly', s => req2p(s.get('last')));
+export const putUndo = rec => tx('undo', 'readwrite', s => { s.put(rec); });
+export const clearUndo = () => tx('undo', 'readwrite', s => { s.clear(); });
 
 export const blobToDataURL = b => new Promise(res => { const f = new FileReader(); f.onload = () => res(f.result); f.readAsDataURL(b); });

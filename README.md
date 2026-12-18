@@ -2,20 +2,21 @@
 
 A calm, audio-first place to think out loud on your phone. The app opens on a card that has already begun, under the sky colour of the hour. Tap the sun and talk; tap it again to rest. Your raw voice is always kept, the words appear as you speak, and afterwards you can play it back, tap any phrase to hear it, and fix the words in place.
 
-It is a static web app (no build step, no server). Data stays on the phone in IndexedDB until you export it.
+It is a static web app (no build step, no server). Data stays on the phone in IndexedDB; you back it up yourself, as plain zip files you save wherever you like.
 
 ## What it does now
 
 - **One card, always in view.** Blank, the card is just the light. Touch the sun to speak, touch it again to rest; each stretch of talking joins the bottom of the same card, so what you already said stays on screen. "save" puts the card away and returns to the cover, where every new card starts. The app always opens on the cover; a card left open in the last half hour is one touch away there. A card left untouched for 24 hours seals by itself: from then on only its annotation can change. Empty cards are never kept.
 - **Live words** via the phone's own speech service (Web Speech API). Best effort: if the phone can't do it, the recording still happens. Your raw audio is always kept.
-- **Photos like a blog post.** "photo" opens a camera inside the app. Mid-talk, the recording keeps going and what you say next lands below the photo; when not talking, the photo starts a new stretch of listening.
+- **Photos like a blog post.** "photo" opens a camera inside the app. Mid-talk, the recording keeps going and what you say next lands below the photo; when not talking, the photo simply joins the card, and speaking starts only when you touch the light.
 - **Read the words in a photo** (optional): with your Claude API key in settings, "read the words" on a card or a photo asks Claude to write out the text it sees (中文 and English). Only on request; the words are kept beside the photo as their own layer.
 - **Languages**: pick the languages you speak in settings; a chip switches the live words (for example English and 中文), even mid-talk.
 - **On the card**: tap a phrase to hear it from there, "edit" to type or correct the words, annotation, "delete".
 - **Afterglow**: a hidden-by-default note on each card for `#tags`, a focus, or notes from you or an AI agent (stored as `margin`).
 - **Earlier**: every moment, newest first; search by word, day or `#tag` (spoken, typed and photo words all count), with quick filters; tap one to open it and keep going while it is still open (a small glowing dot marks open cards); "delete" (two taps) removes one.
 - **Shortcuts**: install it to the home screen. On Android, long-press the icon for "Think out loud". On iPhone, make a Shortcut that opens `…/#listen`.
-- **Export**: settings → export everything (JSON with audio and photos inlined). Format: [docs/DATA.md](docs/DATA.md).
+- **Back up and restore**: settings → your data. A backup is a plain zip of a range of days (all words every time, recordings and photos for those days) that other apps and AI agents can read too. Format and rules: [docs/BACKUP.md](docs/BACKUP.md). Card fields: [docs/DATA.md](docs/DATA.md).
+- **Tests** for the backup code: `node --test tests/backup.test.mjs`.
 
 ## Run locally
 

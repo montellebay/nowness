@@ -1,0 +1,68 @@
+{
+ "format": "nowness/1",
+ "exportedAt": "2026-12-16T23:40:00.000Z",
+ "cards": [
+  {
+   "id": "x1",
+   "kind": "moment",
+   "createdAt": 1796889600000,
+   "updatedAt": 1796889605000,
+   "margin": "#old",
+   "text": "from the old export",
+   "retranscribe": false,
+   "settledAt": 1796889606000,
+   "recordings": [
+    {
+     "id": "x1a",
+     "mime": "audio/webm;codecs=opus",
+     "startedAt": 1796889600000,
+     "duration": 900,
+     "marks": [],
+     "lang": "en-US",
+     "data": "data:audio/webm;codecs=opus;base64,T0xELUFVRElP"
+    }
+   ],
+   "photos": [
+    {
+     "id": "x1p",
+     "mime": "image/jpeg",
+     "takenAt": 1796889600100,
+     "rec": "x1a",
+     "t": 100,
+     "width": 4,
+     "height": 3,
+     "data": "data:image/jpeg;base64,T0xELVBIT1RP"
+    }
+   ],
+   "transcript": {
+    "live": [
+     {
+      "rec": "x1a",
+      "t": 0,
+      "text": "so I was thinking",
+      "lang": "en-US",
+      "source": "browser-speech"
+     }
+    ],
+    "edited": null,
+    "tidy": null
+   }
+  },
+  {
+   "id": "x2",
+   "kind": "moment",
+   "createdAt": 1796893200000,
+   "updatedAt": 1796893200000,
+   "margin": "",
+   "text": "words only",
+   "retranscribe": false,
+   "recordings": [],
+   "photos": [],
+   "transcript": {
+    "live": [],
+    "edited": null,
+    "tidy": null
+   }
+  }
+ ]
+}
