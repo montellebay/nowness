@@ -156,6 +156,7 @@ function render() {
   $('typed').hidden = !(writing || c.text);
   $('typed').readOnly = shut;
   if ($('typed').value !== (c.text || '')) $('typed').value = c.text || '';
+  fitTyped();
   $('marginWrap').hidden = !(marginOpen || c.margin);
   if ($('margin').value !== (c.margin || '')) $('margin').value = c.margin || '';
   const loose = c.photos.filter(p => !p.rec);
@@ -166,7 +167,7 @@ function render() {
   if (!on) { $('live').innerHTML = ''; $('live').dataset.html = ''; }
 
   $('tools').hidden = on;
-  $('editBtn').hidden = shut;
+  $('editBtn').hidden = shut || (!c.text && !c.recordings.length && !editing);
   $('editBtn').textContent = editing ? 'done' : 'edit';
   $('marginLink').hidden = !$('marginWrap').hidden;
   $('againBtn').hidden = !c.recordings.length || shut;
@@ -581,7 +582,14 @@ const saveSoon = content => {
   clearTimeout(typeTimer);
   typeTimer = setTimeout(flushSave, 400);
 };
-$('typed').oninput = e => { if (db.isSealed(card)) return; card.text = e.target.value; saveSoon(true); };
+// The typing field has no box and no scrollbar: it is as tall as its words.
+function fitTyped() {
+  const t = $('typed');
+  if (t.hidden) return;
+  t.style.height = 'auto';
+  t.style.height = t.scrollHeight + 'px';
+}
+$('typed').oninput = e => { fitTyped(); if (db.isSealed(card)) return; card.text = e.target.value; saveSoon(true); };
 $('margin').oninput = e => { card.margin = e.target.value; saveSoon(false); };
 $('typed').onblur = () => { if (!card.text && !editing) { writing = false; render(); } };
 $('margin').onblur = () => { if (!card.margin) { marginOpen = false; render(); } };
