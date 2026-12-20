@@ -144,6 +144,15 @@ export async function mediaSizes() {
   for (const store of ['audio', 'photos']) for (const r of await tx(store, 'readonly', s => req2p(s.getAll()))) if (r.blob) out.set(r.id, r.blob.size);
   return out;
 }
+// What this phone holds, for settings: exact counts and sizes of the stored files (a record without a blob was let go).
+export async function phoneSizes() {
+  const out = { cards: (await allCards()).length };
+  for (const store of ['audio', 'photos']) {
+    const blobs = (await tx(store, 'readonly', s => req2p(s.getAll()))).filter(r => r.blob).map(r => r.blob);
+    out[store] = { count: blobs.length, bytes: blobs.reduce((n, b) => n + b.size, 0) };
+  }
+  return out;
+}
 // Sync writes cards exactly as Drive holds them, version and all.
 export const putCardAsIs = card => tx('cards', 'readwrite', s => { s.put(card); });
 

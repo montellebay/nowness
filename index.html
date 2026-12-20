@@ -126,39 +126,16 @@
       <div id="optLangs" class="langs"></div>
       <label class="field">another, by code <input id="optLangOther" placeholder="e.g. ja-JP" autocomplete="off"></label>
     </details>
+    <!-- Sync and storage together: where cards are kept. Google Drive (sync, what is in Drive, recordings kept there) and this phone. -->
     <details class="sec" name="settings">
-      <summary><b>AI</b><span id="sumAI" class="small"></span></summary>
-      <label class="field">Claude API key, for reading the words in photos <input id="optKey" type="password" autocomplete="off" placeholder="sk-ant-…"></label>
-      <p class="small">Photos are read only when you tap "read the words". The key stays in this browser and is sent only to Anthropic, along with that photo.</p>
-    </details>
-    <details class="sec" name="settings">
-      <summary><b>export</b><span class="small">your cards as files</span></summary>
-      <p class="small">One zip of your cards to use elsewhere, such as a notes app or an AI tool. Each card is a readable Markdown file with its photos and recordings beside it. This is not a backup: Nowness does not read it back. Sync keeps your cards safe.</p>
-      <label class="field">which days
-        <select id="exRange">
-          <option value="all">everything</option>
-          <option value="month">this month</option>
-          <option value="last">last month</option>
-          <option value="dates">between two dates</option>
-        </select>
-      </label>
-      <div id="exDates" class="dates" hidden><label class="field">from <input type="date" id="exFrom"></label><label class="field">to <input type="date" id="exTo"></label></div>
-      <label class="row small"><input type="checkbox" id="exAudio" checked> include recordings</label>
-      <p id="exSize" class="small" role="status"></p>
-      <div class="actions"><button type="button" id="exMake" class="pill strong">make the zip</button><button type="button" id="exSave" class="pill strong" hidden>save the zip</button></div>
-    </details>
-    <details class="sec" name="settings">
-      <summary><b>sync</b><span id="sumDrive" class="small">not connected</span></summary>
+      <summary><b>sync and storage</b><span id="sumDrive" class="small">not signed in</span></summary>
+      <h3 class="sub">Google Drive</h3>
       <p id="drLine" class="small" role="status"></p>
       <div class="actions">
         <button type="button" id="drConnect" class="pill strong">sign in with Google</button>
         <button type="button" id="drSync" class="pill" hidden>sync now</button>
         <button type="button" id="drOff" class="link small" hidden>sign out</button>
       </div>
-      <p class="small"><button type="button" id="drAll" class="link small" hidden>disconnect Nowness from Google on every phone</button></p>
-    </details>
-    <details class="sec" name="settings">
-      <summary><b>storage</b><span id="sumStore" class="small"></span></summary>
       <p id="stLine" class="small"></p>
       <label class="field">recordings kept in Google Drive
         <select id="optKeepAudio">
@@ -169,11 +146,41 @@
       </label>
       <p class="small">Words and photos are always kept. This choice is for recordings made from now on; it never removes anything.</p>
       <div class="actions"><button type="button" id="stFree" class="pill" hidden>free up space</button></div>
+      <p class="small"><button type="button" id="drAll" class="link small" hidden>disconnect Nowness from Google on every phone</button></p>
+      <h3 class="sub">on this phone</h3>
+      <p id="phLine" class="small" role="status"></p>
+    </details>
+    <!-- Export is one button; its choices open in their own sheet. -->
+    <div class="sec secrow"><button type="button" id="exOpen" class="rowbtn"><b>export</b><span class="small">your cards as files</span></button></div>
+    <details class="sec" name="settings">
+      <summary><b>advanced</b><span id="sumAdv" class="small"></span></summary>
+      <h3 class="sub">AI API</h3>
+      <label class="field">Claude API key, for reading the words in photos <input id="optKey" type="password" autocomplete="off" placeholder="sk-ant-…"></label>
+      <p class="small">Photos are read only when you tap "read the words". The key stays in this browser and is sent only to Anthropic, along with that photo.</p>
     </details>
     <p id="versionLine" class="small version"><span id="versionText"></span> · <button type="button" id="refreshBtn" class="link small">refresh</button></p>
     <div class="actions">
       <button value="close" class="pill strong">close</button>
     </div>
+  </form>
+</dialog>
+
+<dialog id="exportSheet" class="sheet">
+  <form method="dialog">
+    <h2>export</h2>
+    <p class="small">One zip of your cards to use elsewhere, such as a notes app or an AI tool. Each card is a readable Markdown file with its photos and recordings beside it. This is not a backup: Nowness does not read it back. Sync keeps your cards safe.</p>
+    <label class="field">which days
+      <select id="exRange">
+        <option value="all">everything</option>
+        <option value="month">this month</option>
+        <option value="last">last month</option>
+        <option value="dates">between two dates</option>
+      </select>
+    </label>
+    <div id="exDates" class="dates" hidden><label class="field">from <input type="date" id="exFrom"></label><label class="field">to <input type="date" id="exTo"></label></div>
+    <label class="row small"><input type="checkbox" id="exAudio" checked> include recordings</label>
+    <p id="exSize" class="small" role="status"></p>
+    <div class="actions"><button type="button" id="exMake" class="pill strong">make the zip</button><button type="button" id="exSave" class="pill strong" hidden>save the zip</button><button value="close" class="pill">close</button></div>
   </form>
 </dialog>
 

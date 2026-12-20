@@ -951,17 +951,33 @@ function openSettings() {
   $('optKey').value = settings.key;
   $('optKeepAudio').value = settings.keepAudio;
   settingsSummaries();
-  refreshExport();
   renderDrive();
+  renderPhone();
   $('settings').showModal();
 }
+// Sync and storage → on this phone: what this phone itself holds, counted from its own storage.
+const mb = b => b < 1e5 ? 'under 0.1 MB' : b < 1e7 ? (b / 1e6).toFixed(1) + ' MB' : Math.round(b / 1e6) + ' MB';
+const count = (n, one, many = one + 's') => `${n} ${n === 1 ? one : many}`;
+async function renderPhone() {
+  try {
+    const p = await db.phoneSizes();
+    const files = (f, one, many) => count(f.count, one, many) + (f.count ? ', ' + mb(f.bytes) : '');
+    let line = `${count(p.cards, 'card')} · ${files(p.photos, 'photo or video', 'photos and videos')} · ${files(p.audio, 'recording')}.`;
+    // Whether the browser has promised not to clear this app's storage by itself when the phone runs low on space.
+    const kept = await navigator.storage?.persisted?.();
+    if (kept === true) line += ' This browser keeps them even when the phone runs low on space.';
+    if (kept === false) line += ' This browser may clear them if the phone runs low on space; sync keeps a copy in your Google Drive.';
+    $('phLine').textContent = line;
+  } catch (e) { $('phLine').textContent = 'Could not read this phone\'s storage: ' + (e?.message || e); }
+}
+$('exOpen').onclick = () => { refreshExport(); $('exportSheet').showModal(); };
 // What each folded group shows on its one line.
 const pickedLangs = () => [...new Set([...[...$('optLangs').querySelectorAll('input:checked')].map(i => i.value), ...$('optLangOther').value.split(/[,\s]+/).map(s => s.trim()).filter(Boolean)])];
 function settingsSummaries() {
   $('sumSpeak').textContent = $('optLive').checked ? 'live words' : 'no live words';
   const names = pickedLangs().map(code => LANGS.find(l => l[0] === code)?.[1].split(' (')[0] || code);
   $('sumLangs').textContent = names.join(', ') || 'none picked';
-  $('sumAI').textContent = $('optKey').value.trim() ? 'Claude key added' : 'no key';
+  $('sumAdv').textContent = $('optKey').value.trim() ? 'AI API key added' : '';
   $('sumVibe').textContent = T.name;
 }
 $('settings').addEventListener('input', settingsSummaries);

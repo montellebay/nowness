@@ -67,11 +67,10 @@ export function renderDrive() {
   $('sumDrive').textContent = s.on ? 'Google Drive' : 'not signed in';
   // storage
   const d = s.drive;
-  $('stLine').textContent = !s.on ? 'Sign in under sync to keep cards in your Google Drive. Until then they are only on this phone.'
+  $('stLine').textContent = !s.on ? 'Until you sign in, cards are only on this phone.'
     : !d ? 'Shown after the first sync.'
     : `In your Drive: ${plural(d.cards, 'card')} · ${plural(d.photos, 'photo')}, ${size(d.photoBytes)} · ${plural(d.recordings, 'recording')}, ${size(d.recordingBytes)}.`
       + (s.used ? ` Your Google storage: ${size(s.used)}${s.limit ? ' of ' + size(s.limit) : ''} used.` : '');
-  $('sumStore').textContent = d ? size(d.photoBytes + d.recordingBytes) : '';
   $('stFree').hidden = !s.on || !d?.recordings;
 }
 
