@@ -7,7 +7,7 @@ import { readPhoto, MODEL } from './claude.js';
 import { asTemplate, unpackVibe, communityList, fetchCommunityVibe, freeURLs } from './vibes.js';
 import { openMaker, closeMaker } from './maker.js';
 import { initBackup, refreshBackupLine } from './backup/ui.js';
-import { initDrive, renderDrive } from './drive/ui.js';
+import { initDrive, renderDrive, VOICE_TAG, voiceKept } from './drive/ui.js';
 
 const $ = id => document.getElementById(id);
 const body = document.body;
@@ -20,7 +20,7 @@ const LANGS = [
 const chipName = code => ({ en: 'English', zh: '中文', ja: '日本語', ko: '한국어', es: 'Español', fr: 'Français' }[code.split('-')[0]] || code);
 
 const SKEY = 'nowness.settings';
-const settings = Object.assign({ live: true, clock: false, lang: '', langs: null, key: '', template: 'sky' }, safeJSON(localStorage.getItem(SKEY)));
+const settings = Object.assign({ live: true, clock: false, lang: '', langs: null, key: '', template: 'sky', keepAudio: 'all' }, safeJSON(localStorage.getItem(SKEY)));
 if (!Array.isArray(settings.langs)) settings.langs = [...new Set([settings.lang || 'en-US', 'en-US', 'zh-CN'])];
 if (!settings.langs.includes(settings.lang)) settings.lang = settings.langs[0];
 function safeJSON(s) { try { return JSON.parse(s) || {}; } catch { return {}; } }
@@ -267,6 +267,9 @@ function render() {
   $('editBtn').hidden = shut || (!c.text && !c.recordings.length && !editing);
   $('editBtn').textContent = editing ? 'done' : 'edit';
   $('marginLink').hidden = !$('marginWrap').hidden;
+  // "keep the voice": shown when only marked cards send their recordings to Drive. The mark is a tag in the annotation.
+  $('voiceBtn').hidden = on || !c.recordings.length || !(settings.keepAudio === 'marked' || voiceKept(c));
+  $('voiceBtn').textContent = voiceKept(c) ? 'voice kept ✓' : 'keep the voice';
   const unread = c.photos.filter(p => !p.seen).length;
   $('readBtn').hidden = !unread || reading || shut;
   $('readBtn').textContent = unread > 1 ? `read the words in ${unread} photos` : 'read the words in the photo';
@@ -533,6 +536,11 @@ function write() {
   $('typed').focus();
 }
 $('marginLink').onclick = () => { marginOpen = true; render(); $('margin').focus(); };
+$('voiceBtn').onclick = async () => {
+  card.margin = voiceKept(card) ? (card.margin || '').split(/(\s+)/).filter(w => w !== VOICE_TAG).join('').trim() : [(card.margin || '').trim(), VOICE_TAG].filter(Boolean).join(' ');
+  await keep(card, { content: false });
+  render();
+};
 
 // Save: put the card away for now and bring up a blank one. Saving does not seal: the card can be opened again
 // from earlier and added to, until its quiet time passes. On a sealed card this button only closes it.
@@ -793,6 +801,7 @@ $('settingsBtn').onclick = () => {
     `<label class="row"><input type="checkbox" value="${code}" ${settings.langs.includes(code) ? 'checked' : ''}> ${esc(name)}</label>`).join('');
   $('optLangOther').value = settings.langs.filter(l => !known.includes(l)).join(', ');
   $('optKey').value = settings.key;
+  $('optKeepAudio').value = settings.keepAudio;
   settingsSummaries();
   refreshBackupLine();
   renderDrive();
@@ -814,6 +823,7 @@ $('settings').addEventListener('close', () => {
   if (!settings.langs.length) settings.langs = [navigator.language || 'en-US'];
   if (!settings.langs.includes(settings.lang)) settings.lang = settings.langs[0];
   settings.key = $('optKey').value.trim();
+  settings.keepAudio = $('optKeepAudio').value;
   saveSettings();
   renderLang();
 });
@@ -833,6 +843,7 @@ initBackup({
 initDrive({
   busy: () => !!listening || stopping,
   current: () => card.id,
+  keepAudio: () => settings.keepAudio,
   changed: async () => { await findRecent(); if (location.hash === '#earlier') showEarlier(); },
 });
 

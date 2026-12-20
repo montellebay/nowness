@@ -253,10 +253,10 @@ async function goRestore() {
     await rememberPacks(rs.packs);
     const vibes = await restoreVibes(rs.folded.vibes);
     const parts = [p.writes.length && plural(p.writes.length, 'card'), p.counts.media && plural(p.counts.media, 'recording or photo', 'recordings and photos'), vibes && plural(vibes, 'vibe')].filter(Boolean);
-    $('rsDone').textContent = `Restored ${parts.join(', ')}. For 7 days this can be undone, in settings under your data.`
+    $('rsDone').textContent = `Restored ${parts.join(', ')}. For 7 days this can be undone, in settings under backup files.`
       + (p.review.length ? ` ${plural(p.review.length, 'annotation')} now ${p.review.length === 1 ? 'holds' : 'hold'} two notes, one after the other; edit them as you like.` : '');
   } catch (e) {
-    $('rsDone').textContent = 'Restore stopped: ' + (e?.message || e) + '. What it had changed can be undone in settings, under your data.';
+    $('rsDone').textContent = 'Restore stopped: ' + (e?.message || e) + '. What it had changed can be undone in settings, under backup files.';
   }
   show('rsBusy', false); show('rsDone', true);
   rs.plan = null;
