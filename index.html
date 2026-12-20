@@ -59,7 +59,8 @@
     <!-- One bar: photo, talk, write. While talking, the middle shows that it is listening (a light that moves
          with the voice, not a button) and the square beside it ends this clip. No word ever flips meaning. -->
     <!-- Which language the live words listen for. It sits on the talk bar because it is about speaking, not about the app.
-         Every picked language is shown; the dark one is on. Shown only when live words are on and two or more are picked. -->
+         Every picked language is shown; the softly filled one is on. Shown only when live words are on, two or more are picked,
+         and the card has started (styles.css hides it on the blank home screen). -->
     <div id="speakIn" class="speakin" role="group" aria-labelledby="speakInLead" hidden><span id="speakInLead">speaking in</span><span id="speakLangs" class="seg"></span></div>
     <div class="bar">
       <button id="photoBtn" class="pill">photo</button>
@@ -119,7 +120,7 @@
     </details>
     <details class="sec" name="settings">
       <summary><b>speaking languages</b><span id="sumLangs" class="small"></span></summary>
-      <p class="small">The languages you speak, for the live words. Nowness itself stays in English. With two or more picked, choose one above the talk button, even mid-talk.</p>
+      <p class="small">The languages you speak, for the live words. Nowness itself stays in English. With two or more picked, choose one above the talk button once a card has started, even mid-talk. The last one you used stays on.</p>
       <div id="optLangs" class="langs"></div>
       <label class="field">another, by code <input id="optLangOther" placeholder="e.g. ja-JP" autocomplete="off"></label>
     </details>
