@@ -63,7 +63,6 @@ export function renderDrive() {
   $('drSync').hidden = !s.on;
   $('drSync').disabled = !!running;
   $('drOff').hidden = !s.on;
-  $('drAll').hidden = !s.on;
   $('sumDrive').textContent = s.on ? 'Google Drive' : 'this phone only';
   // storage
   const d = s.drive;
@@ -145,10 +144,6 @@ export function initDrive(h) {
   $('drConnect').onclick = () => auth.connect();
   $('drSync').onclick = () => syncNow();
   $('drOff').onclick = async () => { await auth.signOut(); note = 'signed out on this phone; your files stay in your Drive'; renderDrive(); };
-  $('drAll').onclick = async () => {
-    note = await auth.disconnectAll() ? 'disconnected on every phone; your files stay in your Drive' : 'could not reach the Nowness server; nothing was changed';
-    renderDrive();
-  };
   $('stFree').onclick = openFree;
   $('fuWhich').onchange = countFree;
   $('fuDate').onchange = countFree;
