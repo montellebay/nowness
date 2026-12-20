@@ -120,6 +120,14 @@ body.past::after, body.making::after { display: none; }
 /* The foot of the card: the prompt (blank card only), then one bar: photo · talk · write.
    While talking the bar is photo · listening · the square. The light only shows the state; it is never a button by itself. */
 .stage { flex: none; display: flex; flex-direction: column; align-items: center; gap: 10px; }
+/* "speaking in": which language the live words listen for. One quiet capsule on the bar; the language in use is dark. */
+.speakin { display: inline-flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 4px 10px; max-width: 100%; padding: 4px 4px 4px 16px;
+  border: 1px solid var(--faint); border-radius: 22px; background: var(--veil); font-size: 15px; }
+.speakin[hidden] { display: none; }
+.speakin .seg { display: inline-flex; flex-wrap: wrap; justify-content: center; gap: 2px; }
+.speakin button { border: 1px solid transparent; border-radius: 999px; background: none; padding: 0 14px; min-height: 36px; font-size: 15px; white-space: nowrap; }
+.speakin button[lang|='zh'] { font-size: 15px; letter-spacing: 0; line-height: 1; }
+.speakin button[aria-pressed=true] { background: var(--ink); color: var(--bottom); border-color: var(--ink); }
 .bar { display: flex; align-items: center; justify-content: center; gap: 10px; width: 100%; }
 .bar .pill { min-width: 88px; }
 .pill.talk { display: inline-flex; align-items: center; justify-content: center; gap: 10px; min-width: 124px; padding-left: 14px; }

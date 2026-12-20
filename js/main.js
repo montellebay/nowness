@@ -18,7 +18,9 @@ const LANGS = [
   ['en-US', 'English'], ['zh-CN', '中文 普通话 (简体)'], ['zh-TW', '中文 國語 (繁體)'], ['zh-HK', '粵語'],
   ['en-GB', 'English (UK)'], ['ja-JP', '日本語'], ['ko-KR', '한국어'], ['es-ES', 'Español'], ['fr-FR', 'Français'],
 ];
-const chipName = code => ({ en: 'English', zh: '中文', ja: '日本語', ko: '한국어', es: 'Español', fr: 'Français' }[code.split('-')[0]] || code);
+// Short names for the "speaking in" row. Each code has its own, so two picked languages never read the same.
+const SHORT = { 'en-US': 'English', 'en-GB': 'English UK', 'zh-CN': '中文', 'zh-TW': '國語', 'zh-HK': '粵語', 'ja-JP': '日本語', 'ko-KR': '한국어', 'es-ES': 'Español', 'fr-FR': 'Français' };
+const shortName = code => SHORT[code] || code;
 
 const SKEY = 'nowness.settings';
 const settings = Object.assign({ live: true, lang: '', langs: null, key: '', template: DEFAULT_VIBE, keepAudio: 'all' }, safeJSON(localStorage.getItem(SKEY)));
@@ -328,18 +330,19 @@ function tick() {
 }
 setInterval(tick, 30000);
 
+// The "speaking in" row above the talk bar: one button per picked language, the one in use pressed.
+// It only sets the language of the live words, so it shows only when there is something to choose:
+// live words on, this browser can do them, and two or more languages picked in settings.
 function renderLang() {
-  const chip = $('langChip');
-  chip.hidden = false;   // always there, so switching language is never hidden away
-  chip.textContent = chipName(settings.lang);
-  chip.setAttribute('aria-label', settings.langs.length > 1
-    ? `Speaking ${chipName(settings.lang)}. Tap to switch.`
-    : `Speaking ${chipName(settings.lang)}. Tap to pick more languages in settings.`);
+  const row = $('speakIn');
+  row.hidden = !(settings.live && liveWordsSupported && settings.langs.length > 1);
+  $('speakLangs').innerHTML = settings.langs.map(code =>
+    `<button type="button" data-lang="${esc(code)}" aria-pressed="${code === settings.lang}"${code.startsWith('zh') ? ` lang="${code === 'zh-CN' ? 'zh-Hans' : 'zh-Hant'}"` : ''}>${esc(shortName(code))}</button>`).join('');
 }
-$('langChip').onclick = () => {
-  if (settings.langs.length < 2) return $('settingsBtn').click();   // only one picked: choose more in settings
-  const i = settings.langs.indexOf(settings.lang);
-  settings.lang = settings.langs[(i + 1) % settings.langs.length];
+$('speakLangs').onclick = e => {
+  const code = e.target.closest('button[data-lang]')?.dataset.lang;
+  if (!code || code === settings.lang) return;
+  settings.lang = code;
   saveSettings();
   renderLang();
   listening?.setLang(settings.lang);
