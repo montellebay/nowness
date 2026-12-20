@@ -24,8 +24,9 @@ export class Listening {
   // growing for a long time (split at each cut, so words said after a photo come after it).
   get words() {
     const out = [];
+    let prev = '';
     for (const seg of this.segs) {
-      let prev = '';
+      if (!seg.cont) prev = '';   // a fresh list on the same phone may repeat the phrase before it
       for (const w of seg) {
         if (!w || !w.text) continue;
         const raw = w.text;
@@ -141,7 +142,14 @@ export class Listening {
     let mine = [];
     this.segs.push(mine);
     r.onresult = e => {
-      for (let i = e.resultIndex; i < e.results.length; i++) {
+      // A result already final never changes. Some phones (Chrome on Android) start a fresh list for each phrase
+      // instead of growing one; writing over it would leave only the last phrase. Keep what came before.
+      if (mine[e.resultIndex]?.final) {
+        mine = Object.assign([], { cont: true });
+        this.segs.push(mine);
+      }
+      const from = e.resultIndex;
+      for (let i = from; i < e.results.length; i++) {
         const res = e.results[i];
         const t = mine[i]?.t ?? Math.max(this.lastCut || 0, Math.round(this.now()) - 1200);
         mine[i] = { t, text: res[0].transcript, final: res.isFinal, lang: r.lang, cuts: mine[i]?.cuts };

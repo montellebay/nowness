@@ -167,3 +167,12 @@ export const putUndo = rec => tx('undo', 'readwrite', s => { s.put(rec); });
 export const clearUndo = () => tx('undo', 'readwrite', s => { s.clear(); });
 
 export const blobToDataURL = b => new Promise(res => { const f = new FileReader(); f.onload = () => res(f.result); f.readAsDataURL(b); });
+
+// For Drive sync: a card deleted on another phone goes here too, keeping that phone's record of it.
+export async function removeAsRecorded(rec) {
+  const card = await getCard(rec.id);
+  await tx('cards', 'readwrite', s => s.delete(rec.id));
+  await tx('deleted', 'readwrite', s => { s.put(rec); });
+  if (card) await tx('audio', 'readwrite', s => (card.recordings || []).forEach(r => s.delete(r.id)));
+  if (card) await tx('photos', 'readwrite', s => (card.photos || []).forEach(p => s.delete(p.id)));
+}
