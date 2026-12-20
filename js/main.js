@@ -7,6 +7,7 @@ import { readPhoto, MODEL } from './claude.js';
 import { asTemplate, unpackVibe, communityList, fetchCommunityVibe, freeURLs } from './vibes.js';
 import { openMaker, closeMaker } from './maker.js';
 import { initBackup, refreshBackupLine } from './backup/ui.js';
+import { initDrive, renderDrive } from './drive/ui.js';
 
 const $ = id => document.getElementById(id);
 const body = document.body;
@@ -800,6 +801,7 @@ $('settingsBtn').onclick = () => {
   $('optKey').value = settings.key;
   settingsSummaries();
   refreshBackupLine();
+  renderDrive();
   $('settings').showModal();
 };
 // What each folded group shows on its one line.
@@ -832,6 +834,12 @@ initBackup({
     await loadVibes();
     if (location.hash === '#earlier') showEarlier();
   },
+});
+// Google Drive sync lives in js/drive/. It never changes the card on screen; after it brings cards in, the list is read afresh.
+initDrive({
+  busy: () => !!listening || stopping,
+  current: () => card.id,
+  changed: async () => { await findRecent(); if (location.hash === '#earlier') showEarlier(); },
 });
 
 // ---------- vibes ----------
