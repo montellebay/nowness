@@ -154,9 +154,6 @@ body.listening .sun::after { animation-delay: 1.8s; }
 body.blank .stage { flex: 1; }
 body.blank .hint { margin-block: auto; font-size: calc(25px * var(--display-scale)); }
 
-/* On the cover: the way back to a card left open a little while ago. */
-.resume { flex: none; margin: 0; text-align: center; }
-.resume .link { padding: 8px 6px; min-height: 40px; text-decoration: underline; text-underline-offset: 3px; text-decoration-color: var(--faint); }
 /* The tabs: earlier · now · settings, the same everywhere. The place you are in is written in full ink, with a fine line under it. */
 .foot { flex: none; display: grid; grid-template-columns: 1fr 1fr 1fr; align-items: center; gap: 8px; }
 .foot .link:first-child { justify-self: start; }
