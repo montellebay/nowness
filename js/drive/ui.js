@@ -1,10 +1,12 @@
 // Sync and storage in settings.
-//   sync:    connect Google Drive, the line that says how things stand, sync now, disconnect.
+//   sync:    sign in with Google, the line that says how things stand, sync now, sign out, disconnect everywhere.
 //   storage: how much of Nowness is in Drive, which recordings are kept there from now on, and "free up space" for the past.
 // While connected, a sync runs by itself when the app opens, comes back to the front, and every few minutes.
 import * as db from '../db.js';
 import { sync, freeUp } from './sync.js';
 import { googleDrive, AuthError } from './drive.js';
+// A drive client on a pass that is fresh now. Throws auth.SignedOut when the person must sign in again.
+const driveNow = async () => { await auth.pass(); return googleDrive(auth.token); };
 import * as auth from './auth.js';
 
 const $ = id => document.getElementById(id);
@@ -34,26 +36,25 @@ const phone = {
 };
 
 export function renderDrive() {
-  const s = auth.state(), live = !!auth.token();
-  const line = !s.on ? 'Keep every card in your own Google Drive, and bring them to another phone. Nowness sees only the files it makes there, and keeps no copy of its own. (test version)'
+  const s = auth.state();
+  const line = !s.on ? 'Keep every card in your own Google Drive, and bring them to another phone. Nowness sees only the files it makes there. Cards and files go straight from this phone to your Drive; the Nowness server keeps only the permission you give, so you sign in once.'
     : running ? progress || 'syncing…'
-    : !live ? `${s.email || 'Google Drive'} · connect again to go on syncing (for now Google asks every hour)`
-    : `${s.email || 'Google Drive'} · ${s.at ? 'synced ' + ago(s.at) : 'connected'}${s.last ? ' · ' + s.last : ''}`;
+    : `${s.email || 'Google Drive'} · ${s.at ? 'synced ' + ago(s.at) : 'signed in'}${s.last ? ' · ' + s.last : ''}`;
   $('drLine').textContent = line + (note ? ' · ' + note : '');
-  $('drConnect').hidden = s.on && live;
-  $('drConnect').textContent = s.on ? 'connect again' : 'connect Google Drive';
-  $('drSync').hidden = !s.on || !live;
+  $('drConnect').hidden = s.on;
+  $('drSync').hidden = !s.on;
   $('drSync').disabled = !!running;
   $('drOff').hidden = !s.on;
-  $('sumDrive').textContent = !s.on ? 'not connected' : !live ? 'connect again' : 'Google Drive';
+  $('drAll').hidden = !s.on;
+  $('sumDrive').textContent = s.on ? 'Google Drive' : 'not signed in';
   // storage
   const d = s.drive;
-  $('stLine').textContent = !s.on ? 'Connect Google Drive under sync to keep cards there. Until then they are only on this phone.'
+  $('stLine').textContent = !s.on ? 'Sign in under sync to keep cards in your Google Drive. Until then they are only on this phone.'
     : !d ? 'Shown after the first sync.'
     : `In your Drive: ${plural(d.cards, 'card')} · ${plural(d.photos, 'photo')}, ${size(d.photoBytes)} · ${plural(d.recordings, 'recording')}, ${size(d.recordingBytes)}.`
       + (s.used ? ` Your Google storage: ${size(s.used)}${s.limit ? ' of ' + size(s.limit) : ''} used.` : '');
   $('sumStore').textContent = d ? size(d.photoBytes + d.recordingBytes) : '';
-  $('stFree').hidden = !s.on || !live || !d?.recordings;
+  $('stFree').hidden = !s.on || !d?.recordings;
 }
 
 const said = n => [n.down && `${n.down} in`, n.up && `${n.up} out`,
@@ -63,17 +64,19 @@ const said = n => [n.down && `${n.down} in`, n.up && `${n.up} out`,
 
 export async function syncNow() {
   if (running) return running;
-  if (!auth.state().on || !auth.token() || hooks.busy()) return;
+  if (!auth.state().on || hooks.busy()) return;
   note = '';
   running = (async () => {
     try {
-      const drive = googleDrive(auth.token);
+      const drive = await driveNow();
       const current = hooks.current();
       const n = await sync(drive, phone, { skip: id => id === current, keepAudio: keepRule(), onProgress: t => { progress = t; renderDrive(); } });
       auth.remember({ at: Date.now(), last: said(n), drive: n.drive, ...(await drive.about()) });
       if (n.down || n.gone || n.freed) await hooks.changed();
     } catch (e) {
-      note = e instanceof AuthError ? 'connect again' : 'sync stopped: ' + (e?.message || e);
+      // Drive refusing a pass is not being signed out: the pass is dropped and the next sync asks the server for a new one.
+      if (e instanceof AuthError) auth.dropPass();
+      note = e instanceof auth.SignedOut ? 'please sign in again' : e instanceof AuthError ? 'sync stopped: Google Drive refused the pass. The next sync asks for a new one.' : 'sync stopped: ' + (e?.message || e);
     } finally { running = null; progress = ''; renderDrive(); }
   })();
   return running;
@@ -94,11 +97,10 @@ function picker() {
 async function countFree() {
   $('fuDateRow').hidden = $('fuWhich').value !== 'before';
   $('fuGo').disabled = true;
-  if (!auth.token()) { $('fuCount').textContent = 'Connect Google Drive again first (settings, sync).'; return; }
   if ($('fuWhich').value === 'before' && !$('fuDate').value) { $('fuCount').textContent = 'Choose a date.'; return; }
   $('fuCount').textContent = 'counting…';
   try {
-    const r = await freeUp(googleDrive(auth.token), { pick: picker() });
+    const r = await freeUp(await driveNow(), { pick: picker() });
     $('fuCount').textContent = r.count ? `${plural(r.count, 'recording')} · ${size(r.bytes)} would be removed.` : 'No recordings match.';
     $('fuGo').disabled = !r.count;
   } catch (e) { $('fuCount').textContent = 'Could not count: ' + (e?.message || e); }
@@ -114,7 +116,7 @@ async function openFree() {
 async function goFree() {
   $('fuGo').disabled = true;
   try {
-    const r = await freeUp(googleDrive(auth.token), { pick: picker(), go: true, onProgress: t => { $('fuCount').textContent = t; } });
+    const r = await freeUp(await driveNow(), { pick: picker(), go: true, onProgress: t => { $('fuCount').textContent = t; } });
     $('fuCount').textContent = `${plural(r.count, 'recording')} removed · ${size(r.bytes)}. They are in your Drive's trash for 30 days.`;
     await syncNow();
   } catch (e) { $('fuCount').textContent = 'Stopped: ' + (e?.message || e) + '. What was already removed stays removed.'; }
@@ -124,7 +126,11 @@ export function initDrive(h) {
   hooks = { ...hooks, ...h };
   $('drConnect').onclick = () => auth.connect();
   $('drSync').onclick = () => syncNow();
-  $('drOff').onclick = () => { auth.disconnect(); note = 'disconnected; your files stay in your Drive'; renderDrive(); };
+  $('drOff').onclick = async () => { await auth.signOut(); note = 'signed out on this phone; your files stay in your Drive'; renderDrive(); };
+  $('drAll').onclick = async () => {
+    note = await auth.disconnectAll() ? 'disconnected on every phone; your files stay in your Drive' : 'could not reach the Nowness server; nothing was changed';
+    renderDrive();
+  };
   $('stFree').onclick = openFree;
   $('fuWhich').onchange = countFree;
   $('fuDate').onchange = countFree;

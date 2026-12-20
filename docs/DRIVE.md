@@ -1,6 +1,6 @@
-# Google Drive sync (test version)
+# Google Drive sync
 
-Settings → **sync** → connect Google Drive. Nowness then keeps every card in a **Nowness** folder in the person's own Google Drive, and any phone signed in to the same Google account brings them in. There is no Nowness server in between: the phone talks to Google directly, so Nowness itself keeps none of the data.
+Settings → **sync** → sign in with Google. Nowness then keeps every card in a **Nowness** folder in the person's own Google Drive, and any phone signed in to the same Google account brings them in. Cards and files go straight from the phone to Google Drive. The Nowness server (`nowness-api.montellebay.com`, code in montellebay/backend `apps/nowness`) never sees them: it only signs the person in with Google, keeps their Google permission encrypted, and hands the phone one-hour passes for Drive, so nobody is asked to connect again every hour.
 
 ```
 Nowness/
@@ -16,14 +16,15 @@ Nowness/
 - A sync runs when the app opens, when it comes back to the front, every 3 minutes, and on "sync now". It brings cards in first, using the same rules as restore (`js/backup/restore.js`), then sends up what changed. Fingerprints in each file's appProperties mean unchanged files are never sent or fetched again.
 - The card on screen is never changed by a sync, and nothing syncs while recording.
 - A card deleted on one phone is deleted on the others; its files go to Drive's trash (Google keeps them 30 days).
-- Test-version limit: Google's permission lasts an hour, after which settings shows "connect again" (one tap, usually no questions). Keeping it going needs a small server step and comes later.
+- Signing in: the phone goes to the server, on to Google, and back with `#signin=ok` (or `cancelled`, `nodrive`, `failed`). The session is a cookie the page cannot read, good for 180 days and renewed on use, which is why the app must be served from `nowness.montellebay.com` (same site as the server). The phone stores no pass and no key: a pass lives in memory only. "sign out" ends this phone's session; "disconnect Nowness from Google on every phone" makes the server forget the permission and cancel it at Google. Files in Drive are never touched by either.
 - Code: `js/drive/` (auth.js, drive.js, sync.js, ui.js). Tests: `node --test tests/*.test.mjs` (a pretend Drive and two pretend phones).
 
 ## Google Cloud settings this needs (project montellebay, client "Nowness web")
 
-1. APIs & Services → enable **Google Drive API**.
-2. Clients → Nowness web → Authorized JavaScript origins: `https://palooza.github.io`; Authorized redirect URIs: `https://palooza.github.io/nowness/` (and later the same for `https://nowness.montellebay.com`).
-3. Data Access → add the scope `https://www.googleapis.com/auth/drive.file`.
+1. APIs & Services → **Google Drive API** enabled.
+2. Clients → Nowness web → Authorized redirect URIs: `https://nowness-api.montellebay.com/auth/google/callback`. The earlier `palooza.github.io` origin and redirect entries can be removed.
+3. Data Access → scopes `openid`, `.../auth/userinfo.email`, `.../auth/drive.file`.
+4. The client's secret goes into the Worker as `GOOGLE_CLIENT_SECRET` (never into this repo).
 
 ## Storage (settings → storage)
 
