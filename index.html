@@ -48,6 +48,7 @@
       <button id="marginLink" class="link small">annotation</button>
       <button id="voiceBtn" class="link small" hidden>keep the voice</button>
       <button id="readBtn" class="link small" hidden>read the words in the photo</button>
+      <button id="shareAllBtn" class="link small" hidden>share photos</button>
     </nav>
   </section>
 
@@ -71,8 +72,6 @@
       <button id="forgetBtn" class="pill">delete</button>
       <button id="settleBtn" class="pill strong">save</button>
     </div>
-    <!-- On a blank card: start it from photos and videos already on the phone. -->
-    <p id="libraryRow" class="librow" hidden><button id="libraryBtn" class="link small">from library</button></p>
   </section>
 
 
@@ -224,6 +223,7 @@
     <p id="lbSeen" class="lbseen" hidden></p>
     <div class="actions">
       <button type="button" id="lbRead" class="pill">read the words</button>
+      <button type="button" id="lbShare" class="pill" hidden>share</button>
       <button type="button" id="lbForget" class="pill">remove photo</button>
       <button value="close" class="pill strong">close</button>
     </div>
@@ -234,7 +234,7 @@
   <video id="viewfinder" playsinline muted autoplay></video>
   <div id="camFlash" class="flash"></div>
   <div class="cambar">
-    <button id="camLibrary" class="link">from library</button>
+    <button id="camLibrary" class="libbox" aria-label="from library: photos and videos already on the phone"><span class="libicon" aria-hidden="true"><svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"><rect x="3" y="5" width="15" height="13" rx="2.5"/><path d="M6 3h13a2 2 0 0 1 2 2v10"/><path d="M3.5 15.5l4.2-4.2 3.3 3.3 2.2-2.2 4.3 4.3"/><circle cx="13.5" cy="9" r="1.3"/></svg></span><span class="libword">library</span></button>
     <button id="shutter" class="shutter" aria-label="Take photo"></button>
     <button id="camFlip" class="link">flip</button>
   </div>
