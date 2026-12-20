@@ -963,12 +963,8 @@ async function renderPhone() {
     const p = await db.phoneSizes();
     const files = (f, one, many) => count(f.count, one, many) + (f.count ? ', ' + mb(f.bytes) : '');
     $('phLine').textContent = `On this phone: ${count(p.cards, 'card')} · ${files(p.photos, 'photo or video', 'photos and videos')} · ${files(p.audio, 'recording')}.`;
-    // Whether the browser has promised not to clear this app's storage by itself when the phone runs low on space.
-    const kept = await navigator.storage?.persisted?.();
     const on = $('drConnect').hidden;   // signed in to Google Drive
-    $('phRisk').textContent = 'Kept inside the app, not in a folder you can open. '
-      + (on ? 'Google Drive holds the copy that keeps them safe.'
-        : `No backup: if the phone is lost${kept === false ? ', runs low on space,' : ''} or the browser's data is cleared, the cards can be lost. Sign in above to keep a copy.`);
+    $('phRisk').textContent = "Kept in the app's storage on this phone. " + (on ? 'Google Drive holds a copy.' : 'No backup until you sign in above.');
   } catch (e) { $('phLine').textContent = 'Could not read this phone\'s storage: ' + (e?.message || e); }
 }
 // Signing out while settings are open changes what the phone part says.
