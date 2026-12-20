@@ -105,3 +105,53 @@ export async function prepare(files) {
   }
   return { ready, refused };
 }
+
+// ---------- shared in from another app ----------
+// One share (from sw.js's inbox) becomes one new card. Fixed rules, nothing guessed or paired:
+// - Photos and videos go in as with "from library" (above), sorted by when they were taken.
+// - Each audio file (audio/...) becomes one clip, kept exactly as it came, after the photos, in the order shared.
+//   Its length is read by this phone's player; if the player cannot read it, it is left out and the person is told.
+//   When it was recorded is not known (the file does not say in a way all apps share), so the clip has no startedAt,
+//   only sharedAt.
+// - Each plain-text file (text/plain or a name ending .txt) becomes one written section, its words exactly as in the file
+//   (read as UTF-8), after the clips. Then the shared text, then the shared link if the text does not already hold it.
+//   The shared title is used only when nothing else came with the share (apps send it as the subject of a file or link).
+// An entry from before 2026.12.20.27 is a single photo or video file, not a share; each such file is kept the same way.
+export const isAudio = f => /^audio\//i.test(f?.type || '');
+export const isText = f => /^text\/plain\b/i.test(f?.type || '') || (!f?.type && /\.txt$/i.test(f?.name || ''));
+
+// Splits one share into { at, pictures: [File], audio: [File], textFiles: [File], words: [string] } (words: the text fields).
+export function shareParts(share) {
+  if (share instanceof Blob) share = { files: [share] };
+  const files = share?.files || [];
+  const pictures = files.filter(f => !isAudio(f) && !isText(f));
+  const audio = files.filter(isAudio), textFiles = files.filter(isText);
+  const clean = s => (typeof s === 'string' ? s : '').trim();
+  const text = clean(share?.text), url = clean(share?.url), title = clean(share?.title);
+  const words = [text, url && !text.includes(url) ? url : ''].filter(Boolean);
+  if (!files.length && !words.length && title) words.push(title);
+  return { at: share?.at || Date.now(), pictures, audio, textFiles, words };
+}
+
+// An audio file's length in ms as this phone's player reads it, or null if it cannot read it.
+export function audioLength(blob) {
+  return new Promise(resolve => {
+    const a = document.createElement('audio');
+    const url = URL.createObjectURL(blob);
+    let settled = false;
+    const done = ms => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      a.removeAttribute('src');
+      a.load();
+      URL.revokeObjectURL(url);
+      resolve(ms);
+    };
+    const timer = setTimeout(() => done(null), READ_WAIT);
+    a.preload = 'metadata';
+    a.onloadedmetadata = () => done(Number.isFinite(a.duration) && a.duration > 0 ? Math.round(a.duration * 1000) : null);
+    a.onerror = () => done(null);
+    a.src = url;
+  });
+}

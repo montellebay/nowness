@@ -24,7 +24,8 @@ The shape below is also the old **export everything** file (`nowness/1`), which 
       "id": "mxw4ccuqjcus58",
       "seq": 4,                        // its place in the card, shared with recordings and photos
       "at": 1797787639826,             // when it was added
-      "text": "a note after the second clip"
+      "text": "a note after the second clip",
+      "from": "shared"                 // only on a section that came in a share from another app (from 2026.12.20.27)
     }],
     "parent": "mxo2aa71k0p3d1",        // older cards only: the card this one continued ("new from here", now gone)
     "margin": "#river slowness",       // shown in the app as "annotation": free text for #tags, focus and hints, written by the person or by an AI agent; editable at any time
@@ -38,7 +39,10 @@ The shape below is also the old **export everything** file (`nowness/1`), which 
       "startedAt": 1797463323680,       // epoch ms when this recording began
       "duration": 2526,                 // ms of audio, pauses excluded
       "marks": [1695],                  // ms offsets where the person tapped "mark"
-      "lang": "en-US",                  // live-words language when the recording started
+      "lang": "en-US",                  // live-words language when the recording started (null for a shared clip)
+      "from": "shared",                 // only on a clip that came in a share from another app (from 2026.12.20.27);
+      "sharedAt": 1797787639826,        //   such a clip has startedAt null (when it was recorded is not known),
+      "name": "recording.wav",          //   the time it was shared, and the file name it came with
       "data": "data:audio/webm;base64,…" // raw audio, untouched (export only)
     }],
     "photos": [{
@@ -69,3 +73,5 @@ Layers never replace each other: `live` is what the recognizer heard, `edited` i
 **Photos and videos.** `photos` holds pictures and short videos, told apart by `mime` (`image/…` or `video/…`). From 2026.12.20.9 every new photo (camera, library or shared in) is redrawn at most 2048 px on its longest side as JPEG (quality 0.85), which also drops what the file carried inside, such as location. A video is kept exactly as picked, only if it is at most 60 s and 100 MB and the phone can play it; otherwise it is left out and the app says which one and why. In Drive and exports a video is named "video N" and linked with its length; only photos get "read the words".
 
 **Order of a card.** From version 2026.12.19.2 every recording and photo gets `seq` (and from 2026.12.20.5 every written section), a number counting up as things are added, and the card reads in that order: each recording followed by its own words, photos where they were taken. Taking a photo while talking ends the recording first, so nothing is ever placed inside a recording by timing. Cards made earlier have no `seq` and keep their old layout (photos taken while talking placed by `rec`/`t`, other photos above the words); written sections added to them later follow the rest.
+
+**Shared in from another app** (Android, once Nowness is on the home screen). Each share becomes one new card; nothing in two different shares is ever paired. Photos and videos go in as with "from library" (sorted by when they were taken); then each audio file as one clip, kept exactly as it came (Omi's "Share Audio" sends a WAV or MP3), in the order shared, refused only if this phone's player cannot read its length; then each plain-text file as one written section, its words exactly as in the file (Omi's transcript export is a `.txt` file); then the shared text, then the shared link if the text does not already hold it. The shared title is used only when nothing else came with the share (apps send it as the subject of a file or link). The rules are in `js/media.js` (`shareParts`).

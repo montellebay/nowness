@@ -1,5 +1,5 @@
 // Keeps the app shell on the phone so it opens instantly and offline.
-const CACHE = 'nowness-2026.12.20.26';
+const CACHE = 'nowness-2026.12.20.27';
 const SHELL = ['./', 'index.html', 'styles.css', 'js/main.js', 'js/db.js', 'js/session.js', 'js/reclog.js', 'js/sky.js', 'js/templates.js', 'js/vibes.js', 'js/maker.js', 'js/camera.js', 'js/media.js', 'js/claude.js', 'js/export/ui.js', 'js/export/build.js', 'js/format.js', 'js/zip.js', 'js/drive/ui.js', 'js/drive/sync.js', 'js/drive/drive.js', 'js/drive/auth.js', 'js/drive/print.js', 'js/drive/md5.js', 'js/versions.js', 'js/vendor/anthropic-sdk.js', 'js/version.js',
   'manifest.webmanifest', 'icons/icon.svg', 'icons/icon-192.png'];
 
@@ -8,17 +8,18 @@ self.addEventListener('activate', e => {
   e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== CACHE).map(k => caches.delete(k)))));
   self.clients.claim();
 });
-// Photos and videos shared into Nowness from another app (Android, once Nowness is on the home screen; see the manifest's
-// share_target). They wait in a small inbox on the phone, and the app opens at #shared, which takes them into a new card.
+// Photos, videos, audio and text shared into Nowness from another app (Android, once Nowness is on the home screen; see the
+// manifest's share_target). Each share waits in a small inbox on the phone as one entry { at, files, title, text, url },
+// and the app opens at #shared, which makes a new card of each entry (js/main.js, rules in js/media.js shareParts).
 const INBOX_DB = 'nowness-share';   // also named in js/main.js
-function toInbox(files) {
+function toInbox(share) {
   return new Promise((resolve, reject) => {
     const open = indexedDB.open(INBOX_DB, 1);
     open.onupgradeneeded = () => open.result.createObjectStore('inbox', { autoIncrement: true });
     open.onerror = () => reject(open.error);
     open.onsuccess = () => {
       const t = open.result.transaction('inbox', 'readwrite');
-      for (const f of files) t.objectStore('inbox').add(f);
+      t.objectStore('inbox').add(share);
       t.oncomplete = () => { open.result.close(); resolve(); };
       t.onerror = () => reject(t.error);
     };
@@ -30,8 +31,10 @@ self.addEventListener('fetch', e => {
     e.respondWith((async () => {
       let ok = true;
       try {
-        const files = (await e.request.formData()).getAll('media').filter(f => f instanceof File && f.size);
-        await toInbox(files);
+        const form = await e.request.formData();
+        const field = k => { const v = form.get(k); return typeof v === 'string' ? v : ''; };
+        await toInbox({ at: Date.now(), files: form.getAll('media').filter(f => f instanceof File && f.size),
+          title: field('title'), text: field('text'), url: field('url') });
       } catch { ok = false; }
       return Response.redirect(new URL(ok ? './#shared' : './#share-failed', self.registration.scope).href, 303);
     })());
