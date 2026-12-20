@@ -16,7 +16,7 @@ export function clipLength(ms) {
 
 // The words of a card, typed and spoken, in one line of text (for names and search).
 const phrasesOf = c => c.transcript?.edited || c.transcript?.live || [];
-export const wordsOf = c => [c.text, phrasesOf(c).map(w => w.text).join(' ')].filter(s => s && s.trim()).join(' ');
+export const wordsOf = c => [c.text, phrasesOf(c).map(w => w.text).join(' '), ...(c.writings || []).map(w => w.text)].filter(s => s && s.trim()).join(' ');
 
 // "2026-12-19 2012 walking by the lake" (no extension). `taken` holds names already used, so two cards never share one.
 export function printName(card, taken = new Set()) {
@@ -36,16 +36,21 @@ export function mediaName(card, kind, index, ext) {
 }
 
 // The card's parts in reading order: [{ kind: 'clip' | 'photo' | 'words', ... }].
-// Cards from 2026.12.19.2 on carry `seq` on every recording and photo. Older cards are laid out as the app lays them out:
-// photos taken while not talking first, then each recording with its words, photos taken during a recording by their time in it.
+// Cards from 2026.12.19.2 on carry `seq` on every recording and photo, and written sections (`writings`, from 2026.12.20.2)
+// carry it too: each is a 'words' part in its place. Older cards are laid out as the app lays them out:
+// photos taken while not talking first, then each recording with its words, photos taken during a recording by their time in it,
+// then any written sections.
 export function partsOf(card) {
   const recs = card.recordings || [], photos = card.photos || [], phrases = phrasesOf(card);
+  const writings = (card.writings || []).filter(w => w.text?.trim());
   const wordsFor = r => phrases.filter(w => w.rec === r.id).map(w => w.text).filter(Boolean).join(' ');
   const out = [];
   const sequenced = [...recs, ...photos].every(x => x.seq != null);
   if (sequenced) {
-    const all = [...recs.map(r => ({ kind: 'clip', item: r, seq: r.seq })), ...photos.map(p => ({ kind: 'photo', item: p, seq: p.seq }))].sort((a, b) => a.seq - b.seq);
+    const all = [...recs.map(r => ({ kind: 'clip', item: r, seq: r.seq })), ...photos.map(p => ({ kind: 'photo', item: p, seq: p.seq })),
+      ...writings.map(w => ({ kind: 'words', item: w, seq: w.seq }))].sort((a, b) => a.seq - b.seq);
     for (const x of all) {
+      if (x.kind === 'words') { out.push({ kind: 'words', text: x.item.text.trim() }); continue; }
       out.push({ kind: x.kind, item: x.item });
       if (x.kind === 'clip') { const w = wordsFor(x.item); if (w) out.push({ kind: 'words', text: w }); }
     }
@@ -64,6 +69,7 @@ export function partsOf(card) {
   // Words whose recording is not in the card (should not happen) still appear, at the end.
   const lost = phrases.filter(w => !recs.some(r => r.id === w.rec)).map(w => w.text).filter(Boolean).join(' ');
   if (lost) out.push({ kind: 'words', text: lost });
+  if (!sequenced) for (const w of [...writings].sort((a, b) => a.seq - b.seq)) out.push({ kind: 'words', text: w.text.trim() });
   return out;
 }
 

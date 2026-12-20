@@ -45,7 +45,6 @@
       <textarea id="margin" rows="2" placeholder="#tags, a focus, a hint for later, by you or your AI"></textarea>
     </label>
     <nav id="tools" class="tools">
-      <button id="editBtn" class="link small">edit</button>
       <button id="marginLink" class="link small">annotation</button>
       <button id="voiceBtn" class="link small" hidden>keep the voice</button>
       <button id="readBtn" class="link small" hidden>read the words in the photo</button>
@@ -73,16 +72,16 @@
 
   <p id="resume" class="resume" hidden><button id="resumeBtn" class="link small"></button></p>
 
-  <footer id="foot" class="foot">
-    <button id="earlierBtn" class="link">earlier</button>
-    <button id="tplBtn" class="link">vibes</button>
-    <button id="settingsBtn" class="link" aria-label="Settings">settings</button>
-  </footer>
+  <!-- The same three tabs everywhere, always in the same place: earlier (past cards), now (the card you are making), settings. -->
+  <nav id="foot" class="foot tabs" aria-label="Places">
+    <button class="link" data-tab="earlier">earlier</button>
+    <button class="link" data-tab="now">now</button>
+    <button id="settingsBtn" class="link" data-tab="settings" aria-label="Settings">settings</button>
+  </nav>
 </main>
 
 <main id="earlier" class="view" hidden>
   <header class="when">
-    <button id="earlierBack" class="link small">back</button>
     <h1>earlier</h1>
   </header>
   <div id="finder" class="finder" hidden>
@@ -90,6 +89,11 @@
     <div id="chips" class="chips"></div>
   </div>
   <ol id="list" class="list"></ol>
+  <nav class="foot tabs" aria-label="Places">
+    <button class="link" data-tab="earlier">earlier</button>
+    <button class="link" data-tab="now">now</button>
+    <button class="link" data-tab="settings" aria-label="Settings">settings</button>
+  </nav>
 </main>
 
 <!-- Make your own vibe: filled in by js/maker.js -->
@@ -101,6 +105,11 @@
     <h2>settings</h2>
     <!-- Each group folds away, showing what is chosen on its own line, so no one group crowds out the rest. -->
     <details class="sec" name="settings" open>
+      <summary><b>vibe</b><span id="sumVibe" class="small"></span></summary>
+      <p class="small">How the app looks and the words on its cover. Your cards stay as they are.</p>
+      <div class="actions"><button type="button" id="tplBtn" class="pill">change the vibe</button></div>
+    </details>
+    <details class="sec" name="settings">
       <summary><b>speaking</b><span id="sumSpeak" class="small"></span></summary>
       <label class="row"><input type="checkbox" id="optLive" checked> show words while I speak</label>
       <p class="small">Live words use your phone's own speech service (on Android, Google; on iPhone, Apple). Your recording itself never leaves this phone unless you back it up somewhere yourself.</p>
