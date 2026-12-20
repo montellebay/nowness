@@ -136,27 +136,8 @@ async function keep(c = card, opts) {
 }
 
 // ---------- the cover ----------
-// A new card always starts on the cover: the app opens there, and save and close both lead back to it.
-// A card left open in the last half hour is one touch away from the cover, never reopened by itself.
-const RECENT = 30 * 60e3;
-let recent = null;
-const stillRecent = () => recent && Date.now() - recent.updatedAt < RECENT && recent.id !== card.id;
-async function findRecent() {
-  let found = null;
-  try {
-    const cs = await db.allCards();
-    found = cs.filter(c => !isEmpty({ photos: [], ...c }) && c.id !== card.id).sort((a, b) => b.updatedAt - a.updatedAt)[0] || null;
-  } catch {}
-  recent = found;
-  renderResume();
-}
-function renderResume() {
-  const show = isEmpty(card) && !card.parent && !writing && !listening && !stopping && !!stillRecent();
-  $('resume').hidden = !show;
-  if (!show) return;
-  const m = Math.round((Date.now() - recent.updatedAt) / 60e3);
-  $('resumeBtn').textContent = 'back to the card from ' + (m < 1 ? 'a moment ago' : m === 1 ? 'a minute ago' : `${m} minutes ago`);
-}
+// A new card always starts on the cover: the app opens there, and save leads back to it.
+// An earlier card is reached from the earlier tab; the cover never offers one.
 
 // ---------- the cards a card continues ----------
 // Above a card that continues another, the earlier ones are shown, oldest first, dimmed, to scroll back through.
@@ -231,7 +212,6 @@ function setCard(c, { browse = false } = {}) {
   if (c.recordings.length) loadRec(0);
   $('flow').scrollTop = 0;
   renderBefore(c);
-  if (isEmpty(c)) findRecent();
 }
 
 function render() {
@@ -288,7 +268,6 @@ function render() {
   for (const b of document.querySelectorAll('[data-tab=earlier]')) b.textContent = T.w.earlier;
   $('ending').hidden = on || fresh;
   renderHint();
-  renderResume();
   $('foot').hidden = on;
 }
 
@@ -339,7 +318,6 @@ function tick() {
   applyTemplate(T, new Date());
   if (isEmpty(card) && !listening) { card.createdAt = Date.now(); $('title').textContent = say(T.title); }
   renderHint();
-  renderResume();
 }
 setInterval(tick, 30000);
 
@@ -536,10 +514,6 @@ $('loose').onclick = e => { const b = e.target.closest('[data-photo-id]'); if (b
 $('photoBtn').onclick = () => stopping ? null : photo();   // while talking, a photo ends the clip first
 $('writeBtn').onclick = () => stopping || listening ? null : write();
 $('settleBtn').onclick = settle;
-$('resumeBtn').onclick = async () => {
-  const c = recent && await db.getCard(recent.id);
-  if (c && !listening) setCard(c);
-};
 
 // Write adds a written section at the end of the card, as talk adds a clip and photo adds a photo.
 // Touching write again while the last section is an empty written one just returns to it.
@@ -928,7 +902,7 @@ initDrive({
   busy: () => !!listening || stopping,
   current: () => card.id,   // a card opened from earlier, while it is in view; else the card being made
   keepAudio: () => settings.keepAudio,
-  changed: async () => { await findRecent(); if (location.hash === '#earlier') showEarlier(); },
+  changed: async () => { if (location.hash === '#earlier') showEarlier(); },
 });
 
 // ---------- vibes ----------
@@ -1080,7 +1054,7 @@ tick();
 renderLang();
 render();
 loadVibes();
-findRecent().catch(() => {}).finally(route);
+route();
 
 // Leaving mid-thought: keep what we have.
 addEventListener('pagehide', () => { if (listening) finish(); });
