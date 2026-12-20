@@ -165,6 +165,11 @@
       <h3 class="sub">AI API</h3>
       <label class="field">Claude API key, for reading the words in photos <input id="optKey" type="password" autocomplete="off" placeholder="sk-ant-…"></label>
       <p class="small">Lets Nowness read the words in a photo, when you ask. The key stays on this phone and goes only to Anthropic.</p>
+      <h3 class="sub">recording log</h3>
+      <p class="small">What the microphone, the recorder and live words reported in the last few talks. Copy it and send it when talking goes wrong. It holds no words you said, and it stays on this phone.</p>
+      <div class="actions"><button type="button" id="logCopy" class="pill">copy the log</button><button type="button" id="logClear" class="link small">clear the log</button></div>
+      <p id="logLine" class="small" role="status"></p>
+      <textarea id="logText" class="logtext" readonly hidden></textarea>
     </details>
     <p id="versionLine" class="small version"><span id="versionText"></span> · <button type="button" id="refreshBtn" class="link small">refresh</button></p>
     <div class="actions">

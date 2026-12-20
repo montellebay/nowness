@@ -5,6 +5,7 @@ import { prepare, isVideo, PHOTO_SIDE, VIDEO_SECONDS, VIDEO_BYTES } from './medi
 import { extOf, picKind } from './format.js';
 import * as db from './db.js';
 import { VERSION } from './version.js';
+import { log, newTake, opened, logText, clearLog } from './reclog.js';
 import { readPhoto, MODEL } from './claude.js';
 import { asTemplate, unpackVibe, communityList, fetchCommunityVibe, freeURLs } from './vibes.js';
 import { openMaker, closeMaker } from './maker.js';
@@ -374,6 +375,7 @@ async function begin() {
 }
 async function beginTalk() {
   if (fixing) await doneFixing();
+  newTake(`live words ${settings.live ? (liveWordsSupported ? 'on' : 'on, not supported here') : 'off'} · ${settings.lang || navigator.language}`);
   stopAudio();
   showNote('');
   const l = new Listening({
@@ -424,6 +426,7 @@ async function finish() {
     render();   // the bar says "resting" and the square waits while the last words come in
     const out = await l.stop();
     document.documentElement.style.setProperty('--level', 0);
+    if (!out || out.duration < 400) log('too short to keep');
     if (out && out.duration >= 400) {
       const recId = db.uid();
       await db.putAudio(recId, out.blob);
@@ -432,7 +435,11 @@ async function finish() {
       c.transcript.live.push(...heard);
       if (c.transcript.edited) c.transcript.edited.push(...heard);
       await keep(c);
+      log(`kept on the card: ${out.blob.size} bytes, ${heard.length} phrases`);
     }
+  } catch (e) {
+    log(`putting the talk away failed: ${e?.name || ''} ${e?.message || e}`);
+    throw e;
   } finally {
     stopping = false;
   }
@@ -441,7 +448,11 @@ async function finish() {
   toEnd(false);
 }
 
-$('talkBtn').onclick = () => { if (stopping || listening) return; endTyping(); begin(); };
+$('talkBtn').onclick = () => {
+  if (stopping || listening) return log(`talk touched but ignored: ${stopping ? 'still putting the last talk away' : 'already talking'}`);
+  endTyping(); begin();
+};
+document.addEventListener('visibilitychange', () => { if (listening || stopping) log(`app ${document.visibilityState}`); });
 $('stopBtn').onclick = () => stopping || !listening ? null : finish();
 
 // ---------- photos ----------
@@ -1216,6 +1227,24 @@ const newer = (a, b) => {   // is a newer than b?
 async function latestVersion() {
   try { return (await (await fetch('version.json?' + Date.now(), { cache: 'no-store' })).json()).version; } catch { return null; }
 }
+// Recording log (settings > advanced): copy it to send, or clear it.
+opened(VERSION);
+$('logCopy').onclick = async () => {
+  const text = logText();
+  if (!text) return void ($('logLine').textContent = 'the log is empty.');
+  try {
+    await navigator.clipboard.writeText(text);
+    $('logLine').textContent = 'copied. paste it in a message.';
+    $('logText').hidden = true;
+  } catch {
+    // The phone would not copy: show the log so it can be selected by hand.
+    $('logText').value = text;
+    $('logText').hidden = false;
+    $('logLine').textContent = 'this phone would not copy it. select the text below and copy it.';
+  }
+};
+$('logClear').onclick = () => { clearLog(); $('logText').hidden = true; $('logLine').textContent = 'cleared.'; };
+
 function versionLine(text, fresh) {
   $('versionText').textContent = text;
   $('versionLine').classList.toggle('fresh', !!fresh);

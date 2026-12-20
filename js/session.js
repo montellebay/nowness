@@ -1,5 +1,7 @@
 // One listening run: raw audio (always kept) + live words (best effort) + voice level.
 
+import { log } from './reclog.js';
+
 const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
 export const liveWordsSupported = !!SR;
 
@@ -41,14 +43,34 @@ export class Listening {
   now() { return this.state === 'on' ? performance.now() - this.runStart : this.duration || 0; }
 
   async start() {
-    this.stream = await navigator.mediaDevices.getUserMedia({
-      audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
-    });
+    log('asking for the microphone');
+    try {
+      this.stream = await navigator.mediaDevices.getUserMedia({
+        audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+      });
+    } catch (e) {
+      log(`microphone refused: ${e?.name || ''} ${e?.message || e}`);
+      throw e;
+    }
+    for (const tr of this.stream.getAudioTracks()) {
+      log(`mic track: "${tr.label}" state=${tr.readyState} muted=${tr.muted} enabled=${tr.enabled}`);
+      tr.addEventListener('mute', () => log('mic track muted'));
+      tr.addEventListener('unmute', () => log('mic track unmuted'));
+      tr.addEventListener('ended', () => log('mic track ended'));
+    }
     this.startedAt = Date.now();
     const mime = pickMime();
     this.rec = new MediaRecorder(this.stream, mime ? { mimeType: mime } : undefined);
     this.mime = this.rec.mimeType || mime || 'audio/webm';
-    this.rec.ondataavailable = e => e.data.size && this.chunks.push(e.data);
+    this.bytes = 0;
+    this.rec.ondataavailable = e => {
+      if (!e.data.size) return;
+      if (!this.chunks.length) log(`recorder: first audio, ${e.data.size} bytes`);
+      this.chunks.push(e.data);
+      this.bytes += e.data.size;
+    };
+    this.rec.onstart = () => log(`recorder started (${this.mime})`);
+    this.rec.onerror = e => log(`recorder error: ${e?.error?.name || ''} ${e?.error?.message || ''}`);
     this.rec.start(1000);
     this.runStart = performance.now();
     this.state = 'on';
@@ -76,15 +98,18 @@ export class Listening {
     const duration = this.duration = Math.round(this.now());
     this.state = 'done';
     // The recognizer may still be finishing the last words: wait for it, at most 1 second, then keep exactly what it gave.
+    log(`stop touched after ${duration}ms · loudest voice level ${(this.peak || 0).toFixed(2)}`);
     const settled = this.stopListening();
     cancelAnimationFrame(this.raf);
     this.ctx?.close().catch(() => {});
     this.lock?.release?.().catch(() => {});
     return new Promise(resolve => {
       this.rec.onstop = async () => {
+        log(`recorder stopped: ${this.chunks.length} pieces, ${this.bytes || 0} bytes`);
         this.stream.getTracks().forEach(t => t.stop());
         const blob = new Blob(this.chunks, { type: this.mime });
         await settled;
+        log(`talk put away: ${this.words.length} phrases heard`);
         // Let the last interim phrase count: it is all we heard.
         const words = this.words;
         resolve({ blob, mime: this.mime, startedAt: this.startedAt, duration, marks: this.marks, words });
@@ -102,7 +127,14 @@ export class Listening {
     r.interimResults = true;
     let mine = [];
     this.segs.push(mine);
+    let results = 0;
+    r.onstart = () => log(`live words: started (${r.lang})`);
+    r.onaudiostart = () => log('live words: hearing audio');
+    r.onsoundstart = () => log('live words: sound');
+    r.onspeechstart = () => log('live words: speech');
+    r.onnomatch = () => log('live words: no match');
     r.onresult = e => {
+      if (!results++) log('live words: first words');
       // A result already final never changes. Some phones (Chrome on Android) start a fresh list for each phrase
       // instead of growing one; writing over it would leave only the last phrase. Keep what came before.
       if (mine[e.resultIndex]?.final) {
@@ -118,6 +150,7 @@ export class Listening {
       this.onWords?.(this.words);
     };
     r.onerror = e => {
+      log(`live words: error ${e.error}${e.message ? ' · ' + e.message : ''}`);
       if (e.error === 'no-speech' || e.error === 'aborted') return;
       this.srFailed = e.error;
       this.onNote?.(e.error === 'not-allowed' || e.error === 'service-not-allowed'
@@ -126,11 +159,13 @@ export class Listening {
     };
     // Recognizers stop on their own after silence; quietly start again while we are listening.
     r.onend = () => {
+      log(`live words: ended (${results} results)`);
       if (this.sr !== r) return;
       if (this.state === 'on' && !this.srFailed) {
         mine = [];
         this.segs.push(mine);
-        try { this.startRecognizer(r); } catch { /* give up quietly */ }
+        log('live words: starting again');
+        try { this.startRecognizer(r); } catch (e) { log(`live words: could not start again: ${e?.name || ''} ${e?.message || e}`); }
       }
     };
     this.sr = r;
@@ -141,6 +176,7 @@ export class Listening {
     // Newer Chrome can listen to our own mic track, so recording and live words don't fight over the mic.
     const track = this.stream.getAudioTracks()[0];
     try { r.start(track); } catch { r.start(); }
+    log('live words: asked to start');
   }
 
   stopListening() {
@@ -149,9 +185,10 @@ export class Listening {
     if (!r) return Promise.resolve();
     return new Promise(resolve => {
       const prev = r.onend;
-      const t = setTimeout(resolve, 1000);
+      const t = setTimeout(() => { log('live words: not ended after 1 s, moving on'); resolve(); }, 1000);
       r.onend = e => { clearTimeout(t); prev?.call(r, e); resolve(); };
-      try { r.stop(); } catch { clearTimeout(t); resolve(); }
+      log('live words: asked to stop');
+      try { r.stop(); } catch (e) { log(`live words: stop failed: ${e?.name || ''} ${e?.message || e}`); clearTimeout(t); resolve(); }
     });
   }
 
@@ -159,6 +196,8 @@ export class Listening {
   level() {
     try {
       this.ctx = new (window.AudioContext || window.webkitAudioContext)();
+      log(`voice level: audio context ${this.ctx.state}`);
+      this.ctx.onstatechange = () => log(`voice level: audio context ${this.ctx.state}`);
       const src = this.ctx.createMediaStreamSource(this.stream);
       const an = this.ctx.createAnalyser();
       an.fftSize = 512;
@@ -171,11 +210,12 @@ export class Listening {
         for (const v of buf) sum += ((v - 128) / 128) ** 2;
         const rms = Math.sqrt(sum / buf.length);
         smooth = smooth * 0.8 + Math.min(1, rms * 4) * 0.2;
+        if (this.state === 'on' && smooth > (this.peak || 0)) this.peak = smooth;
         this.onLevel?.(this.state === 'on' ? smooth : 0);
         this.raf = requestAnimationFrame(tick);
       };
       tick();
-    } catch { /* no level, no problem */ }
+    } catch (e) { log(`voice level: none (${e?.name || e})`); }
   }
 
   async wake() {
