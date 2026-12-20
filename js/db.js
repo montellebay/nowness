@@ -72,8 +72,8 @@ export function newCard() {
     updatedAt: now,
     touchedAt: now,          // when the card's own content last changed; 24 quiet hours after this it seals
     margin: '',              // the annotation: tags, focus, processing hints. Text only. The one part that stays editable after sealing.
-    recordings: [],          // [{id, mime, startedAt, duration, marks:[ms], lang}]; raw audio lives in the audio store
-    photos: [],              // [{id, mime, takenAt, rec, t, width, height}]; rec/t place it in a recording, if taken while talking
+    recordings: [],          // [{id, seq, mime, startedAt, duration, marks:[ms], lang}]; raw audio lives in the audio store
+    photos: [],              // [{id, seq, mime, takenAt, width, height}]; seq is its place in the card, shared with recordings (older cards: rec/t instead)
     transcript: {
       live: [],              // raw words as heard live: [{rec, t, text, source}]
       edited: null,          // the person's own fixes: same shape as live, or null if untouched

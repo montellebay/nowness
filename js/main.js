@@ -432,7 +432,7 @@ async function storePhoto(blob, extra) {
   const id = db.uid();
   await db.putPhoto(id, blob);
   photoURLs.set(id, URL.createObjectURL(blob));
-  return { id, mime: blob.type || 'image/jpeg', takenAt: blob.takenAt || Date.now(), rec: null, t: null, ...(await imageSize(blob)), ...extra };
+  return { id, mime: blob.type || 'image/jpeg', takenAt: blob.takenAt || Date.now(), ...(await imageSize(blob)), ...extra };
 }
 
 // A photo while talking first ends the recording (as resting does), then the camera opens at once.
@@ -463,11 +463,9 @@ async function showPhoto(id) {
   $('lbSeen').textContent = shown.seen ? (shown.seen.text || 'no words were found in this photo') : '';
   $('lbSeen').hidden = !shown.seen;
   $('lbRead').textContent = shown.seen ? 'read again' : 'read the words';
-  $('lbHear').hidden = !shown.rec || !!listening;
   $('lbRead').hidden = $('lbForget').hidden = db.isSealed(card);
   $('lightbox').showModal();
 }
-$('lbHear').onclick = () => { $('lightbox').close(); if (shown?.rec) playFrom(shown.rec, Math.max(0, shown.t - 1500)); };
 $('lbForget').onclick = async () => {
   if (!shown || db.isSealed(card)) return;
   card.photos = card.photos.filter(p => p.id !== shown.id);

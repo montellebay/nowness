@@ -14,8 +14,7 @@ export class Listening {
     this.state = 'idle';
     this.chunks = [];
     this.marks = [];
-    this.segs = [];       // one list per recognizer run: [{t, text, final, lang}], t = ms of active (unpaused) audio
-    this.activeMs = 0;
+    this.segs = [];       // one list per recognizer run: [{t, text, final, lang}], t = ms into the recording
     this.runStart = 0;
   }
 
@@ -38,8 +37,8 @@ export class Listening {
     return out;
   }
 
-  // Milliseconds of audio recorded so far, excluding pauses.
-  now() { return this.activeMs + (this.state === 'on' ? performance.now() - this.runStart : 0); }
+  // Milliseconds of audio recorded so far.
+  now() { return this.state === 'on' ? performance.now() - this.runStart : this.duration || 0; }
 
   async start() {
     this.stream = await navigator.mediaDevices.getUserMedia({
@@ -59,27 +58,6 @@ export class Listening {
     this.onState?.(this.state);
   }
 
-  pause() {
-    if (this.state !== 'on') return;
-    this.activeMs += performance.now() - this.runStart;
-    this.rec.pause();
-    this.state = 'paused';
-    this.stopping = this.stopListening();
-    this.onState?.(this.state);
-  }
-
-  async resume() {
-    if (this.state !== 'paused') return;
-    this.rec.resume();
-    this.runStart = performance.now();
-    this.state = 'on';
-    await this.stopping;
-    if (this.liveWords && SR && this.state === 'on' && !this.sr) this.listen();
-    this.onState?.(this.state);
-  }
-
-  mark() { this.marks.push(Math.round(this.now())); }
-
   // Switch the live-words language mid-talk (the recording itself is unaffected).
   // The old recognizer is let go fully before the new one starts: phones only allow one at a time.
   async setLang(lang) {
@@ -95,7 +73,7 @@ export class Listening {
   // Ends the run. Resolves with {blob, mime, startedAt, duration, marks, words}.
   stop() {
     if (this.state === 'idle' || this.state === 'done') return Promise.resolve(null);
-    const duration = Math.round(this.now());
+    const duration = this.duration = Math.round(this.now());
     this.state = 'done';
     // The recognizer may still be finishing the last words: wait for it, at most 1 second, then keep exactly what it gave.
     const settled = this.stopListening();
