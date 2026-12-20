@@ -2,7 +2,7 @@
 // Two pretend phones and a pretend Drive, all in memory.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { sync, FOLDERS } from '../js/drive/sync.js';
+import { sync, freeUp, FOLDERS } from '../js/drive/sync.js';
 
 const DAY = 86400e3;
 const T0 = new Date(2026, 11, 1, 9, 30).getTime();
@@ -90,6 +90,7 @@ test('a second sync with nothing new sends and fetches nothing', async () => {
   const again = [await sync(drive, a), await sync(drive, b)];
   assert.deepEqual(drive.calls, { create: 0, update: 0, read: 0, trash: 0 });
   for (const n of again) assert.equal(n.up + n.down + n.mediaUp + n.mediaDown, 0);
+  assert.deepEqual(again[0].drive, { photos: 0, photoBytes: 0, recordings: 1, recordingBytes: 5, cards: 1 });
 });
 
 test('an annotation edited on one phone reaches the other', async () => {
@@ -164,4 +165,54 @@ test('a file changed by hand in Drive is skipped, not fatal', async () => {
   await sync(drive, b);
   assert.ok(b.cardMap.has('c1'));
   assert.ok(!b.cardMap.has('c2'));
+});
+
+test('recordings of cards not marked stay on the phone; marking one later sends it', async () => {
+  const drive = new FakeDrive(), a = new Phone('aaaa'), b = new Phone('bbbb');
+  a.add('c1', T0, { text: 'plain', audio: 'voice one', photo: 'pic' });
+  a.add('c2', T0, { text: 'marked', audio: 'voice two', margin: '#keepvoice' });
+  const keepAudio = c => /#keepvoice/.test(c.margin || '');
+  const n = await sync(drive, a, { keepAudio });
+  assert.equal(n.mediaUp, 2);   // the photo, and the marked card's recording
+  assert.deepEqual(n.drive, { photos: 1, photoBytes: 3, recordings: 1, recordingBytes: 9, cards: 2 });
+  assert.match(await drive.live('readable').find(f => f.props.card === 'c1').blob.text(), /kept on the phone only/);
+  assert.ok(a.mediaMap.has('c1a'));   // nothing leaves the phone
+  await sync(drive, b);
+  assert.equal(b.cardMap.get('c1').text, 'plain');
+  assert.ok(!b.mediaMap.has('c1a'));
+  assert.ok(b.mediaMap.has('c2a'));
+  a.note('c1', '#keepvoice', T0 + DAY);
+  assert.equal((await sync(drive, a, { keepAudio })).mediaUp, 1);
+  await sync(drive, b);
+  assert.equal(await b.mediaMap.get('c1a').blob.text(), 'voice one');
+  assert.doesNotMatch(await drive.live('readable').find(f => f.props.card === 'c1').blob.text(), /phone only/);
+});
+
+test('free up space: counted first, then recordings leave Drive and every phone, and are not sent again', async () => {
+  const drive = new FakeDrive(), a = new Phone('aaaa'), b = new Phone('bbbb');
+  a.add('c1', T0, { text: 'old', audio: 'old voice', photo: 'pic' });
+  a.add('c2', T0 + DAY, { text: 'dear', audio: 'dear voice' });
+  await sync(drive, a); await sync(drive, b);
+  const pick = id => id === 'c1';
+  assert.deepEqual(await freeUp(drive, { pick }), { count: 1, bytes: 9 });
+  assert.equal(drive.live('media').length, 3);   // counting changed nothing
+  assert.deepEqual(await freeUp(drive, { pick, go: true }), { count: 1, bytes: 9 });
+  assert.equal(drive.live('media').length, 2);
+  assert.equal(drive.live('removed').length, 1);
+  const na = await sync(drive, a), nb = await sync(drive, b);
+  assert.equal(na.freed, 1); assert.equal(nb.freed, 1);
+  for (const p of [a, b]) {
+    assert.ok(!p.mediaMap.has('c1a'));
+    assert.ok(p.mediaMap.has('c1p')); assert.ok(p.mediaMap.has('c2a'));
+    assert.equal(p.cardMap.get('c1').text, 'old');
+    assert.equal(p.cardMap.get('c1').recordings.length, 1);   // the card still knows it had a recording
+  }
+  assert.match(await drive.live('readable').find(f => f.props.card === 'c1').blob.text(), /not kept/);
+  // a third phone that still holds the recording lets go of it instead of sending it back
+  const c = new Phone('cccc');
+  c.add('c1', T0, { text: 'old', audio: 'old voice', photo: 'pic' });
+  const nc = await sync(drive, c);
+  assert.equal(nc.freed, 1); assert.equal(nc.mediaUp, 0);
+  assert.equal(drive.live('media').length, 2);
+  assert.deepEqual(nc.drive, { photos: 1, photoBytes: 3, recordings: 1, recordingBytes: 10, cards: 2 });
 });

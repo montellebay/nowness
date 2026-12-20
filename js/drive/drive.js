@@ -60,7 +60,11 @@ export function googleDrive(token) {
   }
 
   return {
-    async who() { return (await json(`${API}/about?fields=user(emailAddress)`)).user?.emailAddress || ''; },
+    // Whose Drive this is, and how full their Google storage is (bytes; limit is 0 when Google gives none).
+    async about() {
+      const a = await json(`${API}/about?fields=${q('user(emailAddress),storageQuota(limit,usage)')}`);
+      return { email: a.user?.emailAddress || '', used: Number(a.storageQuota?.usage) || 0, limit: Number(a.storageQuota?.limit) || 0 };
+    },
     async list() {
       const f = await home(), out = {};
       for (const name of FOLDERS) {
