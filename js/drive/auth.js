@@ -1,45 +1,68 @@
-// Google's permission to use the person's Drive, asked for by sending them to Google and back (no server, no secret).
-// For this test version the permission lasts about an hour; after that, "connect again" is one tap and usually no questions.
-// A later version keeps it going with the help of the Nowness server.
-const CLIENT_ID = '280945381138-ejvle6ele45rfm2ug5k29g6bpkev78bf.apps.googleusercontent.com';
-const SCOPE = 'https://www.googleapis.com/auth/drive.file';
-const KEY = 'nowness.drive', STATE = 'nowness.drive.state';
+// Signing in with Google, through the Nowness server, so sync keeps working without asking again.
+// The server keeps the person's Google permission and a session (a cookie this page cannot read), and
+// hands out one-hour passes for Google Drive. With a pass the phone talks to Drive directly:
+// cards and files never go through the server. (Server: montellebay/backend, apps/nowness.)
+export const API = 'https://nowness-api.montellebay.com';
+const KEY = 'nowness.drive';
+
+export class SignedOut extends Error {}
 
 const read = () => { try { return JSON.parse(localStorage.getItem(KEY)) || null; } catch { return null; } };
 const write = v => { try { v ? localStorage.setItem(KEY, JSON.stringify(v)) : localStorage.removeItem(KEY); } catch {} };
 
-// Coming back from Google: the answer is in the address after #. Take it, and put the address back as it was.
+// Coming back from Google: the server sends the browser here with the outcome after #. Take it, and tidy the address.
+const OUTCOMES = {
+  cancelled: 'Sign-in was cancelled.',
+  nodrive: 'Not signed in: the Google Drive box was not ticked. Try again and leave it ticked.',
+  failed: 'Sign-in did not work. Please try again.',
+};
 export let justConnected = false, refused = '';
 (() => {
-  if (typeof location === 'undefined' || !/[#&](access_token|error)=/.test(location.hash)) return;
-  const a = new URLSearchParams(location.hash.slice(1));
-  let want = '';
-  try { want = sessionStorage.getItem(STATE) || ''; sessionStorage.removeItem(STATE); } catch {}
+  const m = typeof location !== 'undefined' && /^#signin=(\w+)$/.exec(location.hash);
+  if (!m) return;
   history.replaceState(null, '', location.pathname + location.search + '#now');
-  if (!want || a.get('state') !== want) return;
-  if (a.get('error')) { refused = a.get('error') === 'access_denied' ? 'Google Drive was not connected.' : 'Google said: ' + a.get('error'); return; }
-  if (!String(a.get('scope') || '').includes('drive.file')) { refused = 'Google Drive was not connected: the Drive box was not ticked.'; return; }
-  write({ ...read(), on: true, token: a.get('access_token'), until: Date.now() + (Number(a.get('expires_in')) || 3600) * 1000 });
-  justConnected = true;
+  if (m[1] === 'ok') { write({ on: true }); justConnected = true; }   // a fresh start: whatever an earlier sign-in left is dropped
+  else refused = OUTCOMES[m[1]] || OUTCOMES.failed;
 })();
 
+// What this phone remembers: { on, email, at, last, drive, used, limit }. Never a pass or a key.
 export const state = () => read() || { on: false };
-export const token = () => { const s = read(); return s?.token && s.until - 60e3 > Date.now() ? s.token : ''; };
 export const remember = extra => write({ ...read(), ...extra });
 
-export function connect() {
-  const s = Math.random().toString(36).slice(2) + Date.now().toString(36);
-  try { sessionStorage.setItem(STATE, s); } catch {}
-  const p = new URLSearchParams({ client_id: CLIENT_ID, redirect_uri: location.origin + location.pathname, response_type: 'token',
-    scope: SCOPE, state: s, include_granted_scopes: 'true' });
-  const email = read()?.email;
-  if (email) p.set('login_hint', email);
-  location.assign('https://accounts.google.com/o/oauth2/v2/auth?' + p);
+export function connect() { location.assign(API + '/auth/google/start'); }
+
+// The current one-hour pass, held in memory only.
+let held = { token: '', until: 0 };
+export const token = () => held.token;
+export const dropPass = () => { held = { token: '', until: 0 }; };
+// A pass that is good for at least five more minutes; asks the server for a fresh one when needed.
+// Throws SignedOut when the server says to sign in again; any other failure (no network) is thrown as it is.
+export async function pass() {
+  if (held.token && held.until - 5 * 60e3 > Date.now()) return held.token;
+  const r = await fetch(API + '/drive/token', { method: 'POST', credentials: 'include' });
+  if (r.status === 401) {
+    held = { token: '', until: 0 };
+    write({ ...read(), on: false });
+    throw new SignedOut('sign in again');
+  }
+  if (!r.ok) throw new Error(`the Nowness server answered ${r.status}`);
+  const t = await r.json();
+  held = { token: t.access_token, until: Date.now() + (Number(t.expires_in) || 3600) * 1000 };
+  if (t.email) remember({ email: t.email });
+  return held.token;
 }
 
-// Stop syncing on this phone. Nothing in Drive is touched; Google's own permission can be removed in the Google account.
-export function disconnect() {
-  const t = read()?.token;
+// Leave on this phone only. Other phones keep syncing, and nothing in Drive is touched.
+export async function signOut() {
+  held = { token: '', until: 0 };
   write(null);
-  if (t) fetch('https://oauth2.googleapis.com/revoke?token=' + encodeURIComponent(t), { method: 'POST' }).catch(() => {});
+  await fetch(API + '/session/end', { method: 'POST', credentials: 'include' }).catch(() => {});
+}
+// Leave everywhere: the server forgets the Google permission and cancels it at Google. Files stay in Drive.
+// Resolves false when the server could not be reached, so nothing is claimed that did not happen.
+export async function disconnectAll() {
+  let ok = false;
+  try { ok = (await fetch(API + '/drive/disconnect', { method: 'POST', credentials: 'include' })).ok; } catch {}
+  if (ok) { held = { token: '', until: 0 }; write(null); }
+  return ok;
 }
