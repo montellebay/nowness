@@ -1,14 +1,13 @@
 // takePhoto() resolves with one photo, several (chosen from the phone's photos), or null.
-// An in-app camera, so a photo can be taken without leaving the page or stopping the recording.
+// An in-app camera, so a photo can be taken without leaving the page.
 // Falls back to the phone's own camera or photo picker when the browser can't show a viewfinder here.
 
 const $ = id => document.getElementById(id);
 let stream = null, facing = 'environment', done = null;
 
-export function takePhoto({ listening = false } = {}) {
+export function takePhoto() {
   return new Promise(resolve => {
     done = resolve;
-    $('camNote').hidden = !listening;
     $('camera').hidden = false;
     document.body.classList.add('camera-open');
     startStream().catch(() => { close(null); pickFile(true).then(resolve); done = null; });
