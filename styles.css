@@ -157,9 +157,33 @@ body.blank .hint { margin-block: auto; font-size: calc(25px * var(--display-scal
 /* On the cover: the way back to a card left open a little while ago. */
 .resume { flex: none; margin: 0; text-align: center; }
 .resume .link { padding: 8px 6px; min-height: 40px; text-decoration: underline; text-underline-offset: 3px; text-decoration-color: var(--faint); }
-.foot { flex: none; display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+/* The tabs: earlier · now · settings, the same everywhere. The place you are in is written in full ink, with a fine line under it. */
+.foot { flex: none; display: grid; grid-template-columns: 1fr 1fr 1fr; align-items: center; gap: 8px; }
+.foot .link:first-child { justify-self: start; }
+.foot .link:nth-child(2) { justify-self: center; }
+.foot .link:last-child { justify-self: end; }
+.foot .link[aria-current] { color: var(--ink); text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 6px; }
+#earlier .foot { position: sticky; bottom: 0; margin: auto -22px 0; padding: 18px 22px calc(env(safe-area-inset-bottom) + 6px);
+  background: linear-gradient(transparent, var(--bottom) 40%); }
+#earlier { padding-bottom: 0; }
 .version { text-align: left; }
-#settingsBtn.fresh::after { content: ' •'; color: var(--ink); }
+.foot [data-tab=settings].fresh::after { content: ' •'; color: var(--ink); }
+
+/* A clip: its own player, its words below, and "edit transcription". Like a paragraph of its own. */
+.clip { display: grid; gap: 4px; margin: 0 0 18px; }
+.player.mini { grid-template-columns: 36px minmax(0, 1fr) auto; gap: 10px; }
+.player.mini .play { width: 36px; height: 36px; box-shadow: 0 0 12px 2px var(--veil); }
+.player.mini .play span { border-left-width: 11px; border-top-width: 7px; border-bottom-width: 7px; margin-left: 3px; }
+.player.mini .play.on span { width: 10px; height: 12px; border: 0; margin: 0; }
+.player.mini .track input { height: 36px; }
+.player.mini .small, .clip .fix { font-family: var(--sans); font-variant-numeric: tabular-nums; }
+.clipwords { outline: none; border-radius: 10px; }
+.clipwords p:last-child { margin-bottom: 0; }
+.clip.fixing .clipwords { cursor: text; caret-color: var(--ink); background: var(--veil); box-shadow: 0 0 0 8px var(--veil); }
+.clip.fixing .clipwords .ph { cursor: text; }
+.clip .fix { justify-self: end; padding: 4px 2px; min-height: 36px; text-decoration: underline; text-underline-offset: 3px; text-decoration-color: var(--faint); }
+.clip.fixing .fix { color: var(--ink); }
+.words .typed.writing { margin: 0 0 18px; }
 .version .link { min-height: 32px; padding: 4px; font-size: 14px; text-decoration: underline; text-underline-offset: 3px; }
 .version.fresh, .version.fresh .link { color: var(--ink); }
 

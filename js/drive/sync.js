@@ -36,7 +36,7 @@ import { md5 } from './md5.js';
 export const FORMAT = 'nowness-card/1';
 const enc = new TextEncoder();
 const shaOf = text => sha256(enc.encode(text).buffer);
-const hasContent = c => !!(c.text?.trim() || c.recordings?.length || c.photos?.length || c.margin?.trim());
+const hasContent = c => !!(c.text?.trim() || c.recordings?.length || c.photos?.length || c.margin?.trim() || c.writings?.some(w => w.text?.trim()));
 const group = (files, key) => { const m = new Map(); for (const f of files) { const k = key(f); if (!k) continue; if (!m.has(k)) m.set(k, []); m.get(k).push(f); } return m; };
 const MD = 'text/markdown';
 

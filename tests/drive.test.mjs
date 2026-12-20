@@ -166,6 +166,17 @@ test('older cards without seq are printed as the app lays them out', () => {
   assert.match(md, /▶ clip 1 · 5 s \(kept on the phone only\)/);
 });
 
+test('written sections are printed in their place in the card', () => {
+  const card = { id: 'w', createdAt: T0, text: '', margin: '',
+    recordings: [{ id: 'r1', seq: 1, duration: 5000 }], photos: [{ id: 'p1', seq: 3 }],
+    writings: [{ id: 'w1', seq: 2, text: ' after the clip ' }, { id: 'w2', seq: 4, text: 'at the end' }, { id: 'w3', seq: 5, text: '  ' }],
+    transcript: { live: [{ rec: 'r1', t: 0, text: 'spoken' }], edited: null } };
+  assert.deepEqual(partsOf(card).map(p => p.kind === 'words' ? p.text : p.kind + ':' + p.item.id), ['clip:r1', 'spoken', 'after the clip', 'photo:p1', 'at the end']);
+  // An older card (no seq) that was written in later: the written sections follow the rest.
+  const old = { ...card, recordings: [{ id: 'r1', duration: 5000 }], photos: [] };
+  assert.deepEqual(partsOf(old).map(p => p.kind === 'words' ? p.text : p.kind + ':' + p.item.id), ['clip:r1', 'spoken', 'after the clip', 'at the end']);
+});
+
 test('a second sync with nothing new sends and fetches nothing', async () => {
   const drive = new FakeDrive(), a = new Phone('aaaa'), b = new Phone('bbbb');
   a.add('c1', T0, { text: 'first', audio: 'sound', margin: 'note' });

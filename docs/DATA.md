@@ -19,7 +19,13 @@ The shape below is also the old **export everything** file (`nowness/1`), which 
     "changedAt": 1797463400000,       // when the last such save happened
     "copyOf": "mxqr93x3brql14",       // only on a second card kept because two phones changed the same card apart
     "sealedAt": 1797549728964,        // older cards only: sealing is gone, and the app ignores it
-    "text": "",                        // typed main content, if any
+    "text": "",                        // typed words from versions before 2026.12.20.5 (shown above the rest of the card)
+    "writings": [{                     // written sections (from 2026.12.20.5): each tap of "write" adds one at the end of the card
+      "id": "mxw4ccuqjcus58",
+      "seq": 4,                        // its place in the card, shared with recordings and photos
+      "at": 1797787639826,             // when it was added
+      "text": "a note after the second clip"
+    }],
     "parent": "mxo2aa71k0p3d1",        // older cards only: the card this one continued ("new from here", now gone)
     "margin": "#river slowness",       // shown in the app as "annotation": free text for #tags, focus and hints, written by the person or by an AI agent; editable at any time
     "marginStamp": { "k3f9": 2 },      // version of the annotation: one counter per device, raised by one on each save that changes it
@@ -59,4 +65,4 @@ The shape below is also the old **export everything** file (`nowness/1`), which 
 
 Layers never replace each other: `live` is what the recognizer heard, `edited` is the person's own fixes, `tidy` is reserved for a cleaned copy later. `t` is the approximate ms offset into the recording where the phrase began (used to jump the audio to that phrase).
 
-**Order of a card.** From version 2026.12.19.2 every recording and photo gets `seq`, a number counting up as things are added, and the card reads in that order: each recording followed by its own words, photos where they were taken. Taking a photo while talking ends the recording first, so nothing is ever placed inside a recording by timing. Cards made earlier have no `seq` and keep their old layout (photos taken while talking placed by `rec`/`t`, other photos above the words).
+**Order of a card.** From version 2026.12.19.2 every recording and photo gets `seq` (and from 2026.12.20.5 every written section), a number counting up as things are added, and the card reads in that order: each recording followed by its own words, photos where they were taken. Taking a photo while talking ends the recording first, so nothing is ever placed inside a recording by timing. Cards made earlier have no `seq` and keep their old layout (photos taken while talking placed by `rec`/`t`, other photos above the words); written sections added to them later follow the rest.

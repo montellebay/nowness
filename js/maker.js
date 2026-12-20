@@ -148,7 +148,7 @@ async function preview() {
   const b = m.words.buttons, w = k => esc(b[k] && b[k] !== OLD_PLAIN[k] ? b[k] : PLAIN[k]);
   ph.querySelector('.mk-face').innerHTML = view === 'cover'
     ? `<p class="mk-t">${esc(say(m.words.title))}</p><p class="mk-c">${esc(say(m.words.call))}</p>
-       <div class="mk-pills"><span>${w('photo')}</span><span>${w('talk')}</span><span>${w('write')}</span></div><div class="mk-foot"><span>${w('earlier')}</span><span>vibes</span><span>settings</span></div>`
+       <div class="mk-pills"><span>${w('photo')}</span><span>${w('talk')}</span><span>${w('write')}</span></div><div class="mk-foot"><span>${w('earlier')}</span><span>now</span><span>settings</span></div>`
     : `<p class="mk-t small">${esc(say(m.words.title))}</p><div class="mk-words">so I was thinking about the river this morning, 河边的风很轻</div>
        <div class="mk-pills"><span>${w('photo')}</span><span>${w('talk')}</span><span>${w('write')}</span></div>
        <div class="mk-pills"><span>${w('letGo')}</span><span class="strong">${w('settle')}</span></div>`;
