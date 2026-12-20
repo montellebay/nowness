@@ -19,9 +19,8 @@ export class Listening {
     this.runStart = 0;
   }
 
-  // What has been heard so far, as phrases in time order.
-  // Some phones repeat earlier phrases inside later ones (dropped here), and some keep one phrase
-  // growing for a long time (split at each cut, so words said after a photo come after it).
+  // What has been heard so far, as phrases in the order heard.
+  // Some phones repeat earlier phrases inside later ones; the repeated part is dropped here.
   get words() {
     const out = [];
     let prev = '';
@@ -30,31 +29,13 @@ export class Listening {
       for (const w of seg) {
         if (!w || !w.text) continue;
         const raw = w.text;
-        let start = prev && raw.toLowerCase().startsWith(prev.toLowerCase()) ? prev.length : 0;
+        const start = prev && raw.toLowerCase().startsWith(prev.toLowerCase()) ? prev.length : 0;
         prev = raw;
-        let t = w.t;
-        const push = end => {
-          const piece = raw.slice(start, end).trim();
-          if (piece) out.push({ t, text: piece, final: w.final, lang: w.lang });
-        };
-        for (const c of w.cuts || []) {
-          const end = Math.min(Math.max(c.len, start), raw.length);
-          push(end);
-          start = end;
-          t = Math.max(t, c.t);
-        }
-        push(raw.length);
+        const piece = raw.slice(start).trim();
+        if (piece) out.push({ t: w.t, text: piece, final: w.final, lang: w.lang });
       }
     }
     return out;
-  }
-
-  // Draw a line at this moment: whatever is heard from here on is placed after it.
-  cut(t = Math.round(this.now())) {
-    this.lastCut = t;
-    const seg = this.segs[this.segs.length - 1];
-    const last = seg?.[seg.length - 1];
-    if (last) (last.cuts ||= []).push({ len: last.text.length, t });
   }
 
   // Milliseconds of audio recorded so far, excluding pauses.
@@ -116,14 +97,16 @@ export class Listening {
     if (this.state === 'idle' || this.state === 'done') return Promise.resolve(null);
     const duration = Math.round(this.now());
     this.state = 'done';
-    this.stopListening();
+    // The recognizer may still be finishing the last words: wait for it, at most 1 second, then keep exactly what it gave.
+    const settled = this.stopListening();
     cancelAnimationFrame(this.raf);
     this.ctx?.close().catch(() => {});
     this.lock?.release?.().catch(() => {});
     return new Promise(resolve => {
-      this.rec.onstop = () => {
+      this.rec.onstop = async () => {
         this.stream.getTracks().forEach(t => t.stop());
         const blob = new Blob(this.chunks, { type: this.mime });
+        await settled;
         // Let the last interim phrase count: it is all we heard.
         const words = this.words;
         resolve({ blob, mime: this.mime, startedAt: this.startedAt, duration, marks: this.marks, words });
@@ -151,8 +134,8 @@ export class Listening {
       const from = e.resultIndex;
       for (let i = from; i < e.results.length; i++) {
         const res = e.results[i];
-        const t = mine[i]?.t ?? Math.max(this.lastCut || 0, Math.round(this.now()) - 1200);
-        mine[i] = { t, text: res[0].transcript, final: res.isFinal, lang: r.lang, cuts: mine[i]?.cuts };
+        const t = mine[i]?.t ?? Math.max(0, Math.round(this.now()) - 1200);
+        mine[i] = { t, text: res[0].transcript, final: res.isFinal, lang: r.lang };
       }
       this.onWords?.(this.words);
     };
@@ -188,7 +171,7 @@ export class Listening {
     if (!r) return Promise.resolve();
     return new Promise(resolve => {
       const prev = r.onend;
-      const t = setTimeout(resolve, 800);
+      const t = setTimeout(resolve, 1000);
       r.onend = e => { clearTimeout(t); prev?.call(r, e); resolve(); };
       try { r.stop(); } catch { clearTimeout(t); resolve(); }
     });

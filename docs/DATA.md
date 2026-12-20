@@ -25,6 +25,7 @@ The shape below is also the old **export everything** file (`nowness/1`), which 
     "recordings": [{
       "id": "mxqr96vinho2yn",
       "mime": "audio/webm;codecs=opus", // iPhone gives audio/mp4
+      "seq": 1,                         // its place in the card, shared with photos (cards from 2026.12.19.2 on)
       "startedAt": 1797463323680,       // epoch ms when this recording began
       "duration": 2526,                 // ms of audio, pauses excluded
       "marks": [1695],                  // ms offsets where the person tapped "mark"
@@ -35,7 +36,8 @@ The shape below is also the old **export everything** file (`nowness/1`), which 
       "id": "mxqr97ab12cd34",
       "mime": "image/jpeg",
       "takenAt": 1797463325000,         // epoch ms
-      "rec": "mxqr96vinho2yn",          // recording it was taken during, or null
+      "seq": 2,                         // its place in the card, shared with recordings (cards from 2026.12.19.2 on)
+      "rec": "mxqr96vinho2yn",          // older cards only: recording it was taken during, or null
       "t": 1200,                        // ms into that recording, or null
       "width": 1920, "height": 1440,
       "seen": { "text": "…", "model": "claude-opus-5-5", "at": 1797463500000 }, // words read from the photo on request; absent until asked
@@ -53,3 +55,5 @@ The shape below is also the old **export everything** file (`nowness/1`), which 
 **Sealing.** A card is open while it is being made. Once its content has been left untouched for 24 hours the app seals it (`sealedAt`): recordings, photos, text and transcript never change again, and only `margin` stays editable. A deleted card leaves a small record (`{ id, at, device }`, no content) in the `deleted` store, so a later restore cannot bring it back by accident.
 
 Layers never replace each other: `live` is what the recognizer heard, `edited` is the person's own fixes, `tidy` is reserved for a cleaned copy later. `t` is the approximate ms offset into the recording where the phrase began (used to jump the audio to that phrase).
+
+**Order of a card.** From version 2026.12.19.2 every recording and photo gets `seq`, a number counting up as things are added, and the card reads in that order: each recording followed by its own words, photos where they were taken. Taking a photo while talking ends the recording first, so nothing is ever placed inside a recording by timing. Cards made earlier have no `seq` and keep their old layout (photos taken while talking placed by `rec`/`t`, other photos above the words).
