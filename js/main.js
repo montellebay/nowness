@@ -5,6 +5,8 @@ import { prepare, isVideo, PHOTO_SIDE, VIDEO_SECONDS, VIDEO_BYTES } from './medi
 import { extOf, picKind } from './format.js';
 import * as db from './db.js';
 import { VERSION } from './version.js';
+import { log, newTake, opened, logText, logLines, clearLog, logOn, setLogOn } from './reclog.js';
+import { API } from './drive/auth.js';
 import { readPhoto, MODEL } from './claude.js';
 import { asTemplate, unpackVibe, communityList, fetchCommunityVibe, freeURLs } from './vibes.js';
 import { openMaker, closeMaker } from './maker.js';
@@ -374,6 +376,7 @@ async function begin() {
 }
 async function beginTalk() {
   if (fixing) await doneFixing();
+  newTake(`live words ${settings.live ? (liveWordsSupported ? 'on' : 'on, not supported here') : 'off'} · ${settings.lang || navigator.language}`);
   stopAudio();
   showNote('');
   const l = new Listening({
@@ -424,6 +427,7 @@ async function finish() {
     render();   // the bar says "resting" and the square waits while the last words come in
     const out = await l.stop();
     document.documentElement.style.setProperty('--level', 0);
+    if (!out || out.duration < 400) log('too short to keep');
     if (out && out.duration >= 400) {
       const recId = db.uid();
       await db.putAudio(recId, out.blob);
@@ -432,7 +436,11 @@ async function finish() {
       c.transcript.live.push(...heard);
       if (c.transcript.edited) c.transcript.edited.push(...heard);
       await keep(c);
+      log(`kept on the card: ${out.blob.size} bytes, ${heard.length} phrases`);
     }
+  } catch (e) {
+    log(`putting the talk away failed: ${e?.name || ''} ${e?.message || e}`);
+    throw e;
   } finally {
     stopping = false;
   }
@@ -441,7 +449,11 @@ async function finish() {
   toEnd(false);
 }
 
-$('talkBtn').onclick = () => { if (stopping || listening) return; endTyping(); begin(); };
+$('talkBtn').onclick = () => {
+  if (stopping || listening) return log(`talk touched but ignored: ${stopping ? 'still putting the last talk away' : 'already talking'}`);
+  endTyping(); begin();
+};
+document.addEventListener('visibilitychange', () => { if (listening || stopping) log(`app ${document.visibilityState}`); });
 $('stopBtn').onclick = () => stopping || !listening ? null : finish();
 
 // ---------- photos ----------
@@ -994,7 +1006,7 @@ $('exOpen').onclick = () => { refreshExport(); $('exportSheet').showModal(); };
 const pickedLangs = () => [...new Set([...[...$('optLangs').querySelectorAll('input:checked')].map(i => i.value), ...$('optLangOther').value.split(/[,\s]+/).map(s => s.trim()).filter(Boolean)])];
 function settingsSummaries() {
   $('sumSpeak').textContent = !$('optLive').checked ? 'off' : pickedLangs().map(shortName).join(', ') || 'no language picked';
-  $('sumAdv').textContent = $('optKey').value.trim() ? 'AI API key added' : '';
+  $('sumAdv').textContent = [$('optKey').value.trim() && 'AI API key added', $('optLog').checked && 'log on'].filter(Boolean).join(' · ');
   $('sumVibe').textContent = T.name;
 }
 $('settings').addEventListener('input', settingsSummaries);
@@ -1216,6 +1228,59 @@ const newer = (a, b) => {   // is a newer than b?
 async function latestVersion() {
   try { return (await (await fetch('version.json?' + Date.now(), { cache: 'no-store' })).json()).version; } catch { return null; }
 }
+// Log and bug reports (settings > advanced > for developers).
+opened(VERSION);
+$('optLog').checked = logOn();
+$('optLog').onchange = () => {
+  setLogOn($('optLog').checked);
+  if (logOn()) opened(VERSION);
+  $('logLine').textContent = logOn() ? 'the log is on. it starts with your next talk.' : 'the log is off. what it holds stays until you clear it.';
+};
+$('bugOpen').onclick = () => {
+  const n = logLines();
+  $('bugLog').checked = n > 0;
+  $('bugLog').disabled = n === 0;
+  $('bugLogLabel').textContent = n ? `include the log (${n} lines)` : 'include the log (empty: turn on "keep a log" first)';
+  $('bugLine').textContent = '';
+  $('bugSend').disabled = false;
+  $('bugSheet').showModal();
+};
+$('bugSend').onclick = async () => {
+  const note = $('bugNote').value.trim();
+  const withLog = $('bugLog').checked && logLines() > 0;
+  if (!note && !withLog) return void ($('bugLine').textContent = 'write what went wrong first.');
+  $('bugSend').disabled = true;
+  $('bugLine').textContent = 'sending…';
+  try {
+    const r = await fetch(API + '/reports', {
+      method: 'POST', credentials: 'include', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ note, log: withLog ? logText().slice(-48000) : '', version: VERSION }),
+    });
+    const out = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(out.message || `the server answered ${r.status}`);
+    $('bugNote').value = '';
+    $('bugLine').textContent = 'sent. thank you.';
+  } catch (e) {
+    $('bugSend').disabled = false;
+    $('bugLine').textContent = `not sent: ${e?.message || e}. try again, or copy the log instead.`;
+  }
+};
+$('logCopy').onclick = async () => {
+  const text = logText();
+  if (!text) return void ($('logLine').textContent = 'the log is empty.');
+  try {
+    await navigator.clipboard.writeText(text);
+    $('logLine').textContent = 'copied. paste it in a message.';
+    $('logText').hidden = true;
+  } catch {
+    // The phone would not copy: show the log so it can be selected by hand.
+    $('logText').value = text;
+    $('logText').hidden = false;
+    $('logLine').textContent = 'this phone would not copy it. select the text below and copy it.';
+  }
+};
+$('logClear').onclick = () => { clearLog(); $('logText').hidden = true; $('logLine').textContent = 'cleared.'; };
+
 function versionLine(text, fresh) {
   $('versionText').textContent = text;
   $('versionLine').classList.toggle('fresh', !!fresh);
