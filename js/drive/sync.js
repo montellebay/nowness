@@ -10,7 +10,7 @@
 //   The card itself: a newer copy replaces an older one. Two copies changed apart are both kept: the one changed later keeps
 //   the card's place, the other becomes a second card beside it. Words are never merged.
 //   The annotation: newer replaces older. Two changed apart stay in the one annotation, one after the other, tags combined
-//   (mergeMargin in js/backup/format.js). So tagging a card somewhere never makes a second card.
+//   (mergeMargin in js/format.js). So tagging a card somewhere never makes a second card.
 //
 // Each sync lists the Nowness files (one request per 1,000), downloads only data files whose fingerprint differs from this
 // phone's copy, and uploads only cards whose copy in Drive differs. Each file's fingerprint sits in its appProperties.
@@ -19,8 +19,8 @@
 // recorded), the app renames it "… (edited in Drive)", never touches it again, and writes a fresh print.
 //
 // Nothing here touches the browser or the network directly, so the same code runs in tests.
-import { stable, safeId, extOf, marginOf, mergeMargin } from '../backup/format.js';
-import { sha256, fingerprint } from '../backup/zip.js';
+import { stable, safeId, extOf, marginOf, mergeMargin } from '../format.js';
+import { sha256, fingerprint } from '../zip.js';
 import { compareStamps, firstOf, secondCard, changedAt, bodyOf } from '../versions.js';
 import { monthOf, printName, printOf, mediaName } from './print.js';
 import { md5 } from './md5.js';

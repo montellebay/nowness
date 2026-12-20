@@ -1,10 +1,8 @@
-// A small zip writer and reader, with no library.
-// Writer: text is compressed with the browser's CompressionStream, audio and photos are stored as they are,
-// and the zip is one Blob made of pieces, so a large pack never sits in memory at once.
-// Reader: reads only the end of the file to find what is inside, then each file on request.
+// A small zip writer, with no library, for exports. Also the fingerprints (sha256) sync uses.
+// Text is compressed with the browser's CompressionStream, audio and photos are stored as they are,
+// and the zip is one Blob made of pieces, so a large export never sits in memory at once.
 
 const enc = new TextEncoder();
-const dec = new TextDecoder();
 
 const CRC = (() => {
   const t = new Uint32Array(256);
@@ -46,7 +44,7 @@ export class ZipWriter {
   // Add a file. `data` is a string, bytes or a Blob. Returns its sha256 and size.
   // `known` may carry { sha256, crc } worked out earlier for a Blob, so it is not read again.
   async add(name, data, { compress = typeof data === 'string', known } = {}) {
-    if (this.names.has(name)) throw new Error('twice in one pack: ' + name);
+    if (this.names.has(name)) throw new Error('twice in one zip: ' + name);
     let raw = null, blob = null, size, crc, sha;
     if (data instanceof Blob) {
       blob = data; size = blob.size;
@@ -63,7 +61,7 @@ export class ZipWriter {
     }
     const stored = body instanceof Blob ? body.size : body.length;
     const nameBytes = enc.encode(name);
-    if (size >= LIMIT || this.offset + stored >= LIMIT) throw new Error('this backup is too large for one file; choose a shorter range');
+    if (size >= LIMIT || this.offset + stored >= LIMIT) throw new Error('this export is too large for one file; choose fewer days');
     const h = new DataView(new ArrayBuffer(30));
     h.setUint32(0, 0x04034b50, true); h.setUint16(4, 20, true); h.setUint16(6, 0x0800, true); h.setUint16(8, method, true);
     h.setUint16(10, this.when.time, true); h.setUint16(12, this.when.date, true);
@@ -87,50 +85,11 @@ export class ZipWriter {
       this.parts.push(c.buffer, e.nameBytes);
       len += 46 + e.nameBytes.length;
     }
-    if (this.entries.length >= 0xffff) throw new Error('too many files for one backup; choose a shorter range');
+    if (this.entries.length >= 0xffff) throw new Error('too many files for one export; choose fewer days');
     const end = new DataView(new ArrayBuffer(22));
     end.setUint32(0, 0x06054b50, true); end.setUint16(8, this.entries.length, true); end.setUint16(10, this.entries.length, true);
     end.setUint32(12, len, true); end.setUint32(16, start, true);
     this.parts.push(end.buffer);
     return new Blob(this.parts, { type });
   }
-}
-
-// Open a zip held in a Blob (a picked file). Throws a plain message if it is not a whole zip.
-export async function openZip(blob) {
-  const broken = () => new Error('this file is not a whole zip (it may have been cut short while copying)');
-  const tailLen = Math.min(blob.size, 22 + 0xffff);
-  const tail = new Uint8Array(await blob.slice(blob.size - tailLen).arrayBuffer());
-  let at = -1;
-  for (let i = tail.length - 22; i >= 0; i--) if (tail[i] === 0x50 && tail[i + 1] === 0x4b && tail[i + 2] === 5 && tail[i + 3] === 6) { at = i; break; }
-  if (at < 0) throw broken();
-  const end = new DataView(tail.buffer, at, 22);
-  const count = end.getUint16(10, true), size = end.getUint32(12, true), start = end.getUint32(16, true);
-  if (start + size > blob.size) throw broken();
-  const cd = new DataView(await blob.slice(start, start + size).arrayBuffer());
-  const files = new Map();
-  let p = 0;
-  for (let i = 0; i < count; i++) {
-    if (p + 46 > cd.byteLength || cd.getUint32(p, true) !== 0x02014b50) throw broken();
-    const method = cd.getUint16(p + 10, true), crc = cd.getUint32(p + 16, true), stored = cd.getUint32(p + 20, true), full = cd.getUint32(p + 24, true);
-    const n = cd.getUint16(p + 28, true), x = cd.getUint16(p + 30, true), c = cd.getUint16(p + 32, true), offset = cd.getUint32(p + 42, true);
-    const name = dec.decode(new Uint8Array(cd.buffer, p + 46, n));
-    files.set(name, { name, method, crc, stored, size: full, offset });
-    p += 46 + n + x + c;
-  }
-  // The bytes of one file, as a Blob (stored files are a slice of the pack: nothing is copied).
-  async function read(name, type = '') {
-    const f = files.get(name);
-    if (!f) return null;
-    const h = new DataView(await blob.slice(f.offset, f.offset + 30).arrayBuffer());
-    if (h.byteLength < 30 || h.getUint32(0, true) !== 0x04034b50) throw broken();
-    const from = f.offset + 30 + h.getUint16(26, true) + h.getUint16(28, true);
-    if (from + f.stored > blob.size) throw broken();
-    const body = blob.slice(from, from + f.stored, type);
-    if (f.method === 0) return body;
-    if (f.method !== 8) throw new Error('a file in this zip is packed in a way Nowness cannot read: ' + name);
-    return new Blob([await new Response(body.stream().pipeThrough(new DecompressionStream('deflate-raw'))).arrayBuffer()], { type });
-  }
-  const text = async name => { const b = await read(name); return b ? dec.decode(await b.arrayBuffer()) : null; };
-  return { files, names: [...files.keys()], has: n => files.has(n), read, text };
 }

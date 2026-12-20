@@ -1,6 +1,5 @@
 // Local storage for cards and their raw audio (IndexedDB).
 import { bodyOf, bump } from './versions.js';
-import { maxStamp } from './backup/format.js';
 // Nothing here organizes anything: a card is a moment, kept as it was made.
 
 const DB_NAME = 'nowness';
@@ -20,8 +19,8 @@ function open() {
       if (!db.objectStoreNames.contains('photos')) db.createObjectStore('photos', { keyPath: 'id' });
       if (!db.objectStoreNames.contains('vibes')) db.createObjectStore('vibes', { keyPath: 'id' });   // vibes people make themselves
       if (!db.objectStoreNames.contains('deleted')) db.createObjectStore('deleted', { keyPath: 'id' });   // a small record of each deleted card, so an old backup cannot bring it back
-      if (!db.objectStoreNames.contains('packs')) db.createObjectStore('packs', { keyPath: 'id' });   // the backups made here that the person said were saved
-      if (!db.objectStoreNames.contains('undo')) db.createObjectStore('undo', { keyPath: 'id' });     // what the last restore replaced, kept a week
+      if (!db.objectStoreNames.contains('packs')) db.createObjectStore('packs', { keyPath: 'id' });   // no longer used (manual backups, until 2026.12.20)
+      if (!db.objectStoreNames.contains('undo')) db.createObjectStore('undo', { keyPath: 'id' });     // no longer used (restore undo, until 2026.12.20)
     };
     req.onsuccess = () => resolve(req.result);
     req.onerror = () => reject(req.error);
@@ -127,9 +126,9 @@ export const getVibe = id => tx('vibes', 'readonly', s => req2p(s.get(id)));
 export const allVibes = () => tx('vibes', 'readonly', s => req2p(s.getAll())).then(a => a.sort((x, y) => x.createdAt - y.createdAt));
 export const deleteVibe = id => tx('vibes', 'readwrite', s => { s.delete(id); });
 
-// ---------- for back up and restore (js/backup/) ----------
+// ---------- recordings and photos as stored, for sync and export ----------
 const mediaStore = kind => kind === 'audio' ? 'audio' : 'photos';
-// A recording or photo as stored: { id, blob, sha256, crc }. The fingerprints are worked out once, at the first backup.
+// A recording or photo as stored: { id, blob, sha256, crc }. The fingerprints are worked out once, at the first sync.
 export const getMedia = (kind, id) => tx(mediaStore(kind), 'readonly', s => req2p(s.get(id)));
 export const putMedia = (kind, id, blob, sha256) => tx(mediaStore(kind), 'readwrite', s => { s.put(sha256 ? { id, blob, sha256 } : { id, blob }); });
 export const rememberMedia = async (kind, id, marks) => {
@@ -147,23 +146,6 @@ export async function mediaSizes() {
 }
 // Sync writes cards exactly as Drive holds them, version and all.
 export const putCardAsIs = card => tx('cards', 'readwrite', s => { s.put(card); });
-// Restore writes a card from a backup as a new version made here, above both the phone's version and the backup's,
-// so every phone takes the restored card as the newer one.
-export async function putRestored(card) {
-  const before = await getCard(card.id);
-  card.v = maxStamp(before?.v, card.v);
-  if (!before || bodyOf(before) !== bodyOf(card)) bump(card, deviceId());
-  await tx('cards', 'readwrite', s => { s.put(card); });
-}
-export const removeCardOnly = id => tx('cards', 'readwrite', s => { s.delete(id); });
-export const stampMarginOf = card => stampMargin(card, Date.now());
-export const forgetDeleted = id => tx('deleted', 'readwrite', s => { s.delete(id); });
-export const putDeleted = rec => tx('deleted', 'readwrite', s => { s.put(rec); });
-export const putPack = rec => tx('packs', 'readwrite', s => { s.put(rec); });
-export const allPacks = () => tx('packs', 'readonly', s => req2p(s.getAll())).then(a => a.sort((x, y) => y.madeAt - x.madeAt));
-export const getUndo = () => tx('undo', 'readonly', s => req2p(s.get('last')));
-export const putUndo = rec => tx('undo', 'readwrite', s => { s.put(rec); });
-export const clearUndo = () => tx('undo', 'readwrite', s => { s.clear(); });
 
 export const blobToDataURL = b => new Promise(res => { const f = new FileReader(); f.onload = () => res(f.result); f.readAsDataURL(b); });
 

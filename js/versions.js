@@ -4,7 +4,7 @@
 //   its annotation: `marginStamp`, the same kind of counter, raised on each save that changes the annotation.
 // Comparing two copies of a part gives: same, newer, older, or both (each was changed somewhere the other has not seen).
 // Nothing here touches the browser, so the same code runs in tests.
-import { stable, compareStamps } from './backup/format.js';
+import { stable, compareStamps } from './format.js';
 
 export { compareStamps };
 

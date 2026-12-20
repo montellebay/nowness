@@ -16,8 +16,9 @@ It is a static web app (no build step, no server). Data stays on the phone in In
 - **Afterglow**: a hidden-by-default note on each card for `#tags`, a focus, or notes from you or an AI agent (stored as `margin`).
 - **Earlier**: every moment, newest first; search by word, day or `#tag` (spoken, typed and photo words all count), with quick filters; tap one to open it and keep going while it is still open (a small glowing dot marks open cards); "delete" (two taps) removes one.
 - **Shortcuts**: install it to the home screen. On Android, long-press the icon for "Think out loud". On iPhone, make a Shortcut that opens `…/#listen`.
-- **Back up and restore**: settings → your data. A backup is a plain zip of a range of days (all words every time, recordings and photos for those days) that other apps and AI agents can read too. Format and rules: [docs/BACKUP.md](docs/BACKUP.md). Card fields: [docs/DATA.md](docs/DATA.md).
-- **Tests** for the backup code: `node --test tests/backup.test.mjs`.
+- **Sync**: cards are kept in the person's own Google Drive and shared between their phones: [docs/DRIVE.md](docs/DRIVE.md).
+- **Export**: settings → export. One zip of the chosen days' cards to use elsewhere (readable Markdown per card with its photos and recordings, plus `cards.json`); never read back. Code: `js/export/`. Card fields: [docs/DATA.md](docs/DATA.md).
+- **Tests** for sync and export: `node --test tests/*.test.mjs`.
 
 ## Run locally
 

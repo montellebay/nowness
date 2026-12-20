@@ -1,8 +1,8 @@
-// The card file people read in Google Drive: a Markdown print of one card, made by the app.
+// The card file people read in Google Drive (and in exports): a Markdown print of one card, made by the app.
 // The app never reads it back. Its order is the card's own order: typed words, then each clip with its words, photos where they were added.
 // Links are full Drive links (not paths), so they keep working when the text is copied elsewhere.
 // Nothing here touches the browser or the network, so the same code runs in tests.
-import { dayOf } from '../backup/format.js';
+import { dayOf } from '../format.js';
 
 const pad = n => String(n).padStart(2, '0');
 export const monthOf = ms => dayOf(ms).slice(0, 7);
@@ -70,8 +70,11 @@ export function partsOf(card) {
 // The Markdown print.
 //   where(kind, item): { id } of its file in Drive, or { note } when it is not there ("kept on the phone only", "not kept").
 //                      For a photo, { id, preview } with a small picture as a data: URL shows it in place, linked to the photo.
-//   locale: the phone's language for the date line.
-export function printOf(card, where, { locale } = {}) {
+//                      Or { path }: a file beside the card file (exports), linked by that relative path; a photo is shown in place.
+//   locale: the phone's language for the date line. footer: the last line.
+const FOOTER = 'Made by Nowness. To change this card, change it in the app: edits made here stay in this file only.';
+const relative = path => path.split('/').map(encodeURIComponent).join('/');
+export function printOf(card, where, { locale, footer = FOOTER } = {}) {
   const d = new Date(card.createdAt);
   const date = d.toLocaleDateString(locale, { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' });
   const time = d.toLocaleTimeString(locale, { hour: 'numeric', minute: '2-digit' });
@@ -84,16 +87,17 @@ export function printOf(card, where, { locale } = {}) {
     const at = where(part.kind === 'clip' ? 'audio' : 'photo', part.item) || {};
     if (part.kind === 'clip') {
       const label = `▶ clip ${++clips} · ${clipLength(part.item.duration)}`;
-      out.push(at.id ? `[${label}](${fileLink(at.id)})` : `${label} (${at.note || 'not in your Drive'})`, '');
+      out.push(at.path ? `[${label}](${relative(at.path)})` : at.id ? `[${label}](${fileLink(at.id)})` : `${label} (${at.note || 'not in your Drive'})`, '');
     } else {
       const label = `photo ${++shots}`;
       // With a preview: the picture, linked to the photo, then a plain text link too, which survives a paste into apps that drop pictures.
-      if (at.id && at.preview) out.push(`[![${label}](${at.preview})](${fileLink(at.id)})`, '', `[${label} ↗](${fileLink(at.id)})`, '');
+      if (at.path) out.push(`![${label}](${relative(at.path)})`, '');
+      else if (at.id && at.preview) out.push(`[![${label}](${at.preview})](${fileLink(at.id)})`, '', `[${label} ↗](${fileLink(at.id)})`, '');
       else out.push(at.id ? `[${label}](${fileLink(at.id)})` : `${label} (${at.note || 'not in your Drive'})`, '');
       if (part.item.seen?.text) out.push('> ' + part.item.seen.text.trim().replace(/\n/g, '\n> '), '');
     }
   }
   if (card.margin?.trim()) out.push('---', '', 'annotation: ' + card.margin.trim(), '');
-  out.push('---', '', 'Made by Nowness. To change this card, change it in the app: edits made here stay in this file only.', '');
+  out.push('---', '', footer, '');
   return out.join('\n');
 }

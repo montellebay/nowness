@@ -6,7 +6,7 @@ import { VERSION } from './version.js';
 import { readPhoto, MODEL } from './claude.js';
 import { asTemplate, unpackVibe, communityList, fetchCommunityVibe, freeURLs } from './vibes.js';
 import { openMaker, closeMaker } from './maker.js';
-import { initBackup, refreshBackupLine } from './backup/ui.js';
+import { initExport, refreshExport } from './export/ui.js';
 import { initDrive, renderDrive, VOICE_TAG, voiceKept, editedInDrive } from './drive/ui.js';
 
 const $ = id => document.getElementById(id);
@@ -778,7 +778,7 @@ $('settingsBtn').onclick = () => {
   $('optKey').value = settings.key;
   $('optKeepAudio').value = settings.keepAudio;
   settingsSummaries();
-  refreshBackupLine();
+  refreshExport();
   renderDrive();
   $('settings').showModal();
 };
@@ -801,18 +801,8 @@ $('settings').addEventListener('close', () => {
   saveSettings();
   renderLang();
 });
-// Back up and restore live in js/backup/. After a restore (or its undo) the cover is shown, and everything is read afresh.
-initBackup({
-  busy: () => !!listening,
-  restored: async () => {
-    for (const u of photoURLs.values()) if (u) URL.revokeObjectURL(u);
-    photoURLs.clear();
-    pending = null;
-    setCard(db.newCard());
-    await loadVibes();
-    if (location.hash === '#earlier') showEarlier();
-  },
-});
+// Export (settings → export) lives in js/export/: a zip of cards to use elsewhere. Nothing is ever read back from it.
+initExport({ busy: () => !!listening || stopping });
 // Google Drive sync lives in js/drive/. It never changes the card on screen; after it brings cards in, the list is read afresh.
 initDrive({
   busy: () => !!listening || stopping,
