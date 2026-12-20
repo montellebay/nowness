@@ -23,17 +23,35 @@ let hooks = { busy: () => false, current: () => null, changed: async () => {}, k
 let running = null, note = auth.refused, progress = '';
 const keepRule = () => { const k = hooks.keepAudio(); return k === 'none' ? () => false : k === 'marked' ? voiceKept : () => true; };
 
+// A small copy of a photo for the card file in Drive: longest side 640 px, JPEG. Null if the photo is not on this phone
+// or cannot be read as a picture; the card file then shows a plain link for it.
+const PREVIEW_SIDE = 640, PREVIEW_QUALITY = 0.7;
+export async function preview(id) {
+  const blob = await db.getPhoto(id);
+  if (!blob) return null;
+  let bmp;
+  try { bmp = await createImageBitmap(blob); } catch { return null; }
+  const s = Math.min(1, PREVIEW_SIDE / Math.max(bmp.width, bmp.height));
+  const c = Object.assign(document.createElement('canvas'), { width: Math.max(1, Math.round(bmp.width * s)), height: Math.max(1, Math.round(bmp.height * s)) });
+  c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height);
+  bmp.close?.();
+  const url = c.toDataURL('image/jpeg', PREVIEW_QUALITY);
+  return url.startsWith('data:image/jpeg') ? url : null;
+}
+
 const phone = {
+  device: db.deviceId(), preview,
   cards: () => db.allCards(), deleted: () => db.allDeleted(),
-  state: async () => ({ cards: new Map((await db.allCards()).map(c => [c.id, c])), deleted: new Map((await db.allDeleted()).map(d => [d.id, d])), has: new Set((await db.mediaSizes()).keys()) }),
   media: (kind, id) => db.getMedia(kind, id), remember: (kind, id, marks) => db.rememberMedia(kind, id, marks),
   removeAsRecorded: rec => db.removeAsRecorded(rec),
   store: {
-    putCard: c => db.putCardAsIs(c), deleteCard: id => db.removeCardOnly(id), hasCard: async id => !!(await db.getCard(id)),
+    putCard: c => db.putCardAsIs(c),   // as Drive holds it, version and all
     putMedia: (kind, id, blob, sha) => db.putMedia(kind, id, blob, sha), deleteMedia: (kind, id) => db.deleteMedia(kind, id),
-    forget: id => db.forgetDeleted(id), unforget: d => db.putDeleted(d), bumpMargin: c => db.stampMarginOf(c),
+    letGo: (kind, id, sha) => db.letGoMedia(kind, id, sha),
   },
 };
+// Cards that have a copy someone edited in Drive (kept there beside the card, never read back).
+export const editedInDrive = id => (auth.state().edited || []).includes(id);
 
 export function renderDrive() {
   const s = auth.state();
@@ -57,7 +75,7 @@ export function renderDrive() {
   $('stFree').hidden = !s.on || !d?.recordings;
 }
 
-const said = n => [n.down && `${n.down} in`, n.up && `${n.up} out`,
+const said = n => [n.down && `${n.down} in`, n.up && `${n.up} out`, n.both && `${plural(n.both, 'card')} changed on two phones at once, both kept`,
   (n.mediaUp + n.mediaDown) && (n.mediaUp + n.mediaDown === 1 ? '1 recording or photo' : `${n.mediaUp + n.mediaDown} recordings and photos`),
   (n.gone + n.removed) && 'deletes passed on', n.freed && `${plural(n.freed, 'recording')} let go`]
   .filter(Boolean).join(', ') || 'nothing new';
@@ -70,9 +88,10 @@ export async function syncNow() {
     try {
       const drive = await driveNow();
       const current = hooks.current();
-      const n = await sync(drive, phone, { skip: id => id === current, keepAudio: keepRule(), onProgress: t => { progress = t; renderDrive(); } });
-      auth.remember({ at: Date.now(), last: said(n), drive: n.drive, ...(await drive.about()) });
-      if (n.down || n.gone || n.freed) await hooks.changed();
+      const n = await sync(drive, phone, { skip: id => id === current, keepAudio: keepRule(), locale: navigator.language,
+        onProgress: t => { progress = t; renderDrive(); } });
+      auth.remember({ at: Date.now(), last: said(n), drive: n.drive, edited: n.edited, ...(await drive.about()) });
+      if (n.down || n.gone || n.freed || n.both || n.editedNow) await hooks.changed();
     } catch (e) {
       // Drive refusing a pass is not being signed out: the pass is dropped and the next sync asks the server for a new one.
       if (e instanceof AuthError) auth.dropPass();

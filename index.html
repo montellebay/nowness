@@ -29,6 +29,7 @@
 
   <section id="flow" class="flow" hidden>
     <div id="before" class="before" hidden></div>
+    <p id="cardNote" class="small cardnote" hidden></p>
     <div id="player" class="player" hidden>
       <button id="playBtn" class="play" aria-label="Play"><span></span></button>
       <div class="track"><input id="scrub" type="range" min="0" max="1000" value="0" aria-label="Position"><div id="markDots" class="dots"></div></div>
@@ -66,7 +67,6 @@
     </div>
     <div id="ending" class="ending" hidden>
       <button id="forgetBtn" class="pill">delete</button>
-      <button id="continueBtn" class="pill" hidden>new from here</button>
       <button id="settleBtn" class="pill strong">save</button>
     </div>
   </section>
@@ -117,16 +117,20 @@
       <p class="small">Photos are read only when you tap "read the words". The key stays in this browser and is sent only to Anthropic, along with that photo.</p>
     </details>
     <details class="sec" name="settings">
-      <summary><b>backup files</b><span id="sumData" class="small">kept on this phone</span></summary>
-      <p id="bkLine" class="small"></p>
-      <div class="actions">
-        <button type="button" id="backupBtn" class="pill strong">back up</button>
-        <button type="button" id="restoreBtn" class="pill">restore</button>
-        <button type="button" id="checkBtn" class="pill">check a backup</button>
-      </div>
-      <p id="undoLine" class="small" hidden><span id="undoText"></span> · <button type="button" id="undoBtn" class="link small">undo</button></p>
-      <ul id="bkList" class="bklist small"></ul>
-      <p id="keepLine" class="small"></p>
+      <summary><b>export</b><span class="small">your cards as files</span></summary>
+      <p class="small">One zip of your cards to use elsewhere, such as a notes app or an AI tool. Each card is a readable Markdown file with its photos and recordings beside it. This is not a backup: Nowness does not read it back. Sync keeps your cards safe.</p>
+      <label class="field">which days
+        <select id="exRange">
+          <option value="all">everything</option>
+          <option value="month">this month</option>
+          <option value="last">last month</option>
+          <option value="dates">between two dates</option>
+        </select>
+      </label>
+      <div id="exDates" class="dates" hidden><label class="field">from <input type="date" id="exFrom"></label><label class="field">to <input type="date" id="exTo"></label></div>
+      <label class="row small"><input type="checkbox" id="exAudio" checked> include recordings</label>
+      <p id="exSize" class="small" role="status"></p>
+      <div class="actions"><button type="button" id="exMake" class="pill strong">make the zip</button><button type="button" id="exSave" class="pill strong" hidden>save the zip</button></div>
     </details>
     <details class="sec" name="settings">
       <summary><b>sync</b><span id="sumDrive" class="small">not connected</span></summary>
@@ -172,62 +176,6 @@
     <label class="field" id="fuDateRow" hidden>before <input type="date" id="fuDate"></label>
     <p id="fuCount" class="small" role="status"></p>
     <div class="actions"><button type="button" id="fuGo" class="pill strong" disabled>remove them</button><button value="close" class="pill">close</button></div>
-  </form>
-</dialog>
-
-<dialog id="backup" class="sheet">
-  <form method="dialog">
-    <h2>back up</h2>
-    <div id="bkPick" class="step">
-      <p class="small">One zip file to save wherever you like: Drive, iCloud, Files. It holds the words of every card, and the recordings and photos of the days you choose.</p>
-      <label class="field">which days
-        <select id="bkRange">
-          <option value="since">what is not backed up yet</option>
-          <option value="month">this month</option>
-          <option value="last">last month</option>
-          <option value="all">everything</option>
-          <option value="dates">between two dates</option>
-        </select>
-      </label>
-      <div class="dates"><label class="field">from <input type="date" id="bkFrom"></label><label class="field">to <input type="date" id="bkTo"></label></div>
-      <p id="bkSize" class="small"></p>
-      <div class="actions"><button type="button" id="bkMake" class="pill strong">make the backup</button><button value="close" class="pill">close</button></div>
-    </div>
-    <div id="bkBusy" class="step" hidden><p id="bkBusyText" class="small" role="status"></p></div>
-    <div id="bkReady" class="step" hidden>
-      <p id="bkReadyText"></p>
-      <div class="actions"><button type="button" id="bkSave" class="pill strong">save it</button></div>
-      <div id="bkAsk" hidden>
-        <p>saved it?</p>
-        <p class="small">Nowness cannot see whether the file reached its place, so it asks once.</p>
-        <div class="actions"><button type="button" id="bkYes" class="pill strong">yes</button><button type="button" id="bkNo" class="pill">not now</button></div>
-      </div>
-    </div>
-  </form>
-</dialog>
-
-<dialog id="restore" class="sheet">
-  <form method="dialog">
-    <h2 id="rsTitle">restore</h2>
-    <p id="rsIntro" class="small"></p>
-    <input type="file" id="rsFiles" accept=".zip,.json,application/zip,application/json" multiple hidden>
-    <div class="actions"><button type="button" id="rsChoose" class="pill strong">choose backup files</button></div>
-    <p id="rsBusy" class="small" role="status" hidden></p>
-    <ul id="rsPacks" class="bklist small"></ul>
-    <div id="rsOptions" hidden>
-      <label class="field">recordings and photos
-        <select id="rsRange">
-          <option value="all">all that these files hold</option>
-          <option value="dates">only between two dates</option>
-        </select>
-      </label>
-      <div id="rsDates" class="dates" hidden><label class="field">from <input type="date" id="rsFrom"></label><label class="field">to <input type="date" id="rsTo"></label></div>
-      <ul id="rsSummary" class="summary"></ul>
-      <label id="rsGoneRow" class="row small" hidden><input type="checkbox" id="rsGone"> <span id="rsGoneText"></span></label>
-      <p id="rsNote" class="small"></p>
-    </div>
-    <p id="rsDone" role="status" hidden></p>
-    <div class="actions"><button type="button" id="rsGo" class="pill strong" hidden>restore</button><button value="close" class="pill">close</button></div>
   </form>
 </dialog>
 

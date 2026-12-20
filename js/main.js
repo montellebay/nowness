@@ -6,8 +6,8 @@ import { VERSION } from './version.js';
 import { readPhoto, MODEL } from './claude.js';
 import { asTemplate, unpackVibe, communityList, fetchCommunityVibe, freeURLs } from './vibes.js';
 import { openMaker, closeMaker } from './maker.js';
-import { initBackup, refreshBackupLine } from './backup/ui.js';
-import { initDrive, renderDrive, VOICE_TAG, voiceKept } from './drive/ui.js';
+import { initExport, refreshExport } from './export/ui.js';
+import { initDrive, renderDrive, VOICE_TAG, voiceKept, editedInDrive } from './drive/ui.js';
 
 const $ = id => document.getElementById(id);
 const body = document.body;
@@ -123,7 +123,7 @@ const phrasesOf = c => c.transcript.edited || c.transcript.live;
 // A card is kept only once something is in it; an emptied card is removed.
 // `content: false` is for a save that only changes the annotation: it does not restart the card's quiet time.
 async function keep(c = card, opts) {
-  if (isEmpty(c) && !db.isSealed(c)) return db.deleteCard(c.id);
+  if (isEmpty(c)) return db.deleteCard(c.id);
   await db.saveCard(c, opts);
 }
 
@@ -132,12 +132,12 @@ async function keep(c = card, opts) {
 // A card left open in the last half hour is one touch away from the cover, never reopened by itself.
 const RECENT = 30 * 60e3;
 let recent = null;
-const stillRecent = () => recent && !db.isSealed(recent) && Date.now() - recent.updatedAt < RECENT && recent.id !== card.id;
+const stillRecent = () => recent && Date.now() - recent.updatedAt < RECENT && recent.id !== card.id;
 async function findRecent() {
   let found = null;
   try {
     const cs = await db.allCards();
-    found = cs.filter(c => !isEmpty({ photos: [], ...c }) && !c.sealedAt && c.id !== card.id).sort((a, b) => b.updatedAt - a.updatedAt)[0] || null;
+    found = cs.filter(c => !isEmpty({ photos: [], ...c }) && c.id !== card.id).sort((a, b) => b.updatedAt - a.updatedAt)[0] || null;
   } catch {}
   recent = found;
   renderResume();
@@ -196,15 +196,6 @@ $('before').onclick = async e => {
 };
 $('before').onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.target.click(); } };
 
-// ---------- sealing ----------
-// Nobody seals a card by hand. Left untouched for 24 hours it seals by itself: its recordings, photos and words
-// then never change, and only its annotation stays open. It never seals mid-thought.
-async function sealIfDue() {
-  if (listening || stopping || editing || isEmpty(card)) return;
-  if (document.activeElement === $('typed')) return;
-  if (await db.seal(card)) { writing = false; render(); }
-}
-
 function showNote(text, ms) {
   const el = $('note');
   el.textContent = text;
@@ -228,7 +219,6 @@ function setCard(c) {
   if (c.recordings.length) loadRec(0);
   $('flow').scrollTop = 0;
   renderBefore(c);
-  sealIfDue();
   if (isEmpty(c)) findRecent();
 }
 
@@ -237,11 +227,9 @@ function render() {
   const on = !!listening || stopping;   // still the talk until it has been put away
   const fresh = isEmpty(c) && !writing && !on;   // nothing in it yet
   const blank = fresh && !c.parent;              // a card that continues another shows that one above it, so it is never bare
-  const shut = db.isSealed(c);   // sealed: only delete, close and the annotation remain
   body.classList.toggle('blank', blank);
   body.classList.toggle('listening', on);
-  body.classList.toggle('sealed', shut && !blank);
-  body.classList.toggle('opencard', !shut && !blank);
+  body.classList.toggle('opencard', !blank);
 
   const d = new Date(c.createdAt);
   $('title').textContent = say(T.title, d);
@@ -249,9 +237,13 @@ function render() {
   $('cardTime').textContent = !blank && old ? `${fmtDay(d)} · ${fmtTime(d)}` : '';
 
   $('flow').hidden = blank;
+  // Quiet lines from sync: a second copy kept when two phones changed this card apart, and a copy edited in Drive.
+  const notes = [c.copyOf ? 'this card was changed on another phone at the same time as another; both versions are kept, and this is the second' : '',
+    editedInDrive(c.id) ? 'a copy of this card edited in Google Drive is kept there beside it' : ''].filter(Boolean);
+  $('cardNote').textContent = notes.join('. ');
+  $('cardNote').hidden = !notes.length;
   $('player').hidden = !c.recordings.length || on;
   $('typed').hidden = !(writing || c.text);
-  $('typed').readOnly = shut;
   if ($('typed').value !== (c.text || '')) $('typed').value = c.text || '';
   fitTyped();
   $('marginWrap').hidden = !(marginOpen || c.margin);
@@ -264,30 +256,27 @@ function render() {
   if (!on) { $('live').innerHTML = ''; $('live').dataset.html = ''; }
 
   $('tools').hidden = on;
-  $('editBtn').hidden = shut || (!c.text && !c.recordings.length && !editing);
+  $('editBtn').hidden = (!c.text && !c.recordings.length && !editing);
   $('editBtn').textContent = editing ? 'done' : 'edit';
   $('marginLink').hidden = !$('marginWrap').hidden;
   // "keep the voice": shown when only marked cards send their recordings to Drive. The mark is a tag in the annotation.
   $('voiceBtn').hidden = on || !c.recordings.length || !(settings.keepAudio === 'marked' || voiceKept(c));
   $('voiceBtn').textContent = voiceKept(c) ? 'voice kept ✓' : 'keep the voice';
   const unread = c.photos.filter(p => !p.seen).length;
-  $('readBtn').hidden = !unread || reading || shut;
+  $('readBtn').hidden = !unread || reading;
   $('readBtn').textContent = unread > 1 ? `read the words in ${unread} photos` : 'read the words in the photo';
 
   // The bar: photo · talk · write. While talking: photo · "listening" (not a button) · the square that ends this clip.
   $('photoBtn').textContent = T.w.photo;
   $('talkWord').textContent = T.w.talk;
   $('writeBtn').textContent = T.w.write;
-  $('photoBtn').hidden = shut;
-  $('talkBtn').hidden = $('writeBtn').hidden = shut || on;
-  $('listen').hidden = $('stopBtn').hidden = shut || !on;
+  $('talkBtn').hidden = $('writeBtn').hidden = on;
+  $('listen').hidden = $('stopBtn').hidden = !on;
   $('stopBtn').disabled = stopping;   // the clip is being put away
-  $('langChip').hidden = shut;   // nothing more is spoken into a sealed card
-  $('settleBtn').textContent = shut ? 'close' : T.w.settle;
+  $('settleBtn').textContent = T.w.settle;
   $('forgetBtn').textContent = T.w.letGo;
   $('earlierBtn').textContent = T.w.earlier;
   $('ending').hidden = on || fresh;
-  $('continueBtn').hidden = !shut;
   renderHint();
   renderResume();
   $('foot').hidden = on;
@@ -296,7 +285,7 @@ function render() {
 // The prompt shows only on an empty card. While talking, the bar says "listening"; while a clip is put away, "resting".
 function renderHint() {
   $('hint').textContent = say(T.call);
-  $('hint').hidden = !isEmpty(card) || writing || !!listening || stopping || db.isSealed(card);
+  $('hint').hidden = !isEmpty(card) || writing || !!listening || stopping;
   $('listenWord').textContent = stopping ? T.w.resting : T.w.listening;
 }
 
@@ -308,7 +297,7 @@ function renderWords() {
   const items = timeline(c, list);
   let html = flowHTML(items, w => `<span class="ph" data-i="${w.i}"${langAttr(w)}>${esc(w.text)}</span>`);
   if (!list.length && c.recordings.length && !listening) {
-    html += editing ? '<p></p>' : `<p class="empty">no words were caught as you spoke. your voice is kept${db.isSealed(c) ? '.' : ': play it, or edit to write them.'}</p>`;
+    html += editing ? '<p></p>' : `<p class="empty">no words were caught as you spoke. your voice is kept: play it, or edit to write them.</p>`;
   }
   el.innerHTML = html;
   el.hidden = !html;
@@ -321,13 +310,12 @@ function tick() {
   if (isEmpty(card) && !listening) { card.createdAt = Date.now(); $('title').textContent = say(T.title); }
   renderHint();
   renderResume();
-  sealIfDue();
 }
 setInterval(tick, 30000);
 
 function renderLang() {
   const chip = $('langChip');
-  chip.hidden = db.isSealed(card);   // always there on an open card, so switching language is never hidden away
+  chip.hidden = false;   // always there, so switching language is never hidden away
   chip.textContent = chipName(settings.lang);
   chip.setAttribute('aria-label', settings.langs.length > 1
     ? `Speaking ${chipName(settings.lang)}. Tap to switch.`
@@ -357,7 +345,7 @@ const toEnd = (smooth = true) => requestAnimationFrame(() => $('flow').scrollTo(
 
 let starting = false;   // the microphone is being reached: a second touch in that moment must not start a second talk
 async function begin() {
-  if (listening || starting || db.isSealed(card)) return;
+  if (listening || starting) return;
   starting = true;
   try { return await beginTalk(); } finally { starting = false; }
 }
@@ -445,7 +433,6 @@ async function storePhoto(blob, extra) {
 // The recording and its words are put away in the background; the photo always comes after it on the card.
 // Talking starts again only when the light is touched.
 async function photo() {
-  if (db.isSealed(card)) return;
   const c = card;
   const ending = listening ? finish() : null;
   const blobs = [await takePhoto()].flat().filter(Boolean);
@@ -469,11 +456,11 @@ async function showPhoto(id) {
   $('lbSeen').textContent = shown.seen ? (shown.seen.text || 'no words were found in this photo') : '';
   $('lbSeen').hidden = !shown.seen;
   $('lbRead').textContent = shown.seen ? 'read again' : 'read the words';
-  $('lbRead').hidden = $('lbForget').hidden = db.isSealed(card);
+  $('lbRead').hidden = $('lbForget').hidden = false;
   $('lightbox').showModal();
 }
 $('lbForget').onclick = async () => {
-  if (!shown || db.isSealed(card)) return;
+  if (!shown) return;
   card.photos = card.photos.filter(p => p.id !== shown.id);
   await db.deletePhoto(shown.id);
   await keep();
@@ -488,7 +475,7 @@ async function readPhotos(list) {
     $('settingsBtn').click();
     return;
   }
-  if (reading || !list.length || db.isSealed(card)) return;
+  if (reading || !list.length) return;
   reading = true;
   const c = card;
   let found = 0, done = 0;
@@ -519,14 +506,6 @@ $('loose').onclick = e => { const b = e.target.closest('[data-photo-id]'); if (b
 $('photoBtn').onclick = () => stopping ? null : photo();   // while talking, a photo ends the clip first
 $('writeBtn').onclick = () => stopping || listening ? null : write();
 $('settleBtn').onclick = settle;
-// Continue: a new card that points back to this one. It holds only what is new; the earlier card stays as it was.
-$('continueBtn').onclick = () => {
-  const from = card;
-  if (!db.isSealed(from)) return;
-  const c = db.newCard();
-  c.parent = from.id;
-  setCard(c);
-};
 $('resumeBtn').onclick = async () => {
   const c = recent && await db.getCard(recent.id);
   if (c && !listening) setCard(c);
@@ -544,10 +523,8 @@ $('voiceBtn').onclick = async () => {
   render();
 };
 
-// Save: put the card away for now and bring up a blank one. Saving does not seal: the card can be opened again
-// from earlier and added to, until its quiet time passes. On a sealed card this button only closes it.
+// Save: put the card away for now and bring up a blank one. The card can be opened again from earlier and added to, any time.
 async function settle() {
-  if (db.isSealed(card)) return setCard(db.newCard());
   if (listening) await finish();
   if (editing) await doneFixing();
   stopAudio();
@@ -588,7 +565,6 @@ async function doneFixing() {
 }
 $('editBtn').onclick = () => {
   if (editing) return doneFixing();
-  if (db.isSealed(card)) return;
   stopAudio(true);
   editing = writing = true;
   render();
@@ -684,7 +660,7 @@ function fitTyped() {
   t.style.height = 'auto';
   t.style.height = t.scrollHeight ? t.scrollHeight + 'px' : '';   // measured 0 while the card is out of view: measure again when it is shown
 }
-$('typed').oninput = e => { fitTyped(); if (db.isSealed(card)) return; card.text = e.target.value; saveSoon(true); };
+$('typed').oninput = e => { fitTyped(); card.text = e.target.value; saveSoon(true); };
 $('margin').oninput = e => { card.margin = e.target.value; saveSoon(false); };
 $('typed').onblur = () => { if (!card.text && !editing) { writing = false; render(); } };
 $('margin').onblur = () => { if (!card.margin) { marginOpen = false; render(); } };
@@ -706,14 +682,12 @@ $('confirm').addEventListener('close', async () => {
 // Everything a card says, for searching: spoken words, typed words, words read from photos, the annotation.
 const cardText = c => [joinWords(phrasesOf(c)), c.text, c.margin, ...(c.photos || []).map(p => p.seen?.text)].filter(Boolean).join('\n');
 const tagsOf = c => [...new Set(((c.margin || '').match(/#[^\s#,，。]+/g) || []).map(t => t.toLowerCase()))];
-const FILTERS = { photos: ['with photos', c => (c.photos || []).length], open: ['open', c => !c.sealedAt] };
+const FILTERS = { photos: ['with photos', c => (c.photos || []).length] };
 let earlier = [], pick = new Set();
 
 async function showEarlier() {
   await flushSave();
-  await sealIfDue();
   const all = await db.allCards();
-  for (const c of all) if (c.id !== card.id && !isEmpty(c)) await db.seal(c);
   earlier = all.filter(c => !isEmpty(c));
   for (const c of all) if (!earlier.includes(c) && c.id !== card.id) db.deleteCard(c.id);  // clear empty cards kept by older versions
   $('finder').hidden = !earlier.length;
@@ -756,8 +730,8 @@ function renderEarlier() {
     for (const t of terms) words = words.replace(new RegExp(esc(t).replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'gi'), m => `<mark>${m}</mark>`);
     const dur = c.recordings.reduce((s, r) => s + r.duration, 0);
     const n = c.photos?.length || 0;
-    const bits = [fmtTime(d), c.parent ? 'from ' + continuesWhat(c) : '', dur ? mmss(dur) : '', n ? `${n} photo${n > 1 ? 's' : ''}` : '', c.id === card.id ? 'the one you are in' : c.sealedAt ? '' : 'open'].filter(Boolean).join(' · ');
-    return `${head}<li class="item"><button data-id="${esc(c.id)}"><span class="small">${c.sealedAt ? '' : '<i class="opendot" aria-hidden="true"></i>'}${bits}</span><span class="first">${words}</span></button><button class="letgo" data-go="${esc(c.id)}" aria-label="Delete this card">delete</button></li>`;
+    const bits = [fmtTime(d), c.parent ? 'from ' + continuesWhat(c) : '', dur ? mmss(dur) : '', n ? `${n} photo${n > 1 ? 's' : ''}` : '', c.id === card.id ? 'the one you are in' : '', c.copyOf ? 'second copy' : ''].filter(Boolean).join(' · ');
+    return `${head}<li class="item"><button data-id="${esc(c.id)}"><span class="small">${bits}</span><span class="first">${words}</span></button><button class="letgo" data-go="${esc(c.id)}" aria-label="Delete this card">delete</button></li>`;
   }).join('') : `<li class="small">${earlier.length ? 'nothing here matches. try fewer words.' : 'nothing yet. the first moment is the one you are in.'}</li>`;
 }
 $('find').oninput = renderEarlier;
@@ -804,7 +778,7 @@ $('settingsBtn').onclick = () => {
   $('optKey').value = settings.key;
   $('optKeepAudio').value = settings.keepAudio;
   settingsSummaries();
-  refreshBackupLine();
+  refreshExport();
   renderDrive();
   $('settings').showModal();
 };
@@ -827,18 +801,8 @@ $('settings').addEventListener('close', () => {
   saveSettings();
   renderLang();
 });
-// Back up and restore live in js/backup/. After a restore (or its undo) the cover is shown, and everything is read afresh.
-initBackup({
-  busy: () => !!listening,
-  restored: async () => {
-    for (const u of photoURLs.values()) if (u) URL.revokeObjectURL(u);
-    photoURLs.clear();
-    pending = null;
-    setCard(db.newCard());
-    await loadVibes();
-    if (location.hash === '#earlier') showEarlier();
-  },
-});
+// Export (settings → export) lives in js/export/: a zip of cards to use elsewhere. Nothing is ever read back from it.
+initExport({ busy: () => !!listening || stopping });
 // Google Drive sync lives in js/drive/. It never changes the card on screen; after it brings cards in, the list is read afresh.
 initDrive({
   busy: () => !!listening || stopping,
@@ -967,10 +931,7 @@ tick();
 renderLang();
 render();
 loadVibes();
-db.allCards().then(async cs => {
-  for (const c of cs) if (!isEmpty({ photos: [], ...c })) await db.seal(c);
-  await findRecent();
-}).catch(() => {}).finally(route);
+findRecent().catch(() => {}).finally(route);
 
 // Leaving mid-thought: keep what we have.
 addEventListener('pagehide', () => { if (listening) finish(); });

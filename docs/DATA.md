@@ -1,8 +1,8 @@
 # Nowness data format (v1)
 
-Everything lives on the phone in IndexedDB (`nowness` database). Backups (settings → your data → back up) are plain zip files that other apps and AI agents can read: see [BACKUP.md](BACKUP.md). Inside a backup each card is one JSON file with the fields below, minus the annotation (`margin`, `marginStamp`, `marginAt`, `updatedAt`), which lives in `margins.json`; each recording and photo carries `sha256` and `file` instead of `data`.
+Everything lives on the phone in IndexedDB (`nowness` database), and in the person's Google Drive once they sign in ([DRIVE.md](DRIVE.md)): there each card is one data file with the fields below (format `nowness-card/1`, without `updatedAt`), each recording and photo carrying `sha256` and `bytes`. An export (settings → export) holds the same fields for every exported card in `cards.json` (format `nowness-export/1`). Manual backup packs (`nowness-pack/1`) were removed in 2026.12.20.
 
-The shape below is also the old **export everything** file (`nowness/1`), which the app no longer writes but still restores.
+The shape below is also the old **export everything** file (`nowness/1`), which the app no longer writes or reads.
 
 ```jsonc
 {
@@ -14,10 +14,13 @@ The shape below is also the old **export everything** file (`nowness/1`), which 
     "createdAt": 1797463322391,      // when the card opened (epoch ms)
     "updatedAt": 1797463328964,
     "touchedAt": 1797463328964,       // when the card's own content last changed (annotation edits don't count)
-    "settledAt": 1797463400000,       // when the person tapped "save"; saving puts the card away but does not seal it
-    "sealedAt": 1797549728964,        // set by the app 24 quiet hours after touchedAt; from then on only "margin" can change
+    "settledAt": 1797463400000,       // when the person tapped "save" (puts the card away; it can be opened and added to any time)
+    "v": { "k3f9": 3, "x2ab": 1 },     // the version of the card itself (everything but the annotation): one counter per phone, raised by one on each save that changes it
+    "changedAt": 1797463400000,       // when the last such save happened
+    "copyOf": "mxqr93x3brql14",       // only on a second card kept because two phones changed the same card apart
+    "sealedAt": 1797549728964,        // older cards only: sealing is gone, and the app ignores it
     "text": "",                        // typed main content, if any
-    "parent": "mxo2aa71k0p3d1",        // the card this one continues ("continue" on a sealed card); absent if none. Holds only the new content.
+    "parent": "mxo2aa71k0p3d1",        // older cards only: the card this one continued ("new from here", now gone)
     "margin": "#river slowness",       // shown in the app as "annotation": free text for #tags, focus and hints, written by the person or by an AI agent; editable at any time
     "marginStamp": { "k3f9": 2 },      // version of the annotation: one counter per device, raised by one on each save that changes it
     "marginAt": 1797463390000,         // when the annotation last changed
@@ -52,7 +55,7 @@ The shape below is also the old **export everything** file (`nowness/1`), which 
 }
 ```
 
-**Sealing.** A card is open while it is being made. Once its content has been left untouched for 24 hours the app seals it (`sealedAt`): recordings, photos, text and transcript never change again, and only `margin` stays editable. A deleted card leaves a small record (`{ id, at, device }`, no content) in the `deleted` store, so a later restore cannot bring it back by accident.
+**Versions.** Any card can be changed at any time, on any phone. The card itself and its annotation are versioned separately: a save that changes the card itself raises this phone's counter in `v`, and a save that changes the annotation raises it in `marginStamp` (see [DRIVE.md](DRIVE.md) for how phones compare them). `v` exists from 2026.12.19.7; older cards carried `sealedAt` (sealing, now gone). A deleted card leaves a small record (`{ id, at, device }`, no content) in the `deleted` store, so a later restore cannot bring it back by accident.
 
 Layers never replace each other: `live` is what the recognizer heard, `edited` is the person's own fixes, `tidy` is reserved for a cleaned copy later. `t` is the approximate ms offset into the recording where the phrase began (used to jump the audio to that phrase).
 

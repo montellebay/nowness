@@ -1,28 +1,40 @@
 // Sync with the person's own Google Drive: a "Nowness" folder of plain files that they own.
 //
-//   Nowness/cards/<id>.json         a card's own content (the part that seals); fields as in docs/DATA.md
-//   Nowness/annotations/<id>.json   its annotation, with the version stamp that orders edits made on different phones
-//   Nowness/media/<sha256>.<ext>    recordings and photos, named by fingerprint, never changed once written
-//   Nowness/readable/<day> <time> <first words>.md   each card as Markdown, for people and AI tools
-//   Nowness/deleted/<id>.json       a card deleted on purpose: no content, so it is not brought back
-//   Nowness/removed/<sha256>.json   a recording removed on purpose to free space: every phone lets go of it, none sends it again
+//   Nowness/2026-12/<day> <time> <first words>.md        the card, to read (a print made by the app; never read back)
+//   Nowness/2026-12/media/<day> <time> clip 1.webm        recordings and photos, never changed once written
+//   Nowness/app data (please leave as is)/2026-12/<id>.json   the card as the app keeps it: what the app trusts
+//   Nowness/app data (please leave as is)/deleted/<id>.json   a card deleted on purpose: no content, so it is not brought back
+//   Nowness/app data (please leave as is)/removed/<sha>.json  a recording removed on purpose to free space
 //
-// Every file carries its fingerprint in Drive's appProperties, so a sync compares fingerprints instead of downloading.
-// A sync first brings in what other phones wrote (with the same rules restore uses), then sends up what this phone has.
+// Versions (js/versions.js): the card itself and its annotation each carry their own version, one counter per phone.
+//   The card itself: a newer copy replaces an older one. Two copies changed apart are both kept: the one changed later keeps
+//   the card's place, the other becomes a second card beside it. Words are never merged.
+//   The annotation: newer replaces older. Two changed apart stay in the one annotation, one after the other, tags combined
+//   (mergeMargin in js/format.js). So tagging a card somewhere never makes a second card.
+//
+// Each sync lists the Nowness files (one request per 1,000), downloads only data files whose fingerprint differs from this
+// phone's copy, and uploads only cards whose copy in Drive differs. Each file's fingerprint sits in its appProperties.
+//
+// The card file (.md) is a print. If someone edits it in Drive (Drive's own fingerprint no longer matches the one the app
+// recorded), the app renames it "… (edited in Drive)", never touches it again, and writes a fresh print.
+//
 // Nothing here touches the browser or the network directly, so the same code runs in tests.
-import { contentOf, marginOf, stable, readable, readableName, mediaPath, safeId } from '../backup/format.js';
-import { sha256, fingerprint } from '../backup/zip.js';
-import { fold, plan, apply } from '../backup/restore.js';
+import { stable, safeId, extOf, marginOf, mergeMargin } from '../format.js';
+import { sha256, fingerprint } from '../zip.js';
+import { compareStamps, firstOf, secondCard, changedAt, bodyOf } from '../versions.js';
+import { monthOf, printName, printOf, mediaName } from './print.js';
+import { md5 } from './md5.js';
 
-export const FOLDERS = ['cards', 'annotations', 'media', 'readable', 'deleted', 'removed'];
-const shaIn = name => name.split('.')[0];
-const hasContent = c => !!(c.text?.trim() || c.recordings?.length || c.photos?.length || c.margin?.trim());
+export const FORMAT = 'nowness-card/1';
 const enc = new TextEncoder();
 const shaOf = text => sha256(enc.encode(text).buffer);
+const hasContent = c => !!(c.text?.trim() || c.recordings?.length || c.photos?.length || c.margin?.trim());
+const group = (files, key) => { const m = new Map(); for (const f of files) { const k = key(f); if (!k) continue; if (!m.has(k)) m.set(k, []); m.get(k).push(f); } return m; };
+const MD = 'text/markdown';
 
-// A card as it goes to Drive: its content with the fingerprint and file name of each recording and photo.
+// The data file of a card: the card with the fingerprint and size of each recording and photo, without what only this phone needs.
 async function describe(card, phone) {
-  const where = new Map(), media = [];
+  const media = [];
   const one = async (kind, m) => {
     const held = await phone.media(kind, m.id);
     if (held?.blob && !held.sha256) {
@@ -31,141 +43,248 @@ async function describe(card, phone) {
       await phone.remember?.(kind, m.id, r);
     }
     const sha = held?.sha256 || m.sha256 || null;
-    const out = { ...m };
+    const { file, ...out } = m;   // `file` belonged to the test version's layout
     if (!sha) return out;
-    const file = mediaPath(sha, m.mime);
-    out.sha256 = sha; out.file = file;
+    out.sha256 = sha;
     const bytes = held?.blob?.size ?? m.bytes;
     if (bytes != null) out.bytes = bytes;
-    where.set(m.id, { file, here: true });
-    media.push({ kind, id: m.id, sha, name: file.slice(6), type: m.mime || held?.blob?.type || '', blob: held?.blob || null, bytes: bytes || 0 });
+    media.push({ kind, id: m.id, sha, mime: m.mime || held?.blob?.type || '', blob: held?.blob || null });
     return out;
   };
-  const content = contentOf(card);
-  content.recordings = [];
-  for (const r of card.recordings || []) content.recordings.push(await one('audio', r));
-  content.photos = [];
-  for (const p of card.photos || []) content.photos.push(await one('photo', p));
-  const text = stable(content), note = stable(marginOf(card));
-  return { card, text, sha: await shaOf(text), note, noteSha: await shaOf(note), where, media };
+  const { updatedAt, ...data } = card;
+  data.recordings = [];
+  for (const r of card.recordings || []) data.recordings.push(await one('audio', r));
+  data.photos = [];
+  for (const p of card.photos || []) data.photos.push(await one('photo', p));
+  const text = stable({ format: FORMAT, ...data });
+  return { card, text, sha: await shaOf(text), body: bodyOf(data), media };
+}
+// A data file read back: the card, or null if it does not read as one.
+function cardFrom(text, id) {
+  let x;
+  try { x = JSON.parse(text); } catch { return null; }
+  if (!x || x.format !== FORMAT || x.id !== id || typeof x.createdAt !== 'number') return null;
+  const { format, ...card } = x;
+  card.recordings ||= []; card.photos ||= [];
+  card.transcript ||= { live: [], edited: null, tidy: null };
+  card.updatedAt = changedAt(card);
+  return card;
 }
 
 // One sync, both ways.
-//   drive: { list(), create(folder, name, body, type, props), update(id, { name, body, type, props }), read(id), trash(id) }
-//          list() gives { <folder>: Map name -> { id, name, props, type } } for every folder in FOLDERS
-//   phone: { cards(), deleted(), state(), media(kind, id), remember(kind, id, marks), store (as restore's apply uses), removeAsRecorded(record) }
-//   skip(id): true for a card that must not be changed now (the one on screen)
-//   keepAudio(card): false for a card whose recordings stay on the phone and are not sent to Drive. Photos and words always go.
-// Resolves with what it did, and `drive`: how much of Nowness is in Drive now ({ photos, photoBytes, recordings, recordingBytes, cards }).
-export async function sync(drive, phone, { skip = () => false, keepAudio = () => true, onProgress = () => {} } = {}) {
-  const n = { down: 0, mediaDown: 0, up: 0, mediaUp: 0, gone: 0, removed: 0, freed: 0 };
+//   drive: { list(), create(path, name, body, type, props), update(id, { name, body, type, props }), rename(id, { name, props }),
+//            read(id), trash(id) }  (js/drive/drive.js)
+//   phone: { device (this phone's short code), cards(), deleted(), preview(photoId) (a small picture as a data: URL, or null), media(kind, id), remember(kind, id, marks), removeAsRecorded(record),
+//            store: { putCard(card) (as is, no new version), putMedia(kind, id, blob, sha256), deleteMedia(kind, id),
+//                     letGo(kind, id, sha256) (drop the file, keep its fingerprint) } }
+//   skip(id): true for a card that must not be changed now (the one on screen). It is still sent up when it is simply newer
+//             than the copy in Drive; anything else about it waits until it is put away.
+//   keepAudio(card): false for a card whose recordings stay on the phone. Photos and words always go.
+// Resolves with what it did: counts, `drive` (how much of Nowness is in Drive), and `edited` (ids of cards that have a copy edited in Drive).
+export async function sync(drive, phone, { skip = () => false, keepAudio = () => true, onProgress = () => {}, locale } = {}) {
+  const n = { down: 0, mediaDown: 0, up: 0, mediaUp: 0, gone: 0, removed: 0, freed: 0, both: 0, prints: 0, editedNow: 0 };
   onProgress('looking in your Drive');
-  let remote = await drive.list();
+  const remote = await drive.list();
+  const dataOf = group(remote.card, f => safeId(f.props.card) && f.props.card);
+  const printsOf = group(remote.print, f => f.props.card);
+  const mediaBySha = new Map();
+  for (const f of remote.media) if (f.props.sha && !mediaBySha.has(f.props.sha)) mediaBySha.set(f.props.sha, f);
+  const removed = new Set(remote.removed.map(f => f.props.sha).filter(Boolean));
 
-  // ---------- 1. bring in what other phones wrote ----------
+  // ---------- 1. cards deleted on other phones ----------
   const deletedHere = new Map((await phone.deleted()).map(d => [d.id, d]));
-  for (const [name, f] of remote.deleted) {
-    const id = name.replace(/\.json$/, '');
+  for (const f of remote.deleted) {
+    const id = f.props.card;
     if (!safeId(id) || deletedHere.has(id) || skip(id)) continue;
-    const rec = { id, at: Number(f.props?.at) || Date.now(), device: String(f.props?.device || '') };
+    const rec = { id, at: Number(f.props.at) || Date.now(), device: String(f.props.device || '') };
     await phone.removeAsRecorded(rec);
     deletedHere.set(id, rec);
     n.gone++;
   }
+
+  // ---------- 2. this phone's cards; recordings removed on purpose (from any phone) are let go here too ----------
   const mine = new Map();
-  for (const c of (await phone.cards()).filter(hasContent)) mine.set(c.id, await describe(c, phone));
-  // Recordings removed on purpose (from any phone): let go of them here too.
-  const removed = new Set([...remote.removed.keys()].map(shaIn));
+  for (const c of await phone.cards()) if (hasContent(c) && !deletedHere.has(c.id)) mine.set(c.id, await describe(c, phone));
   for (const d of mine.values()) for (const m of d.media) {
     if (m.kind !== 'audio' || !m.blob || !removed.has(m.sha)) continue;
-    await phone.store.deleteMedia('audio', m.id);
+    await phone.store.letGo('audio', m.id, m.sha);   // the file goes; its fingerprint stays, so the card still knows what it was
     m.blob = null;
     n.freed++;
   }
-  const incoming = [];
-  for (const [name, f] of remote.cards) {
-    const id = name.replace(/\.json$/, '');
-    if (!safeId(id) || deletedHere.has(id) || skip(id)) continue;
-    const here = mine.get(id), note = remote.annotations.get(name);
-    if (here && here.sha === f.props?.sha && (!note || here.noteSha === note.props?.sha)) continue;
-    onProgress(`bringing in cards… ${incoming.length + 1}`);
-    try {
-      const content = JSON.parse(await (await drive.read(f.id)).text());
-      if (content?.id !== id || typeof content.createdAt !== 'number') continue;
-      let m = {};
-      if (note) { try { m = JSON.parse(await (await drive.read(note.id)).text()); } catch {} }
-      incoming.push({ id, sealed: !!content.sealedAt, content,
-        margin: { text: String(m.text || ''), stamp: m.stamp && typeof m.stamp === 'object' ? m.stamp : {}, at: Number(m.at) || 0, updatedAt: Number(m.updatedAt) || content.touchedAt || content.createdAt } });
-    } catch { /* a file someone changed by hand: left as it is */ }
-  }
-  if (incoming.length) {
-    const media = new Map();
-    for (const [name, f] of remote.media) {
-      const sha = shaIn(name);
-      if (/^[0-9a-f]{64}$/.test(sha) && !removed.has(sha)) media.set(sha, { type: f.type || '', bytes: Number(f.size) || 0, get: () => drive.read(f.id) });
+
+  // Take a copy from Drive as this phone's card, with its recordings and photos.
+  const take = async (card, before) => {
+    await phone.store.putCard(card);
+    if (before) {
+      const keep = new Set([...card.recordings, ...card.photos].map(m => m.id));
+      for (const [kind, list] of [['audio', before.recordings || []], ['photo', before.photos || []]]) for (const m of list) if (!keep.has(m.id)) await phone.store.deleteMedia(kind, m.id);
     }
-    const folded = fold([{ name: 'Google Drive', id: '', madeAt: Date.now(), cards: incoming, deleted: [], media, listed: media, vibes: [], problems: [] }]);
-    const p = plan(folded, await phone.state(), {});
-    if (!p.nothing) {
-      onProgress('bringing in cards…');
-      await apply(p, folded, { ...phone.store, saveUndo: async () => {} });
-      n.down = p.writes.length; n.mediaDown = p.counts.media;
-      const now = (await phone.state()).cards;
-      for (const w of p.writes) {
-        const c = now.get(w.card.id) || w.card;
-        if (hasContent(c)) mine.set(c.id, await describe(c, phone));
+    for (const [kind, list] of [['audio', card.recordings], ['photo', card.photos]]) for (const m of list) {
+      if (!m.sha256 || removed.has(m.sha256) || (await phone.media(kind, m.id))?.blob) continue;
+      const f = mediaBySha.get(m.sha256);
+      if (!f) continue;
+      const blob = await drive.read(f.id);
+      await phone.store.putMedia(kind, m.id, m.mime && blob.type !== m.mime ? new Blob([blob], { type: m.mime }) : blob, m.sha256);
+      n.mediaDown++;
+    }
+    const d = await describe(card, phone);
+    mine.set(card.id, d);
+    return d;
+  };
+  // Keep a copy that lost its place as a second card. Its recordings and photos come from this phone if it has them, else from Drive.
+  const keepSecond = async (d, fromPhone) => {
+    const second = secondCard(d.card, d.body);
+    if (mine.has(second.id) || deletedHere.has(second.id)) return;
+    for (const [kind, a, b] of [['audio', d.card.recordings, second.recordings], ['photo', d.card.photos, second.photos]]) {
+      for (let i = 0; i < a.length; i++) {
+        const held = await phone.media(kind, a[i].id);
+        if (held?.blob && (fromPhone || (held.sha256 && held.sha256 === a[i].sha256))) await phone.store.putMedia(kind, b[i].id, held.blob, held.sha256);
       }
     }
+    await take(second);
+    n.both++;
+  };
+
+  // ---------- 3. bring in what other phones changed ----------
+  const waiting = new Set();   // cards on screen that Drive's copy would change: nothing is decided about them now
+  let i = 0;
+  for (const [id, files] of dataOf) {
+    if (deletedHere.has(id)) continue;
+    for (const f of files) {
+      const here = mine.get(id);
+      if (here && here.sha === f.props.sha) continue;
+      if (skip(id) && !here) { waiting.add(id); continue; }
+      onProgress(`bringing in cards… ${++i}`);
+      const card = cardFrom(await (await drive.read(f.id)).text(), id);
+      if (!card) {
+        // A data file that no longer reads as a card: set aside, never used. A phone that holds the card sends it again.
+        await drive.rename(f.id, { name: `${f.name} (not readable)`, props: { nowness: 'unreadable' } });
+        f.gone = true;
+        continue;
+      }
+      if (!here) { await take(card); n.down++; continue; }
+      const there = await describe(card, phone);
+      // The card itself. The same version with different content (cards from before versions) counts as changed apart.
+      let order = compareStamps(here.card.v || {}, card.v || {});
+      if (order === 'same' && here.body !== there.body) order = 'both';
+      // Its annotation, by its own version.
+      const m = mergeMargin(marginOf(here.card), marginOf(card));
+      const noteStays = m.how === 'keep' || (m.how === 'same' && compareStamps(here.card.marginStamp || {}, m.stamp) === 'same');
+      if ((order === 'newer' || order === 'same') && noteStays) continue;   // nothing to bring in; sent up below if Drive's copy is behind
+      if (skip(id)) { waiting.add(id); continue; }
+      let base = here.card;
+      if (order === 'older') base = card;
+      else if (order === 'both') {
+        // Changed apart: both are kept, each second card with the annotation its copy had.
+        if (firstOf(here, there) === there) { await keepSecond(here, true); base = card; }
+        else await keepSecond(there, false);
+      }
+      const next = { ...base, margin: m.text };
+      const stamp = { ...m.stamp };
+      // Two annotations brought together are a new version of the annotation, made on this phone.
+      if (m.how === 'merged' || m.how === 'both') stamp[phone.device] = (stamp[phone.device] || 0) + 1;
+      if (Object.keys(stamp).length) next.marginStamp = stamp; else delete next.marginStamp;
+      if (m.at) next.marginAt = m.at; else delete next.marginAt;
+      await take(next, here.card);
+      n.down++;
+    }
+    // Two data files for one card (two phones wrote it at once): both were brought in above; the older file stays, the rest go.
+    if (!waiting.has(id)) for (const f of files.slice(1)) if (!f.gone) { await drive.trash(f.id); f.gone = true; }
   }
 
-  // ---------- 2. send up what this phone has ----------
-  const send = async (folder, name, body, type, props, had) => {
-    if (had) {
-      if (had.props?.sha === props.sha && had.name === name) return false;
-      await drive.update(had.id, { name, body, type, props });
-    } else await drive.create(folder, name, body, type, props);
-    return true;
-  };
-  const readables = new Map([...remote.readable.values()].filter(f => f.props?.card).map(f => [f.props.card, f]));
-  const bare = k => k.replace(/\.md$/, '');
-  const taken = new Set([...remote.readable.keys()].map(bare));
-  let i = 0;
-  for (const d of mine.values()) {
-    onProgress(`sending up… ${++i} of ${mine.size}`);
-    const id = d.card.id, name = `${id}.json`;
+  // ---------- 4. send up what this phone has ----------
+  const where = (d, keep) => {
+    const out = new Map();
     for (const m of d.media) {
-      const there = remote.media.has(m.name);
-      const up = !!m.blob && !there && !removed.has(m.sha) && (m.kind !== 'audio' || keepAudio(d.card));
-      if (m.kind === 'audio' && !there && !up) d.where.set(m.id, { file: null, here: false, note: removed.has(m.sha) ? 'not kept' : 'kept on the phone only' });
-      if (!up) continue;
-      await drive.create('media', m.name, m.blob, m.type || 'application/octet-stream', { sha: m.sha, card: id, kind: m.kind });
-      remote.media.set(m.name, { name: m.name, props: { sha: m.sha, card: id, kind: m.kind }, size: m.blob.size });
+      const f = mediaBySha.get(m.sha);
+      out.set(m.id, f ? { id: f.id } : { note: removed.has(m.sha) ? 'not kept' : m.kind === 'audio' && !keep ? 'kept on the phone only' : 'not in your Drive yet' });
+    }
+    return out;
+  };
+  // Second cards go first, so a copy that lost its place is in Drive before the copy that took it is written over it.
+  i = 0;
+  for (const d of [...mine.values()].sort((a, b) => (b.card.copyOf ? 1 : 0) - (a.card.copyOf ? 1 : 0))) {
+    const id = d.card.id, main = (dataOf.get(id) || []).find(f => !f.gone);
+    if (waiting.has(id) || (main && main.props.sha === d.sha)) continue;
+    onProgress(`sending up… ${++i}`);
+    const month = monthOf(d.card.createdAt), keep = keepAudio(d.card);
+    const counts = { audio: 0, photo: 0 };
+    for (const m of d.media) {
+      counts[m.kind]++;
+      if (mediaBySha.has(m.sha) || !m.blob || removed.has(m.sha) || (m.kind === 'audio' && !keep)) continue;
+      const f = await drive.create(`${month}/media`, mediaName(d.card, m.kind, counts[m.kind], extOf(m.mime)), m.blob, m.mime || 'application/octet-stream',
+        { nowness: 'media', sha: m.sha, card: id, kind: m.kind });
+      mediaBySha.set(m.sha, f);
+      remote.media.push(f);
       n.mediaUp++;
     }
-    if (await send('cards', name, d.text, 'application/json', { sha: d.sha }, remote.cards.get(name))) n.up++;
-    if (d.card.margin || remote.annotations.has(name)) await send('annotations', name, d.note, 'application/json', { sha: d.noteSha }, remote.annotations.get(name));
-    const had = readables.get(id);
-    if (had) taken.delete(bare(had.name));
-    const md = readable(d.card, d.where), mdName = readableName(d.card, taken).slice('readable/'.length);
-    await send('readable', mdName, md, 'text/markdown', { sha: await shaOf(md), card: id }, had);
+    const props = { nowness: 'card', card: id, sha: d.sha };
+    if (main) Object.assign(main, await drive.update(main.id, { body: d.text, type: 'application/json', props }));
+    else dataOf.set(id, [await drive.create(`data/${month}`, `${id}.json`, d.text, 'application/json', props)]);
+    n.up++;
   }
 
-  // ---------- 3. cards deleted on this phone: a record goes up, and their files go to Drive's trash ----------
-  const used = new Set([...mine.values()].flatMap(d => d.media.map(m => m.sha)));
-  for (const d of deletedHere.values()) {
-    const name = `${d.id}.json`;
-    if (remote.deleted.has(name)) continue;
-    await drive.create('deleted', name, stable({ id: d.id, at: d.at, device: d.device || '' }), 'application/json', { at: String(d.at), device: d.device || '' });
-    for (const f of [remote.cards.get(name), remote.annotations.get(name), readables.get(d.id)]) if (f) { await drive.trash(f.id); n.removed++; }
-    for (const [k, f] of remote.media) if (f.id && f.props?.card === d.id && !used.has(f.props.sha)) { await drive.trash(f.id); remote.media.delete(k); n.removed++; }
+  // ---------- 5. the card files people read ----------
+  // Written for every card whose copy here is the one in Drive. A print someone edited in Drive is set aside and a fresh one made.
+  const taken = new Set(remote.print.map(f => f.name.replace(/\.md$/, '')));
+  for (const d of mine.values()) {
+    const id = d.card.id, main = (dataOf.get(id) || []).find(f => !f.gone);
+    if (!main || main.props.sha !== d.sha) continue;
+    const prints = printsOf.get(id) || [];
+    let ours = null;
+    for (const p of prints) {
+      const edited = p.props.md5 && p.md5 !== p.props.md5;
+      if (edited) {
+        await drive.rename(p.id, { name: p.name.replace(/\.md$/, '') + ' (edited in Drive).md', props: { nowness: 'edited', card: id } });
+        remote.edited.push({ ...p, props: { nowness: 'edited', card: id } });
+        n.editedNow++;
+      } else if (!ours) ours = p;
+      else await drive.trash(p.id);   // a second untouched print (two phones wrote at once)
+    }
+    // `of` is the fingerprint of what the print says, previews left out. Previews are only made when the print is written,
+    // so two phones whose previews differ by a few bytes never rewrite each other's print.
+    const links = where(d, keepAudio(d.card));
+    const of = md5(printOf(d.card, (kind, item) => links.get(item.id), { locale }));
+    // The app names the file after the card's first words, and renames it as they change, but only while the file still
+    // has the name the app gave it (`named` is that name's MD5). A file someone renamed in Drive keeps their name.
+    const theirs = ours && ours.props.named !== md5(ours.name);
+    if (ours && !theirs) taken.delete(ours.name.replace(/\.md$/, ''));
+    const name = theirs ? ours.name : printName(d.card, taken) + '.md';
+    if (ours && ours.props.of === of && ours.name === name) continue;
+    // Each photo that is in Drive is shown as a small preview placed inside the file, linked to the photo itself.
+    // (Drive's Markdown view shows no picture from a Drive link; checked 2026-12-20.) A photo this phone cannot make a preview of is a plain link.
+    for (const p of d.card.photos || []) {
+      const at = links.get(p.id);
+      if (at?.id) at.preview = await phone.preview?.(p.id) || null;
+    }
+    const md = printOf(d.card, (kind, item) => links.get(item.id), { locale }), sum = md5(md);
+    // The MD5 of what is written goes with it in the same request, so a later edit in Drive shows as a difference.
+    const props = { nowness: 'print', card: id, md5: sum, of, ...(theirs ? {} : { named: md5(name) }) };
+    const f = ours ? await drive.update(ours.id, { name, body: md, type: MD, props }) : await drive.create(monthOf(d.card.createdAt), name, md, MD, props);
+    // Drive's own fingerprint should be the same. If it ever is not, Drive's is recorded, so the print is not taken for an edit.
+    if (f.md5 && f.md5 !== sum) await drive.rename(f.id, { props: { md5: f.md5 } });
+    n.prints++;
   }
-  n.drive = tally(remote.media, mine.size);
+
+  // ---------- 6. cards deleted on this phone: a record goes up, and their files go to Drive's trash ----------
+  const used = new Set([...mine.values()].flatMap(d => d.media.map(m => m.sha)));
+  const deletedThere = new Set(remote.deleted.map(f => f.props.card));
+  for (const d of deletedHere.values()) {
+    if (deletedThere.has(d.id)) continue;
+    await drive.create('data/deleted', `${d.id}.json`, stable({ id: d.id, at: d.at, device: d.device || '' }), 'application/json',
+      { nowness: 'deleted', card: d.id, at: String(d.at), device: d.device || '' });
+    for (const f of [...(dataOf.get(d.id) || []), ...(printsOf.get(d.id) || [])]) if (!f.gone) { await drive.trash(f.id); f.gone = true; n.removed++; }
+    for (const f of remote.media) if (!f.gone && f.props.card === d.id && !used.has(f.props.sha)) { await drive.trash(f.id); f.gone = true; n.removed++; }
+  }
+
+  n.drive = tally(remote.media.filter(f => !f.gone), mine.size);
+  n.edited = [...new Set(remote.edited.map(f => f.props.card).filter(id => mine.has(id)))];
   return n;
 }
 
 function tally(media, cards) {
   const t = { photos: 0, photoBytes: 0, recordings: 0, recordingBytes: 0, cards };
-  for (const f of media.values()) {
+  for (const f of media) {
     const audio = f.props?.kind === 'audio';
     t[audio ? 'recordings' : 'photos']++;
     t[audio ? 'recordingBytes' : 'photoBytes'] += Number(f.size) || 0;
@@ -179,13 +298,17 @@ function tally(media, cards) {
 export async function freeUp(drive, { pick, go = false, onProgress = () => {} }) {
   const remote = await drive.list();
   const out = { count: 0, bytes: 0 };
-  const files = [...remote.media.values()].filter(f => f.props?.kind === 'audio' && f.props.card && pick(f.props.card));
+  const have = new Set(remote.removed.map(f => f.props.sha));
+  const files = remote.media.filter(f => f.props.kind === 'audio' && f.props.card && pick(f.props.card));
   for (const f of files) {
     out.count++; out.bytes += Number(f.size) || 0;
     if (!go) continue;
     onProgress(`removing recordings… ${out.count} of ${files.length}`);
-    const sha = shaIn(f.name), name = `${sha}.json`;
-    if (!remote.removed.has(name)) await drive.create('removed', name, stable({ sha256: sha, card: f.props.card, at: Date.now() }), 'application/json', { card: f.props.card });
+    const sha = f.props.sha;
+    if (!have.has(sha)) {
+      await drive.create('data/removed', `${sha}.json`, stable({ sha256: sha, card: f.props.card, at: Date.now() }), 'application/json', { nowness: 'removed', sha, card: f.props.card });
+      have.add(sha);
+    }
     await drive.trash(f.id);
   }
   return out;
