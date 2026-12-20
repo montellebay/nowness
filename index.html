@@ -165,9 +165,10 @@
       <h3 class="sub">AI API</h3>
       <label class="field">Claude API key, for reading the words in photos <input id="optKey" type="password" autocomplete="off" placeholder="sk-ant-…"></label>
       <p class="small">Lets Nowness read the words in a photo, when you ask. The key stays on this phone and goes only to Anthropic.</p>
-      <h3 class="sub">recording log</h3>
-      <p class="small">What the microphone, the recorder and live words reported in the last few talks. Copy it and send it when talking goes wrong. It holds no words you said, and it stays on this phone.</p>
-      <div class="actions"><button type="button" id="logCopy" class="pill">copy the log</button><button type="button" id="logClear" class="link small">clear the log</button></div>
+      <h3 class="sub">for developers</h3>
+      <label class="row"><input type="checkbox" id="optLog"> keep a log</label>
+      <p class="small">Writes down what the microphone, the recorder and live words do in each talk, to send with a bug report. It holds no words you said, and it stays on this phone until you send it.</p>
+      <div class="actions"><button type="button" id="bugOpen" class="pill">send a bug report</button><button type="button" id="logCopy" class="link small">copy the log</button><button type="button" id="logClear" class="link small">clear the log</button></div>
       <p id="logLine" class="small" role="status"></p>
       <textarea id="logText" class="logtext" readonly hidden></textarea>
     </details>
@@ -175,6 +176,17 @@
     <div class="actions">
       <button value="close" class="pill strong">close</button>
     </div>
+  </form>
+</dialog>
+
+<dialog id="bugSheet" class="sheet">
+  <form method="dialog">
+    <h2>send a bug report</h2>
+    <label class="field">what went wrong <textarea id="bugNote" rows="5" maxlength="4000" placeholder="what you did, and what happened"></textarea></label>
+    <label class="row small"><input type="checkbox" id="bugLog" checked> <span id="bugLogLabel">include the log</span></label>
+    <p class="small">Goes to the people who make Nowness, with the app version and phone type. If you are signed in with Google, your email goes with it so we can answer.</p>
+    <p id="bugLine" class="small" role="status"></p>
+    <div class="actions"><button type="button" id="bugSend" class="pill strong">send</button><button value="close" class="pill">close</button></div>
   </form>
 </dialog>
 
