@@ -946,7 +946,7 @@ function openSettings() {
   $('optLive').checked = settings.live;
   const known = LANGS.map(l => l[0]);
   $('optLangs').innerHTML = LANGS.map(([code, name]) =>
-    `<label class="row"><input type="checkbox" value="${code}" ${settings.langs.includes(code) ? 'checked' : ''}> ${esc(name)}</label>`).join('');
+    `<label class="row"><input type="checkbox" value="${code}" ${settings.langs.includes(code) ? 'checked' : ''}> <span lang="${code}">${esc(name)}</span></label>`).join('');
   $('optLangOther').value = settings.langs.filter(l => !known.includes(l)).join(', ');
   $('optKey').value = settings.key;
   $('optKeepAudio').value = settings.keepAudio;
