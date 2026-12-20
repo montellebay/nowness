@@ -13,7 +13,7 @@ const write = v => { try { v ? localStorage.setItem(KEY, JSON.stringify(v)) : lo
 // Coming back from Google: the server sends the browser here with the outcome after #. Take it, and tidy the address.
 const OUTCOMES = {
   cancelled: 'Sign-in was cancelled.',
-  nodrive: 'Not signed in: the Google Drive box was not ticked. Try again and leave it ticked.',
+  nodrive: 'Not signed in: a Google Drive box was not ticked. Try again and leave both ticked.',
   failed: 'Sign-in did not work. Please try again.',
 };
 export let justConnected = false, refused = '';
@@ -43,7 +43,9 @@ export async function pass() {
   if (r.status === 401) {
     held = { token: '', until: 0 };
     write({ ...read(), on: false });
-    throw new SignedOut('sign in again');
+    // The server says why: signed out, or (after Nowness began keeping its data in Drive's hidden app folder) a permission to renew.
+    const why = (await r.json().catch(() => null))?.message;
+    throw new SignedOut(typeof why === 'string' && why ? why : 'Please sign in again.');
   }
   if (!r.ok) throw new Error(`the Nowness server answered ${r.status}`);
   const t = await r.json();

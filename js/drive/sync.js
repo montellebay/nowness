@@ -2,9 +2,17 @@
 //
 //   Nowness/2026-12/<day> <time> <first words>.md        the card, to read (a print made by the app; never read back)
 //   Nowness/2026-12/media/<day> <time> clip 1.webm        recordings and photos, never changed once written
-//   Nowness/app data (please leave as is)/2026-12/<id>.json   the card as the app keeps it: what the app trusts
-//   Nowness/app data (please leave as is)/deleted/<id>.json   a card deleted on purpose: no content, so it is not brought back
-//   Nowness/app data (please leave as is)/removed/<sha>.json  a recording removed on purpose to free space
+//   hidden app folder: <id>.json        the card as the app keeps it: what the app trusts
+//   hidden app folder: deleted <id>.json   a card deleted on purpose: no content, so it is not brought back
+//   hidden app folder: removed <sha>.json  a recording removed on purpose to free space
+//
+// The hidden app folder is Drive's appDataFolder: only Nowness sees it, so the person's Drive, its activity and its
+// suggestions show only the cards to read, the photos and the recordings. Files there cannot be trashed, only deleted.
+// Data files kept in the person's Drive by earlier versions (Nowness/app data (please leave as is)/…) are read like
+// hidden ones, moved to the hidden folder, and then put in Drive's trash; the emptied folder is renamed "old app data (moved, safe to delete)".
+//
+// The card on screen is left alone until it is put away: its card file (.md) is written at the first sync after that,
+// so a card being written does not rewrite a file in the person's Drive again and again.
 //
 // Versions (js/versions.js): the card itself and its annotation each carry their own version, one counter per phone.
 //   The card itself: a newer copy replaces an older one. Two copies changed apart are both kept: the one changed later keeps
@@ -72,28 +80,31 @@ function cardFrom(text, id) {
 }
 
 // One sync, both ways.
-//   drive: { list(), create(path, name, body, type, props), update(id, { name, body, type, props }), rename(id, { name, props }),
-//            read(id), trash(id) }  (js/drive/drive.js)
+//   drive: { list(), create(path, name, body, type, props), createHidden(name, body, type, props), update(id, { name, body, type, props }),
+//            rename(id, { name, props }), read(id), trash(id), remove(id), markOldFolder() }  (js/drive/drive.js)
 //   phone: { device (this phone's short code), cards(), deleted(), preview(photoId) (a small picture as a data: URL, or null), media(kind, id), remember(kind, id, marks), removeAsRecorded(record),
 //            store: { putCard(card) (as is, no new version), putMedia(kind, id, blob, sha256), deleteMedia(kind, id),
 //                     letGo(kind, id, sha256) (drop the file, keep its fingerprint) } }
-//   skip(id): true for a card that must not be changed now (the one on screen). It is still sent up when it is simply newer
-//             than the copy in Drive; anything else about it waits until it is put away.
+//   skip(id): true for a card that must not be changed now (the one on screen). Its data is still sent up when it is simply
+//             newer than the copy in Drive; anything else about it, its card file included, waits until it is put away.
 //   keepAudio(card): false for a card whose recordings stay on the phone. Photos and words always go.
 // Resolves with what it did: counts, `drive` (how much of Nowness is in Drive), and `edited` (ids of cards that have a copy edited in Drive).
 export async function sync(drive, phone, { skip = () => false, keepAudio = () => true, onProgress = () => {}, locale } = {}) {
-  const n = { down: 0, mediaDown: 0, up: 0, mediaUp: 0, gone: 0, removed: 0, freed: 0, both: 0, prints: 0, editedNow: 0 };
+  const n = { moved: 0, down: 0, mediaDown: 0, up: 0, mediaUp: 0, gone: 0, removed: 0, freed: 0, both: 0, prints: 0, editedNow: 0 };
   onProgress('looking in your Drive');
   const remote = await drive.list();
-  const dataOf = group(remote.card, f => safeId(f.props.card) && f.props.card);
+  const old = remote.old || { card: [], deleted: [], removed: [] };
+  for (const f of [...old.card, ...old.deleted, ...old.removed]) f.old = true;
+  // Hidden files first, so a card's first file is its hidden one when it has one.
+  const dataOf = group([...remote.card, ...old.card], f => safeId(f.props.card) && f.props.card);
   const printsOf = group(remote.print, f => f.props.card);
   const mediaBySha = new Map();
   for (const f of remote.media) if (f.props.sha && !mediaBySha.has(f.props.sha)) mediaBySha.set(f.props.sha, f);
-  const removed = new Set(remote.removed.map(f => f.props.sha).filter(Boolean));
+  const removed = new Set([...remote.removed, ...old.removed].map(f => f.props.sha).filter(Boolean));
 
   // ---------- 1. cards deleted on other phones ----------
   const deletedHere = new Map((await phone.deleted()).map(d => [d.id, d]));
-  for (const f of remote.deleted) {
+  for (const f of [...remote.deleted, ...old.deleted]) {
     const id = f.props.card;
     if (!safeId(id) || deletedHere.has(id) || skip(id)) continue;
     const rec = { id, at: Number(f.props.at) || Date.now(), device: String(f.props.device || '') };
@@ -146,7 +157,8 @@ export async function sync(drive, phone, { skip = () => false, keepAudio = () =>
   };
 
   // ---------- 3. bring in what other phones changed ----------
-  const waiting = new Set();   // cards on screen that Drive's copy would change: nothing is decided about them now
+  const waiting = new Set();
+  let keptOld = false;   // cards on screen that Drive's copy would change: nothing is decided about them now
   let i = 0;
   for (const [id, files] of dataOf) {
     if (deletedHere.has(id)) continue;
@@ -160,6 +172,7 @@ export async function sync(drive, phone, { skip = () => false, keepAudio = () =>
         // A data file that no longer reads as a card: set aside, never used. A phone that holds the card sends it again.
         await drive.rename(f.id, { name: `${f.name} (not readable)`, props: { nowness: 'unreadable' } });
         f.gone = true;
+        if (f.old) keptOld = true;   // it stays in the old folder, so that folder is not called safe to delete
         continue;
       }
       if (!here) { await take(card); n.down++; continue; }
@@ -188,8 +201,9 @@ export async function sync(drive, phone, { skip = () => false, keepAudio = () =>
       await take(next, here.card);
       n.down++;
     }
-    // Two data files for one card (two phones wrote it at once): both were brought in above; the older file stays, the rest go.
-    if (!waiting.has(id)) for (const f of files.slice(1)) if (!f.gone) { await drive.trash(f.id); f.gone = true; }
+    // Two hidden data files for one card (two phones wrote it at once): both were brought in above; the older stays, the rest
+    // are deleted. Old files from the person's Drive are left to the move below, once the card is in the hidden folder.
+    if (!waiting.has(id)) for (const f of files.filter(f => !f.old && !f.gone).slice(1)) { await drive.remove(f.id); f.gone = true; }
   }
 
   // ---------- 4. send up what this phone has ----------
@@ -204,7 +218,7 @@ export async function sync(drive, phone, { skip = () => false, keepAudio = () =>
   // Second cards go first, so a copy that lost its place is in Drive before the copy that took it is written over it.
   i = 0;
   for (const d of [...mine.values()].sort((a, b) => (b.card.copyOf ? 1 : 0) - (a.card.copyOf ? 1 : 0))) {
-    const id = d.card.id, main = (dataOf.get(id) || []).find(f => !f.gone);
+    const id = d.card.id, main = (dataOf.get(id) || []).find(f => !f.gone && !f.old);
     if (waiting.has(id) || (main && main.props.sha === d.sha)) continue;
     onProgress(`sending up… ${++i}`);
     const month = monthOf(d.card.createdAt), keep = keepAudio(d.card);
@@ -220,16 +234,33 @@ export async function sync(drive, phone, { skip = () => false, keepAudio = () =>
     }
     const props = { nowness: 'card', card: id, sha: d.sha };
     if (main) Object.assign(main, await drive.update(main.id, { body: d.text, type: 'application/json', props }));
-    else dataOf.set(id, [await drive.create(`data/${month}`, `${id}.json`, d.text, 'application/json', props)]);
+    else dataOf.set(id, [await drive.createHidden(`${id}.json`, d.text, 'application/json', props), ...(dataOf.get(id) || [])]);
     n.up++;
   }
 
+  // ---------- 4b. data files still in the person's Drive from before: into the trash once the hidden folder has the card ----------
+  for (const [id, files] of dataOf) {
+    if (waiting.has(id) || deletedHere.has(id)) continue;   // a deleted card's files go in 6
+    const main = files.find(f => !f.gone && !f.old), here = mine.get(id);
+    if (!main || !here || main.props.sha !== here.sha) continue;
+    for (const f of files) if (f.old && !f.gone) { await drive.trash(f.id); f.gone = true; n.moved++; }
+  }
+  for (const [kind, key, name] of [['deleted', 'card', 'deleted'], ['removed', 'sha', 'removed']]) {
+    const have = new Set(remote[kind].map(f => f.props[key]));
+    for (const f of old[kind]) {
+      if (!have.has(f.props[key])) {
+        remote[kind].push(await drive.createHidden(`${name} ${f.props[key]}.json`, await (await drive.read(f.id)).text(), 'application/json', { ...f.props }));
+        have.add(f.props[key]);
+      }
+      await drive.trash(f.id); f.gone = true; n.moved++;
+    }
+  }
   // ---------- 5. the card files people read ----------
   // Written for every card whose copy here is the one in Drive. A print someone edited in Drive is set aside and a fresh one made.
   const taken = new Set(remote.print.map(f => f.name.replace(/\.md$/, '')));
   for (const d of mine.values()) {
-    const id = d.card.id, main = (dataOf.get(id) || []).find(f => !f.gone);
-    if (!main || main.props.sha !== d.sha) continue;
+    const id = d.card.id, main = (dataOf.get(id) || []).find(f => !f.gone && !f.old);
+    if (!main || main.props.sha !== d.sha || skip(id)) continue;
     const prints = printsOf.get(id) || [];
     let ours = null;
     for (const p of prints) {
@@ -266,16 +297,25 @@ export async function sync(drive, phone, { skip = () => false, keepAudio = () =>
     n.prints++;
   }
 
-  // ---------- 6. cards deleted on this phone: a record goes up, and their files go to Drive's trash ----------
+  // ---------- 6. cards deleted on this phone: a record goes up; the card file, photos and recordings go to Drive's trash, its data file is deleted ----------
   const used = new Set([...mine.values()].flatMap(d => d.media.map(m => m.sha)));
   const deletedThere = new Set(remote.deleted.map(f => f.props.card));
   for (const d of deletedHere.values()) {
-    if (deletedThere.has(d.id)) continue;
-    await drive.create('data/deleted', `${d.id}.json`, stable({ id: d.id, at: d.at, device: d.device || '' }), 'application/json',
+    if (deletedThere.has(d.id)) {
+      // Deleted before (here or on another phone), so its files went then; a data file left in the person's Drive from before moves to the trash.
+      for (const f of dataOf.get(d.id) || []) if (f.old && !f.gone) { await drive.trash(f.id); f.gone = true; n.moved++; }
+      continue;
+    }
+    await drive.createHidden(`deleted ${d.id}.json`, stable({ id: d.id, at: d.at, device: d.device || '' }), 'application/json',
       { nowness: 'deleted', card: d.id, at: String(d.at), device: d.device || '' });
-    for (const f of [...(dataOf.get(d.id) || []), ...(printsOf.get(d.id) || [])]) if (!f.gone) { await drive.trash(f.id); f.gone = true; n.removed++; }
+    for (const f of dataOf.get(d.id) || []) if (!f.gone) { await (f.old ? drive.trash(f.id) : drive.remove(f.id)); f.gone = true; n.removed++; }
+    for (const f of printsOf.get(d.id) || []) if (!f.gone) { await drive.trash(f.id); f.gone = true; n.removed++; }
     for (const f of remote.media) if (!f.gone && f.props.card === d.id && !used.has(f.props.sha)) { await drive.trash(f.id); f.gone = true; n.removed++; }
   }
+
+  // Every old data file has moved: the folder they were in is renamed, so the person knows it can go.
+  const hadOld = old.card.length + old.deleted.length + old.removed.length > 0;
+  if (hadOld && !keptOld && [...old.card, ...old.deleted, ...old.removed].every(f => f.gone) && await drive.markOldFolder()) n.moved++;
 
   n.drive = tally(remote.media.filter(f => !f.gone), mine.size);
   n.edited = [...new Set(remote.edited.map(f => f.props.card).filter(id => mine.has(id)))];
@@ -298,7 +338,7 @@ function tally(media, cards) {
 export async function freeUp(drive, { pick, go = false, onProgress = () => {} }) {
   const remote = await drive.list();
   const out = { count: 0, bytes: 0 };
-  const have = new Set(remote.removed.map(f => f.props.sha));
+  const have = new Set([...remote.removed, ...(remote.old?.removed || [])].map(f => f.props.sha));
   const files = remote.media.filter(f => f.props.kind === 'audio' && f.props.card && pick(f.props.card));
   for (const f of files) {
     out.count++; out.bytes += Number(f.size) || 0;
@@ -306,7 +346,7 @@ export async function freeUp(drive, { pick, go = false, onProgress = () => {} })
     onProgress(`removing recordings… ${out.count} of ${files.length}`);
     const sha = f.props.sha;
     if (!have.has(sha)) {
-      await drive.create('data/removed', `${sha}.json`, stable({ sha256: sha, card: f.props.card, at: Date.now() }), 'application/json', { nowness: 'removed', sha, card: f.props.card });
+      await drive.createHidden(`removed ${sha}.json`, stable({ sha256: sha, card: f.props.card, at: Date.now() }), 'application/json', { nowness: 'removed', sha, card: f.props.card });
       have.add(sha);
     }
     await drive.trash(f.id);

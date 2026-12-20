@@ -1,6 +1,6 @@
 # Nowness data format (v1)
 
-Everything lives on the phone in IndexedDB (`nowness` database), and in the person's Google Drive once they sign in ([DRIVE.md](DRIVE.md)): there each card is one data file with the fields below (format `nowness-card/1`, without `updatedAt`), each recording and photo carrying `sha256` and `bytes`. An export (settings → export) holds the same fields for every exported card in `cards.json` (format `nowness-export/1`). Manual backup packs (`nowness-pack/1`) were removed in 2026.12.20.
+Everything lives on the phone in IndexedDB (`nowness` database), and in the person's Google Drive once they sign in ([DRIVE.md](DRIVE.md)): there each card is one data file, in Drive's hidden app folder, with the fields below (format `nowness-card/1`, without `updatedAt`), each recording and photo carrying `sha256` and `bytes`. An export (settings → export) holds the same fields for every exported card in `cards.json` (format `nowness-export/1`). Manual backup packs (`nowness-pack/1`) were removed in 2026.12.20.
 
 The shape below is also the old **export everything** file (`nowness/1`), which the app no longer writes or reads.
 

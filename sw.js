@@ -1,5 +1,5 @@
 // Keeps the app shell on the phone so it opens instantly and offline.
-const CACHE = 'nowness-2026.12.20.3';
+const CACHE = 'nowness-2026.12.20.4';
 const SHELL = ['./', 'index.html', 'styles.css', 'js/main.js', 'js/db.js', 'js/session.js', 'js/sky.js', 'js/templates.js', 'js/vibes.js', 'js/maker.js', 'js/camera.js', 'js/claude.js', 'js/export/ui.js', 'js/export/build.js', 'js/format.js', 'js/zip.js', 'js/drive/ui.js', 'js/drive/sync.js', 'js/drive/drive.js', 'js/drive/auth.js', 'js/drive/print.js', 'js/drive/md5.js', 'js/versions.js', 'js/vendor/anthropic-sdk.js', 'js/version.js',
   'manifest.webmanifest', 'icons/icon.svg', 'icons/icon-192.png'];
 

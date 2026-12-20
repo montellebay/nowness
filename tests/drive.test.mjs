@@ -5,7 +5,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { sync, freeUp, FORMAT } from '../js/drive/sync.js';
-import { KINDS } from '../js/drive/drive.js';
+import { SHOWN, HIDDEN } from '../js/drive/drive.js';
 import { bump, bodyOf } from '../js/versions.js';
 import { printOf, partsOf } from '../js/drive/print.js';
 
@@ -15,11 +15,17 @@ const MONTH = '2026-12';
 const md5 = async blob => createHash('md5').update(Buffer.from(await blob.arrayBuffer())).digest('hex');
 
 class FakeDrive {
-  constructor() { this.files = new Map(); this.n = 0; this.calls = { create: 0, update: 0, rename: 0, read: 0, trash: 0 }; }
+  constructor() { this.files = new Map(); this.n = 0; this.calls = { create: 0, update: 0, rename: 0, read: 0, trash: 0, remove: 0 }; this.oldFolder = null; }
   async shape(f) { return { id: f.id, name: f.name, props: { ...f.props }, type: f.type, size: String(f.blob.size), md5: f.md5, created: f.created }; }
+  // Hidden files have the path 'hidden'; as in Drive, a kind kept hidden is listed apart from the same kind in the person's Drive.
   async list() {
-    const out = Object.fromEntries(KINDS.map(k => [k, []]));
-    for (const f of this.files.values()) if (!f.trashed && out[f.props.nowness]) out[f.props.nowness].push(await this.shape(f));
+    const out = { ...Object.fromEntries([...SHOWN, ...HIDDEN].map(k => [k, []])), old: Object.fromEntries(HIDDEN.map(k => [k, []])) };
+    for (const f of this.files.values()) {
+      if (f.trashed) continue;
+      const k = f.props.nowness, hidden = f.path === 'hidden';
+      if (SHOWN.includes(k) && !hidden) out[k].push(await this.shape(f));
+      else if (HIDDEN.includes(k)) (hidden ? out : out.old)[k].push(await this.shape(f));
+    }
     return out;
   }
   async put(f, body, type) { f.blob = body instanceof Blob ? body : new Blob([body], { type }); f.type = type; f.md5 = await md5(f.blob); }
@@ -31,6 +37,9 @@ class FakeDrive {
     this.files.set(id, f);
     return this.shape(f);
   }
+  async createHidden(name, body, type, props) { return this.create('hidden', name, body, type, props); }
+  async remove(id) { this.calls.remove++; if (this.files.get(id).path !== 'hidden') throw new Error('remove is only for hidden files'); this.files.delete(id); }
+  async markOldFolder() { if (this.oldFolder === 'moved') return false; this.oldFolder = 'moved'; return true; }
   async update(id, { name, body, type, props }) {
     this.calls.update++;
     const f = this.files.get(id);
@@ -47,7 +56,7 @@ class FakeDrive {
     return this.shape(f);
   }
   async read(id) { this.calls.read++; return this.files.get(id).blob; }
-  async trash(id) { this.calls.trash++; this.files.get(id).trashed = true; }
+  async trash(id) { this.calls.trash++; const f = this.files.get(id); if (f.path === 'hidden') throw new Error('Files within the Application Data folder cannot be trashed.'); f.trashed = true; }
   // for the tests
   live(kind) { return [...this.files.values()].filter(f => !f.trashed && f.props.nowness === kind); }
   of(kind, card) { return this.live(kind).filter(f => f.props.card === card); }
@@ -106,7 +115,7 @@ test('cards, recordings and photos reach a second phone, in month folders with r
   assert.equal(up.mediaUp, 2);
   assert.equal(up.prints, 2);
   const data = drive.of('card', 'c1')[0];
-  assert.equal(data.path, `data/${MONTH}`);
+  assert.equal(data.path, 'hidden');   // Drive's hidden app folder
   assert.equal(data.name, 'c1.json');
   assert.equal(JSON.parse(await data.blob.text()).format, FORMAT);
   const print = drive.of('print', 'c1')[0];
@@ -164,7 +173,7 @@ test('a second sync with nothing new sends and fetches nothing', async () => {
   await both(drive, a, b);
   drive.reset();
   const again = [await sync(drive, a), await sync(drive, b)];
-  assert.deepEqual(drive.calls, { create: 0, update: 0, rename: 0, read: 0, trash: 0 });
+  assert.deepEqual(drive.calls, { create: 0, update: 0, rename: 0, read: 0, trash: 0, remove: 0 });
   for (const n of again) assert.equal(n.up + n.down + n.mediaUp + n.mediaDown + n.prints, 0);
   assert.equal(a.previews, 1); assert.equal(b.previews, undefined);   // a preview is made only when a card file is written
   assert.match(await drive.text('print', 'c0'), /\[!\[photo 1\]\(data:image\/jpeg;base64,aaaac0p\)\]\(https:/);
@@ -219,7 +228,7 @@ test('a card changed on two phones while apart: both versions are kept, the late
   assert.match(await drive.text('print', [...a.cardMap.keys()].sort()[1]), /Changed on another phone at the same time/);
   drive.reset();
   await both(drive, a, b);
-  assert.deepEqual(drive.calls, { create: 0, update: 0, rename: 0, read: 0, trash: 0 });
+  assert.deepEqual(drive.calls, { create: 0, update: 0, rename: 0, read: 0, trash: 0, remove: 0 });
 });
 
 test('words changed on one phone and the annotation on another: one card with both changes, no second card', async () => {
@@ -237,7 +246,7 @@ test('words changed on one phone and the annotation on another: one card with bo
   assert.equal(drive.live('card').length, 1);
   drive.reset();
   await both(drive, a, b);
-  assert.deepEqual(drive.calls, { create: 0, update: 0, rename: 0, read: 0, trash: 0 });
+  assert.deepEqual(drive.calls, { create: 0, update: 0, rename: 0, read: 0, trash: 0, remove: 0 });
 });
 
 test('annotations changed on two phones while apart: both notes stay in the one annotation, tags combined', async () => {
@@ -254,7 +263,7 @@ test('annotations changed on two phones while apart: both notes stay in the one 
   assert.deepEqual(a.cardMap.get('c1').marginStamp, b.cardMap.get('c1').marginStamp);
   drive.reset();
   await both(drive, a, b);
-  assert.deepEqual(drive.calls, { create: 0, update: 0, rename: 0, read: 0, trash: 0 });
+  assert.deepEqual(drive.calls, { create: 0, update: 0, rename: 0, read: 0, trash: 0, remove: 0 });
 });
 
 test('the same, when the phone that changed it later syncs first', async () => {
@@ -308,7 +317,7 @@ test('a deleted card leaves every phone, and its files go to Drive\'s trash', as
   const n = await sync(drive, a);
   assert.equal(n.removed, 3);   // data file, card file, recording
   assert.equal(drive.live('deleted').length, 1);
-  assert.equal(drive.live('deleted')[0].path, 'data/deleted');
+  assert.equal(drive.live('deleted')[0].path, 'hidden');
   assert.equal(drive.live('card').length, 1);
   assert.equal(drive.live('media').length, 0);
   const m = await sync(drive, b);
@@ -358,7 +367,7 @@ test('a card file moved or renamed in Drive stays where it was put and is still 
   f.path = 'somewhere else'; f.name = 'my name for it.md';
   drive.reset();
   await sync(drive, a);
-  assert.deepEqual(drive.calls, { create: 0, update: 0, rename: 0, read: 0, trash: 0 });   // a move or rename alone changes nothing
+  assert.deepEqual(drive.calls, { create: 0, update: 0, rename: 0, read: 0, trash: 0, remove: 0 });   // a move or rename alone changes nothing
   a.change('c1', c => { c.text = 'the lake at dusk'; });
   await sync(drive, a);
   assert.equal(drive.of('print', 'c1').length, 1);
@@ -401,7 +410,7 @@ test('two data files for one card (two phones wrote at once): both are brought i
   const copy = JSON.parse(await first.blob.text());
   copy.text = 'one, newer'; copy.v = { aaaa: 2 }; copy.changedAt = T0 + 1;
   const text = JSON.stringify(copy);
-  await drive.create(`data/${MONTH}`, 'c1.json', text, 'application/json', { nowness: 'card', card: 'c1', sha: 'other' });
+  await drive.createHidden('c1.json', text, 'application/json', { nowness: 'card', card: 'c1', sha: 'other' });
   await sync(drive, b);
   assert.equal(b.cardMap.get('c1').text, 'one, newer');
   assert.deepEqual(drive.of('card', 'c1').map(f => f.id), [first.id]);
@@ -441,7 +450,7 @@ test('free up space: counted first, then recordings leave Drive and every phone,
   assert.deepEqual(await freeUp(drive, { pick, go: true }), { count: 1, bytes: 9 });
   assert.equal(drive.live('media').length, 2);
   assert.equal(drive.live('removed').length, 1);
-  assert.equal(drive.live('removed')[0].path, 'data/removed');
+  assert.equal(drive.live('removed')[0].path, 'hidden');
   const na = await sync(drive, a), nb = await sync(drive, b);
   assert.equal(na.freed, 1); assert.equal(nb.freed, 1);
   for (const p of [a, b]) {
@@ -460,4 +469,87 @@ test('free up space: counted first, then recordings leave Drive and every phone,
   const nc = await sync(drive, c);
   assert.equal(nc.freed, 1); assert.equal(nc.mediaUp, 0);
   assert.equal(drive.live('media').length, 2);
+});
+
+test('data files kept in the person\'s Drive by the earlier version move to the hidden folder; the old ones go to the trash', async () => {
+  const drive = new FakeDrive(), a = new Phone('aaaa'), b = new Phone('bbbb');
+  a.add('c1', T0, { text: 'kept before', photo: 'pic' });
+  a.add('c2', T0 + 1, { text: 'deleted before' });
+  await sync(drive, a);
+  // Make Drive look as the earlier version left it: data files in Nowness/app data/…, nothing hidden.
+  for (const f of drive.files.values()) if (f.path === 'hidden') f.path = f.props.nowness === 'card' ? `data/${MONTH}` : `data/${f.props.nowness}`;
+  a.remove('c2', T0 + 5);
+  await sync(drive, a);
+  // c2 deleted on a: its old data file goes to the trash, a hidden record goes up.
+  assert.deepEqual(drive.live('deleted').map(f => f.path), ['hidden']);
+  assert.deepEqual(drive.live('card').map(f => [f.props.card, f.path]), [['c1', 'hidden']]);
+  const trashed = [...drive.files.values()].filter(f => f.trashed && f.path.startsWith('data/'));
+  assert.equal(trashed.length, 2);
+  assert.equal(drive.oldFolder, 'moved');
+  // A second phone sees only the hidden files and gets everything.
+  await sync(drive, b);
+  assert.equal(b.cardMap.get('c1').text, 'kept before');
+  assert.ok(b.mediaMap.get('c1p')?.blob);
+  assert.ok(!b.cardMap.has('c2'));
+  drive.reset();
+  await both(drive, a, b);
+  assert.deepEqual(drive.calls, { create: 0, update: 0, rename: 0, read: 0, trash: 0, remove: 0 });
+});
+
+test('an old data file another phone wrote is brought in before it moves', async () => {
+  const drive = new FakeDrive(), a = new Phone('aaaa'), b = new Phone('bbbb');
+  a.add('c1', T0, { text: 'first words' });
+  await both(drive, a, b);
+  // b, still on the earlier version, changed the card and wrote its data file in the person's Drive.
+  b.change('c1', c => { c.text = 'changed on b'; });
+  for (const f of drive.files.values()) if (f.path === 'hidden') drive.files.delete(f.id);
+  const copy = { format: FORMAT, ...b.cardMap.get('c1') }; delete copy.updatedAt;
+  await drive.create(`data/${MONTH}`, 'c1.json', JSON.stringify(copy), 'application/json', { nowness: 'card', card: 'c1', sha: 'b' });
+  await sync(drive, a);
+  assert.equal(a.cardMap.get('c1').text, 'changed on b');
+  assert.deepEqual(drive.live('card').map(f => f.path), ['hidden']);
+  assert.match(await drive.text('print', 'c1'), /changed on b/);
+});
+
+test('an old data file of the card on screen waits until it is put away', async () => {
+  const drive = new FakeDrive(), a = new Phone('aaaa'), b = new Phone('bbbb');
+  b.add('c1', T0, { text: 'from b' });
+  await sync(drive, b);
+  for (const f of drive.files.values()) if (f.path === 'hidden') f.path = `data/${MONTH}`;
+  await sync(drive, a, { skip: id => id === 'c1' });
+  assert.ok(!a.cardMap.has('c1'));
+  assert.deepEqual(drive.live('card').map(f => f.path), [`data/${MONTH}`]);
+  assert.equal(drive.oldFolder, null);
+  await sync(drive, a);
+  assert.equal(a.cardMap.get('c1').text, 'from b');
+  assert.deepEqual(drive.live('card').map(f => f.path), ['hidden']);
+  assert.equal(drive.oldFolder, 'moved');
+});
+
+test('the card on screen: its data goes to the hidden folder, but its card file waits until it is put away', async () => {
+  const drive = new FakeDrive(), a = new Phone('aaaa');
+  a.add('c1', T0, { text: 'being written' });
+  await sync(drive, a, { skip: id => id === 'c1' });
+  assert.equal(drive.of('card', 'c1').length, 1);
+  assert.equal(drive.of('print', 'c1').length, 0);
+  a.change('c1', c => { c.text = 'being written, more'; });
+  drive.reset();
+  await sync(drive, a, { skip: id => id === 'c1' });
+  assert.deepEqual(drive.calls, { create: 0, update: 1, rename: 0, read: 1, trash: 0, remove: 0 });   // Drive's copy read to compare, then only the hidden data file written
+  await sync(drive, a);   // put away
+  assert.match(await drive.text('print', 'c1'), /being written, more/);
+});
+
+test('a deleted card: its hidden data file is deleted (it cannot be trashed), its card file and photos go to the trash', async () => {
+  const drive = new FakeDrive(), a = new Phone('aaaa');
+  a.add('c1', T0, { text: 'bye', photo: 'pic' });
+  await sync(drive, a);
+  const data = drive.of('card', 'c1')[0].id, print = drive.of('print', 'c1')[0].id;
+  a.remove('c1', T0 + 5);
+  drive.reset();
+  await sync(drive, a);
+  assert.ok(!drive.files.has(data));
+  assert.ok(drive.files.get(print).trashed);
+  assert.equal(drive.calls.remove, 1);
+  assert.equal(drive.live('media').length, 0);
 });

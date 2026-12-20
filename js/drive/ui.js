@@ -77,7 +77,7 @@ export function renderDrive() {
 
 const said = n => [n.down && `${n.down} in`, n.up && `${n.up} out`, n.both && `${plural(n.both, 'card')} changed on two phones at once, both kept`,
   (n.mediaUp + n.mediaDown) && (n.mediaUp + n.mediaDown === 1 ? '1 recording or photo' : `${n.mediaUp + n.mediaDown} recordings and photos`),
-  (n.gone + n.removed) && 'deletes passed on', n.freed && `${plural(n.freed, 'recording')} let go`]
+  (n.gone + n.removed) && 'deletes passed on', n.moved && 'app data moved out of sight', n.freed && `${plural(n.freed, 'recording')} let go`]
   .filter(Boolean).join(', ') || 'nothing new';
 
 export async function syncNow() {
@@ -95,7 +95,7 @@ export async function syncNow() {
     } catch (e) {
       // Drive refusing a pass is not being signed out: the pass is dropped and the next sync asks the server for a new one.
       if (e instanceof AuthError) auth.dropPass();
-      note = e instanceof auth.SignedOut ? 'please sign in again' : e instanceof AuthError ? 'sync stopped: Google Drive refused the pass. The next sync asks for a new one.' : 'sync stopped: ' + (e?.message || e);
+      note = e instanceof auth.SignedOut ? e.message : e instanceof AuthError ? 'sync stopped: Google Drive refused the pass. The next sync asks for a new one.' : 'sync stopped: ' + (e?.message || e);
     } finally { running = null; progress = ''; renderDrive(); }
   })();
   return running;
