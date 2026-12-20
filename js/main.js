@@ -953,7 +953,6 @@ function openSettings() {
   settingsSummaries();
   renderDrive();
   renderPhone();
-  $('phWrap').open = !$('drConnect').hidden;   // not signed in: this phone is the only copy, so it is shown
   $('settings').showModal();
 }
 // Sync and storage → on this phone: what this phone itself holds, counted from its own storage.
@@ -963,14 +962,17 @@ async function renderPhone() {
   try {
     const p = await db.phoneSizes();
     const files = (f, one, many) => count(f.count, one, many) + (f.count ? ', ' + mb(f.bytes) : '');
-    let line = `${count(p.cards, 'card')} · ${files(p.photos, 'photo or video', 'photos and videos')} · ${files(p.audio, 'recording')}.`;
+    $('phLine').textContent = `On this phone: ${count(p.cards, 'card')} · ${files(p.photos, 'photo or video', 'photos and videos')} · ${files(p.audio, 'recording')}.`;
     // Whether the browser has promised not to clear this app's storage by itself when the phone runs low on space.
     const kept = await navigator.storage?.persisted?.();
-    if (kept === true) line += ' The browser keeps them even if the phone runs low on space.';
-    if (kept === false) line += ' The browser may clear them if the phone runs low on space.';
-    $('phLine').textContent = line;
+    const on = $('drConnect').hidden;   // signed in to Google Drive
+    $('phRisk').textContent = 'Kept inside the app, not in a folder you can open. '
+      + (on ? 'Google Drive holds the copy that keeps them safe.'
+        : `No backup: if the phone is lost${kept === false ? ', runs low on space,' : ''} or the browser's data is cleared, the cards can be lost. Sign in above to keep a copy.`);
   } catch (e) { $('phLine').textContent = 'Could not read this phone\'s storage: ' + (e?.message || e); }
 }
+// Signing out while settings are open changes what the phone part says.
+new MutationObserver(() => renderPhone()).observe($('drConnect'), { attributes: true, attributeFilter: ['hidden'] });
 $('exOpen').onclick = () => { refreshExport(); $('exportSheet').showModal(); };
 // What each folded group shows on its one line.
 const pickedLangs = () => [...new Set([...[...$('optLangs').querySelectorAll('input:checked')].map(i => i.value), ...$('optLangOther').value.split(/[,\s]+/).map(s => s.trim()).filter(Boolean)])];

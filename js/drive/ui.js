@@ -55,7 +55,7 @@ export const editedInDrive = id => (auth.state().edited || []).includes(id);
 
 export function renderDrive() {
   const s = auth.state();
-  const line = !s.on ? 'Your cards go to your own Drive. Nowness only sees the files it makes there.'
+  const line = !s.on ? 'Sync keeps a copy of your cards in your own Drive, and brings them to your other phones. Nowness only sees the files it makes there.'
     : running ? progress || 'syncing…'
     : `${s.email || 'Google Drive'} · ${s.at ? 'synced ' + ago(s.at) : 'signed in'}${s.last ? ' · ' + s.last : ''}`;
   $('drLine').textContent = line + (note ? ' · ' + note : '');
@@ -64,10 +64,10 @@ export function renderDrive() {
   $('drSync').disabled = !!running;
   $('drOff').hidden = !s.on;
   $('drAll').hidden = !s.on;
-  $('sumDrive').textContent = s.on ? 'Google Drive' : 'not signed in';
+  $('sumDrive').textContent = s.on ? 'Google Drive' : 'this phone only';
   // storage
   const d = s.drive;
-  $('stLine').textContent = !s.on ? 'Until then, cards are only on this phone.'
+  $('stLine').textContent = !s.on ? ''
     : !d ? 'Shown after the first sync.'
     : `In your Drive: ${plural(d.cards, 'card')} · ${plural(d.photos, 'photo')}, ${size(d.photoBytes)} · ${plural(d.recordings, 'recording')}, ${size(d.recordingBytes)}.`
       + (s.used ? ` Your Google storage: ${size(s.used)}${s.limit ? ' of ' + size(s.limit) : ''} used.` : '');

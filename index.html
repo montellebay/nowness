@@ -126,7 +126,8 @@
     </details>
     <!-- Sync and storage together: where cards are kept. Google Drive (sync, what is in Drive, recordings kept there) and this phone. -->
     <details class="sec" name="settings">
-      <summary><b>sync to Google Drive</b><span id="sumDrive" class="small">not signed in</span><i class="tag">safe, and on all your phones.</i></summary>
+      <summary><b>data</b><span id="sumDrive" class="small">this phone only</span><i class="tag">where your cards are kept.</i></summary>
+      <h3 class="sub">Google Drive</h3>
       <p id="drLine" class="small" role="status"></p>
       <div class="actions">
         <button type="button" id="drConnect" class="pill strong">sign in with Google</button>
@@ -144,8 +145,10 @@
       <p class="small">Words and photos always go. Affects new recordings only.</p>
       <div class="actions"><button type="button" id="stFree" class="pill" hidden>free up space</button></div>
       <p class="small"><button type="button" id="drAll" class="link small" hidden>disconnect Nowness from Google on every phone</button></p>
-      <!-- What this phone holds. Open by itself while not signed in (the phone is then the only copy); one tap away after. -->
-      <details id="phWrap" class="inner"><summary>on this phone</summary><p id="phLine" class="small" role="status"></p></details>
+      <!-- What this phone itself holds, shown the same way as what is in Drive, and what it means to have no other copy. -->
+      <h3 class="sub">this phone</h3>
+      <p id="phLine" class="small" role="status"></p>
+      <p id="phRisk" class="small"></p>
     </details>
     <!-- Export is one button; its choices open in their own sheet. -->
     <div class="sec secrow"><button type="button" id="exOpen" class="rowbtn"><b>export</b><span class="small"></span><i class="tag">a zip of your cards.</i></button></div>
