@@ -1,15 +1,15 @@
 # Nowness
 
-A calm, audio-first place to think out loud on your phone. The app opens on a card that has already begun, under the sky colour of the hour. Tap the sun and talk; tap it again to rest. Your raw voice is always kept, the words appear as you speak, and afterwards you can play it back, tap any phrase to hear it, and fix the words in place.
+A calm, audio-first place to think out loud on your phone. The app opens on a card that has already begun, under the sky colour of the hour. Tap "talk" and speak; tap the square to end the clip. Your raw voice is always kept, the words appear as you speak, and afterwards you can play it back, tap any phrase to hear it, and fix the words in place.
 
 It is a static web app (no build step, no server). Data stays on the phone in IndexedDB; you back it up yourself, as plain zip files you save wherever you like.
 
 ## What it does now
 
-- **One card, always in view.** Blank, the card is just the light. Touch the sun to speak, touch it again to rest; each stretch of talking joins the bottom of the same card, so what you already said stays on screen. "save" puts the card away and returns to the cover, where every new card starts. The app always opens on the cover; a card left open in the last half hour is one touch away there. A card left untouched for 24 hours seals by itself: from then on only its annotation can change. Empty cards are never kept.
+- **One card, always in view.** Blank, the card is just the vibe's picture and its prompt, with one bar at the foot: photo · talk · write. While you talk, the middle of the bar says "listening" beside a small light that moves with your voice (it only shows the state; it is not a button), and a square ends the clip. No timer runs while you talk; a clip's length shows on its player. Each clip joins the bottom of the same card, so what you already said stays on screen. "save" puts the card away and returns to the cover, where every new card starts. The app always opens on the cover; a card left open in the last half hour is one touch away there. A card left untouched for 24 hours seals by itself: from then on only its annotation can change. Empty cards are never kept.
 - **Live words** via the phone's own speech service (Web Speech API). Best effort: if the phone can't do it, the recording still happens. Your raw audio is always kept.
 - **Continue from a card.** A sealed card has "new from here": a new card that points back to it and holds only what is new. While you build it, the earlier cards in the chain sit above it, dimmed, to scroll back through.
-- **Photos like a blog post.** "photo" opens a camera inside the app. Mid-talk, the recording keeps going and what you say next lands below the photo; when not talking, the photo simply joins the card, and speaking starts only when you touch the light.
+- **Photos like a blog post.** "photo" opens a camera inside the app. Mid-talk, a photo ends the clip first and the photo lands below it; talking starts again only when you tap "talk".
 - **Read the words in a photo** (optional): with your Claude API key in settings, "read the words" on a card or a photo asks Claude to write out the text it sees (中文 and English). Only on request; the words are kept beside the photo as their own layer.
 - **Languages**: pick the languages you speak in settings; a chip switches the live words (for example English and 中文), even mid-talk.
 - **On the card**: tap a phrase to hear it from there, "edit" to type or correct the words, annotation, "delete".
@@ -40,6 +40,6 @@ The now screen shows the version with a **refresh** link. Refresh clears the cac
 
 ## Templates
 
-The art style is separate from the app. `js/templates.js` holds each template: colours, wording and, for the painted ones, its paintings in `art/`. Sky is the default and is drawn by code. Each painted template has two pictures: `<id>-cover.jpg`, the full painting shown while the card is blank, and `<id>-card.jpg`, a quieter painting of the same place behind the words; `<id>-thumb.jpg` is the picker tile. In the app they are called vibes; the picker is the middle link at the foot of the screen. Button words are the same in every built-in vibe (`PLAIN`); only the title, the prompt under the light, the colours and the light (`sun`, `glow`) change. To add one, add the three images and an entry to `TEMPLATES`.
+The art style is separate from the app. `js/templates.js` holds each template: colours, wording and, for the painted ones, its paintings in `art/`. Sky is the default and is drawn by code. Each painted template has two pictures: `<id>-cover.jpg`, the full painting shown while the card is blank, and `<id>-card.jpg`, a quieter painting of the same place behind the words; `<id>-thumb.jpg` is the picker tile. In the app they are called vibes; the picker is the middle link at the foot of the screen. Button words are the same in every built-in vibe (`PLAIN`); only the title, the prompt on a blank card, the colours and the light (`sun`, `glow`) change. To add one, add the three images and an entry to `TEMPLATES`.
 
 People can also make their own vibe on the phone (vibes → make your own: their own pictures, colours, lettering and every word), keep it offline, save it as a file, and share it. Shared vibes reach everyone through `community/` after approval: see [docs/COMMUNITY.md](docs/COMMUNITY.md).

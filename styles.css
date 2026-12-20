@@ -111,18 +111,25 @@ body.sealed .ending { margin-top: 0; }
 .actions { display: flex; gap: 10px; flex-wrap: wrap; }
 .note { text-align: center; flex: none; }
 
-/* The light and its two companions. Blank: the light fills the card. Otherwise it waits at the foot. */
-.stage {
-  flex: none; display: grid; align-items: center; justify-items: center; gap: 6px 16px;
-  grid-template-columns: 1fr auto 1fr; grid-template-areas: "left sun right" "hint hint hint" "settle settle settle";
-}
-.ending { grid-area: settle; display: flex; gap: 12px; margin-top: 4px; }
-#leftBtn, #rightBtn { min-width: 104px; }
-#leftBtn { grid-area: left; justify-self: end; }
-#rightBtn { grid-area: right; justify-self: start; }
-.hint { grid-area: hint; margin: 0; font: var(--display-style) var(--display-weight) calc(18px * var(--display-scale))/1.3 var(--display); text-transform: var(--display-case); color: var(--soft); text-align: center; font-variant-numeric: tabular-nums; }
+/* The foot of the card: the prompt (blank card only), then one bar: photo · talk · write.
+   While talking the bar is photo · listening · the square. The light only shows the state; it is never a button by itself. */
+.stage { flex: none; display: flex; flex-direction: column; align-items: center; gap: 10px; }
+.bar { display: flex; align-items: center; justify-content: center; gap: 10px; width: 100%; }
+.bar .pill { min-width: 88px; }
+.pill.talk { display: inline-flex; align-items: center; justify-content: center; gap: 10px; min-width: 124px; padding-left: 14px; }
+.talk .sun { --size: 24px; animation: none; }
+/* The small light keeps a fine edge so it reads on pale pictures and white buttons too. */
+.bar .sun .core { width: 56%; height: 56%; opacity: 1; outline: 1px solid color-mix(in srgb, var(--ink) 24%, transparent); }
+.bar .sun::before, .bar .sun::after { border-color: color-mix(in srgb, var(--sun) 65%, var(--ink)) !important; }
+.listen { display: inline-flex; align-items: center; justify-content: center; gap: 12px; margin: 0; min-width: 124px; min-height: 44px; padding: 0 6px;
+  font: var(--display-style) var(--display-weight) calc(19px * var(--display-scale))/1 var(--display); text-transform: var(--display-case); color: var(--soft); }
+.listen .sun { --size: 28px; position: relative; }
+.bar .pill.stop { min-width: 0; width: 48px; padding: 0; display: grid; place-items: center; }
+.stop .square { width: 14px; height: 14px; border-radius: 3px; background: var(--ink); }
+.ending { display: flex; gap: 12px; margin-top: 2px; }
+.hint { margin: 0; font: var(--display-style) var(--display-weight) calc(18px * var(--display-scale))/1.3 var(--display); text-transform: var(--display-case); color: var(--soft); text-align: center; font-variant-numeric: tabular-nums; }
 .sun {
-  grid-area: sun; --size: 84px;
+  --size: 24px; flex: none;
   width: var(--size); height: var(--size); border-radius: 50%; border: 0; padding: 0;
   background: radial-gradient(circle at 50% 50%, var(--sun) 0 52%, color-mix(in srgb, var(--sun) 40%, transparent) 64%, transparent 71%);
   color: inherit; display: grid; place-items: center;
@@ -130,7 +137,7 @@ body.sealed .ending { margin-top: 0; }
   transition: transform .12s linear, width .5s, height .5s;
   animation: breathe 7s ease-in-out infinite;
 }
-.sun .core { width: 46%; height: 46%; border-radius: 50%; background: var(--sun); box-shadow: 0 0 60px 20px var(--sun); opacity: .5; transition: opacity .6s; }
+.sun .core { width: 46%; height: 46%; border-radius: 50%; background: var(--sun); box-shadow: 0 0 calc(var(--size) * .5) calc(var(--size) * .12) var(--sun); opacity: .5; transition: opacity .6s; }
 @keyframes breathe { 50% { filter: brightness(1.06); scale: 1.04; } }
 body.listening .sun { animation: none; position: relative; }
 body.listening .sun .core { opacity: 1; animation: glowing 3.6s ease-in-out infinite; }
@@ -144,9 +151,9 @@ body.listening .sun::before, body.listening .sun::after {
 body.listening .sun::after { animation-delay: 1.8s; }
 @keyframes ripple { 0% { transform: scale(.92); opacity: 0; } 12% { opacity: .7; } 100% { transform: scale(2.05); opacity: 0; } }
 @keyframes glowing { 50% { filter: brightness(1.12); transform: scale(1.1); } }
-body.blank .stage { flex: 1; align-content: center; gap: 22px 14px; grid-template-columns: 1fr 1fr; grid-template-areas: "sun sun" "hint hint" "left right"; }
-body.blank .sun { --size: min(58vw, 260px); }
-body.blank .hint { font-size: calc(25px * var(--display-scale)); }
+/* A blank card: no big light. The prompt rests in the open sky, the bar waits at the foot. */
+body.blank .stage { flex: 1; }
+body.blank .hint { margin-block: auto; font-size: calc(25px * var(--display-scale)); }
 
 /* On the cover: the way back to a card left open a little while ago. */
 .resume { flex: none; margin: 0; text-align: center; }
@@ -253,14 +260,14 @@ html[data-paint='1'] .when h1, html[data-paint='1'] .hint { text-shadow: 0 0 10p
 html[data-paint='1'] .pill { background: color-mix(in srgb, #fff 58%, transparent); -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px); }
 /* The light takes the colour of each painting, and glows only as much as the painting can hold. */
 html[data-paint='1'] .sun { background: radial-gradient(circle at 50% 50%, color-mix(in srgb, var(--sun) calc(var(--glow, .7) * 100%), transparent) 0 50%, color-mix(in srgb, var(--sun) calc(var(--glow, .7) * 40%), transparent) 62%, transparent 70%); }
-html[data-paint='1'] .sun .core { background: var(--sun); box-shadow: 0 0 calc(30px * var(--glow, .7)) calc(10px * var(--glow, .7)) var(--sun); opacity: calc(.5 + var(--glow, .7) * .4); }
-html[data-paint='1'] body.listening .sun .core { opacity: 1; box-shadow: 0 0 36px 12px var(--sun); }
+html[data-paint='1'] .sun .core { background: var(--sun); box-shadow: 0 0 calc(var(--size) * .4 * var(--glow, .7)) calc(var(--size) * .1 * var(--glow, .7)) var(--sun); opacity: calc(.5 + var(--glow, .7) * .4); }
+html[data-paint='1'] body.listening .sun .core { opacity: 1; box-shadow: 0 0 calc(var(--size) * .5) calc(var(--size) * .15) var(--sun); }
 /* A soft band of the painting's own paper under the bottom links, so they read on any picture. */
 html[data-paint='1'] .scene::after { content: ''; position: absolute; left: 0; right: 0; bottom: 0; height: calc(env(safe-area-inset-bottom) + 110px); background: linear-gradient(transparent, var(--band, color-mix(in srgb, var(--bottom) 88%, transparent)) 55%); transition: background .9s; }
 html[data-paint='1'] .foot .link { color: var(--ink); }
 /* On a cover the painting is the picture: the light waits low, under it, rather than covering it. */
-html[data-paint='1'] body.blank .stage { align-content: end; gap: 14px; padding-bottom: 6px; }
-html[data-paint='1'] body.blank .sun { --size: 96px; }
+html[data-paint='1'] body.blank .stage { gap: 14px; padding-bottom: 6px; }
+html[data-paint='1'] body.blank .hint { margin-block: auto 4px; }
 
 .tpls { display: grid; grid-auto-rows: max-content; gap: 8px; max-height: 56dvh; overflow-y: auto; }
 .tpl { display: grid; grid-template-columns: 56px minmax(0, 1fr); gap: 2px 14px; align-items: center; text-align: left; border: 1px solid var(--faint); border-radius: 16px; background: none; padding: 8px 12px 8px 8px; min-height: 72px; }
@@ -351,6 +358,7 @@ body.making .scene { opacity: .14; }
 .mk-face { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; padding: 14% 7% 5%; gap: 4%; text-align: center; }
 .mk-t { margin: 0; font: var(--p-style) 400 calc(1.9em * var(--p-scale))/1.08 var(--p-font); text-shadow: 0 0 8px color-mix(in srgb, var(--p-bottom) 80%, transparent); }
 .mk-t.small { font-size: calc(1.2em * var(--p-scale)); opacity: .75; align-self: start; text-align: left; }
+.mk-t + .mk-c { margin-top: auto; }
 .mk-c { margin: 0; font: var(--p-style) 400 calc(1em * var(--p-scale))/1.2 var(--p-font); opacity: .8; }
 .mk-sun { width: 34%; aspect-ratio: 1; border-radius: 50%; flex: none;
   background: radial-gradient(circle, var(--p-sun) 0 30%, color-mix(in srgb, var(--p-sun) calc(var(--p-glow) * 60%), transparent) 50%, transparent 70%); }

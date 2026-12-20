@@ -54,10 +54,16 @@
   <p id="note" class="small note" hidden></p>
 
   <section class="stage">
-    <button id="leftBtn" class="pill">photo</button>
-    <button id="sun" class="sun" aria-label="Speak"><span class="core"></span></button>
-    <button id="rightBtn" class="pill">write</button>
     <p id="hint" class="hint">touch the light</p>
+    <!-- One bar: photo, talk, write. While talking, the middle shows that it is listening (a light that moves
+         with the voice, not a button) and the square beside it ends this clip. No word ever flips meaning. -->
+    <div class="bar">
+      <button id="photoBtn" class="pill">photo</button>
+      <button id="talkBtn" class="pill talk"><span id="sun" class="sun" aria-hidden="true"><span class="core"></span></span><span id="talkWord">talk</span></button>
+      <p id="listen" class="listen" role="status" hidden><span class="sun" aria-hidden="true"><span class="core"></span></span><span id="listenWord">listening</span></p>
+      <button id="writeBtn" class="pill">write</button>
+      <button id="stopBtn" class="pill stop" aria-label="end this clip" title="end this clip" hidden><span class="square"></span></button>
+    </div>
     <div id="ending" class="ending" hidden>
       <button id="forgetBtn" class="pill">delete</button>
       <button id="continueBtn" class="pill" hidden>new from here</button>
@@ -97,7 +103,6 @@
     <details class="sec" name="settings" open>
       <summary><b>speaking</b><span id="sumSpeak" class="small"></span></summary>
       <label class="row"><input type="checkbox" id="optLive" checked> show words while I speak</label>
-      <label class="row"><input type="checkbox" id="optClock"> show how long I've been talking</label>
       <p class="small">Live words use your phone's own speech service (on Android, Google; on iPhone, Apple). Your recording itself never leaves this phone unless you back it up somewhere yourself.</p>
     </details>
     <details class="sec" name="settings">

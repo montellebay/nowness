@@ -20,7 +20,7 @@ const LANGS = [
 const chipName = code => ({ en: 'English', zh: '中文', ja: '日本語', ko: '한국어', es: 'Español', fr: 'Français' }[code.split('-')[0]] || code);
 
 const SKEY = 'nowness.settings';
-const settings = Object.assign({ live: true, clock: false, lang: '', langs: null, key: '', template: 'sky', keepAudio: 'all' }, safeJSON(localStorage.getItem(SKEY)));
+const settings = Object.assign({ live: true, lang: '', langs: null, key: '', template: 'sky', keepAudio: 'all' }, safeJSON(localStorage.getItem(SKEY)));
 if (!Array.isArray(settings.langs)) settings.langs = [...new Set([settings.lang || 'en-US', 'en-US', 'zh-CN'])];
 if (!settings.langs.includes(settings.lang)) settings.lang = settings.langs[0];
 function safeJSON(s) { try { return JSON.parse(s) || {}; } catch { return {}; } }
@@ -274,28 +274,30 @@ function render() {
   $('readBtn').hidden = !unread || reading || shut;
   $('readBtn').textContent = unread > 1 ? `read the words in ${unread} photos` : 'read the words in the photo';
 
-  // The three controls around the light.
-  $('leftBtn').textContent = on ? T.w.rest : fresh ? T.w.photo : T.w.keepGoing;
-  $('rightBtn').textContent = on || !fresh ? T.w.photo : T.w.write;
-  for (const id of ['leftBtn', 'rightBtn', 'sun', 'hint']) $(id).hidden = shut;
+  // The bar: photo · talk · write. While talking: photo · "listening" (not a button) · the square that ends this clip.
+  $('photoBtn').textContent = T.w.photo;
+  $('talkWord').textContent = T.w.talk;
+  $('writeBtn').textContent = T.w.write;
+  $('photoBtn').hidden = shut;
+  $('talkBtn').hidden = $('writeBtn').hidden = shut || on;
+  $('listen').hidden = $('stopBtn').hidden = shut || !on;
+  $('stopBtn').disabled = stopping;   // the clip is being put away
   $('langChip').hidden = shut;   // nothing more is spoken into a sealed card
   $('settleBtn').textContent = shut ? 'close' : T.w.settle;
   $('forgetBtn').textContent = T.w.letGo;
   $('earlierBtn').textContent = T.w.earlier;
   $('ending').hidden = on || fresh;
   $('continueBtn').hidden = !shut;
-  $('sun').setAttribute('aria-label', on ? 'Rest' : 'Speak');
   renderHint();
   renderResume();
   $('foot').hidden = on;
 }
 
+// The prompt shows only on an empty card. While talking, the bar says "listening"; while a clip is put away, "resting".
 function renderHint() {
-  const on = !!listening;
-  $('hint').textContent = on
-    ? T.w.listening + (settings.clock ? ' · ' + mmss(listening.now()) : '')
-    : stopping ? T.w.resting
-    : isEmpty(card) && !writing ? say(T.call) : T.w.resting;
+  $('hint').textContent = say(T.call);
+  $('hint').hidden = !isEmpty(card) || writing || !!listening || stopping || db.isSealed(card);
+  $('listenWord').textContent = stopping ? T.w.resting : T.w.listening;
 }
 
 function renderWords() {
@@ -322,7 +324,6 @@ function tick() {
   sealIfDue();
 }
 setInterval(tick, 30000);
-setInterval(() => { if (listening && settings.clock) renderHint(); }, 1000);
 
 function renderLang() {
   const chip = $('langChip');
@@ -375,7 +376,7 @@ async function beginTalk() {
     await l.start();
   } catch (e) {
     showNote(e?.name === 'NotAllowedError'
-      ? 'The microphone needs your yes. Allow it for this site, then touch the light again.'
+      ? 'The microphone needs your yes. Allow it for this site, then tap talk again.'
       : 'Could not reach the microphone on this device.', 8000);
     return false;
   }
@@ -409,6 +410,7 @@ async function finish() {
   const seq = nextSeq();   // before anything else: a photo that ended this recording comes after it
   try {
     listening = null;
+    render();   // the bar says "resting" and the square waits while the last words come in
     const out = await l.stop();
     document.documentElement.style.setProperty('--level', 0);
     if (out && out.duration >= 400) {
@@ -428,7 +430,8 @@ async function finish() {
   toEnd(false);
 }
 
-$('sun').onclick = () => stopping ? null : listening ? finish() : begin();
+$('talkBtn').onclick = () => stopping || listening ? null : begin();
+$('stopBtn').onclick = () => stopping || !listening ? null : finish();
 
 // ---------- photos ----------
 async function storePhoto(blob, extra) {
@@ -512,10 +515,9 @@ $('lbRead').onclick = () => { const p = shown; $('lightbox').close(); if (p) rea
 
 $('loose').onclick = e => { const b = e.target.closest('[data-photo-id]'); if (b) showPhoto(b.dataset.photoId); };
 
-// ---------- the controls around the light ----------
-const isBlank = () => isEmpty(card) && !writing && !listening;
-$('leftBtn').onclick = () => stopping ? null : listening ? finish() : isBlank() ? photo() : begin();
-$('rightBtn').onclick = () => stopping ? null : isBlank() ? write() : photo();
+// ---------- the bar ----------
+$('photoBtn').onclick = () => stopping ? null : photo();   // while talking, a photo ends the clip first
+$('writeBtn').onclick = () => stopping || listening ? null : write();
 $('settleBtn').onclick = settle;
 // Continue: a new card that points back to this one. It holds only what is new; the earlier card stays as it was.
 $('continueBtn').onclick = () => {
@@ -795,7 +797,6 @@ $('earlierBack').onclick = () => go('now');
 // ---------- settings ----------
 $('settingsBtn').onclick = () => {
   $('optLive').checked = settings.live;
-  $('optClock').checked = settings.clock;
   const known = LANGS.map(l => l[0]);
   $('optLangs').innerHTML = LANGS.map(([code, name]) =>
     `<label class="row"><input type="checkbox" value="${code}" ${settings.langs.includes(code) ? 'checked' : ''}> ${esc(name)}</label>`).join('');
@@ -810,7 +811,7 @@ $('settingsBtn').onclick = () => {
 // What each folded group shows on its one line.
 const pickedLangs = () => [...new Set([...[...$('optLangs').querySelectorAll('input:checked')].map(i => i.value), ...$('optLangOther').value.split(/[,\s]+/).map(s => s.trim()).filter(Boolean)])];
 function settingsSummaries() {
-  $('sumSpeak').textContent = [$('optLive').checked ? 'live words' : 'no live words', $('optClock').checked ? 'timer' : ''].filter(Boolean).join(' · ');
+  $('sumSpeak').textContent = $('optLive').checked ? 'live words' : 'no live words';
   const names = pickedLangs().map(code => LANGS.find(l => l[0] === code)?.[1].split(' (')[0] || code);
   $('sumLangs').textContent = names.join(', ') || 'none picked';
   $('sumAI').textContent = $('optKey').value.trim() ? 'Claude key added' : 'no key';
@@ -818,7 +819,6 @@ function settingsSummaries() {
 $('settings').addEventListener('input', settingsSummaries);
 $('settings').addEventListener('close', () => {
   settings.live = $('optLive').checked;
-  settings.clock = $('optClock').checked;
   settings.langs = pickedLangs();
   if (!settings.langs.length) settings.langs = [navigator.language || 'en-US'];
   if (!settings.langs.includes(settings.lang)) settings.lang = settings.langs[0];
