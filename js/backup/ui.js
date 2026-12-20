@@ -213,7 +213,7 @@ async function showPlan() {
   show('rsGo', !rs.check && !p.nothing);
 }
 const store = {
-  putCard: c => db.putCardAsIs(c), deleteCard: id => db.removeCardOnly(id), hasCard: async id => !!(await db.getCard(id)),
+  putCard: c => db.putRestored(c), deleteCard: id => db.removeCardOnly(id), hasCard: async id => !!(await db.getCard(id)),
   putMedia: (kind, id, blob, sha) => db.putMedia(kind, id, blob, sha), deleteMedia: (kind, id) => db.deleteMedia(kind, id),
   forget: id => db.forgetDeleted(id), unforget: d => db.putDeleted(d), bumpMargin: c => db.stampMarginOf(c), saveUndo: u => db.putUndo(u),
 };

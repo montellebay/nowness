@@ -1,11 +1,19 @@
 // A small Google Drive client: just what sync needs, on the person's own access token.
 // With the drive.file permission Nowness sees only the files it made itself, nothing else in their Drive.
+//
+// Every file and folder Nowness makes carries a mark in Drive's appProperties (`nowness`: what it is), and files carry the
+// card they belong to. Nowness finds its files by these marks, never by name or place, so renaming or moving them breaks nothing.
 const API = 'https://www.googleapis.com/drive/v3', UP = 'https://www.googleapis.com/upload/drive/v3';
 const FOLDER = 'application/vnd.google-apps.folder';
 const SMALL = 4.5e6;   // above this, a resumable upload
-import { FOLDERS } from './sync.js';
+const FIELDS = 'id,name,appProperties,size,mimeType,md5Checksum,createdTime';
+export const KINDS = ['card', 'print', 'edited', 'media', 'deleted', 'removed'];
+export const DATA = 'app data (please leave as is)';
 
 export class AuthError extends Error {}
+
+const byAge = (a, b) => (a.created || '').localeCompare(b.created || '') || a.id.localeCompare(b.id);
+const shape = x => ({ id: x.id, name: x.name, props: x.appProperties || {}, type: x.mimeType, size: x.size, md5: x.md5Checksum, created: x.createdTime });
 
 export function googleDrive(token) {
   async function call(url, opts = {}) {
@@ -16,47 +24,55 @@ export function googleDrive(token) {
   }
   const json = async (url, opts) => (await call(url, opts)).json();
   const q = s => encodeURIComponent(s);
-  async function find(query, fields = 'id,name,appProperties,size,mimeType') {
+  async function find(query) {
     const out = [];
     let page = '';
     do {
-      const r = await json(`${API}/files?q=${q(query)}&fields=${q(`nextPageToken,files(${fields})`)}&pageSize=1000&spaces=drive${page ? '&pageToken=' + q(page) : ''}`);
-      out.push(...r.files);
+      const r = await json(`${API}/files?q=${q(query)}&fields=${q(`nextPageToken,files(${FIELDS})`)}&pageSize=1000&spaces=drive${page ? '&pageToken=' + q(page) : ''}`);
+      out.push(...r.files.map(shape));
       page = r.nextPageToken;
     } while (page);
-    return out;
+    return out.sort(byAge);
   }
+  const marked = (key, value) => `appProperties has { key='${key}' and value='${value}' } and trashed=false`;
   async function upload(method, url, meta, body, type) {
     const blob = body instanceof Blob ? body : new Blob([body], { type });
+    const fields = 'fields=' + q(FIELDS);
     if (blob.size <= SMALL) {
       const b = 'nowness' + Math.random().toString(36).slice(2);
       const parts = [`--${b}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${JSON.stringify(meta)}\r\n--${b}\r\nContent-Type: ${type}\r\n\r\n`, blob, `\r\n--${b}--`];
-      return json(`${url}?uploadType=multipart&fields=id`, { method, headers: { 'Content-Type': `multipart/related; boundary=${b}` }, body: new Blob(parts) });
+      return shape(await json(`${url}?uploadType=multipart&${fields}`, { method, headers: { 'Content-Type': `multipart/related; boundary=${b}` }, body: new Blob(parts) }));
     }
-    const start = await call(`${url}?uploadType=resumable&fields=id`, { method, headers: { 'Content-Type': 'application/json; charset=UTF-8', 'X-Upload-Content-Type': type }, body: JSON.stringify(meta) });
+    const start = await call(`${url}?uploadType=resumable&${fields}`, { method, headers: { 'Content-Type': 'application/json; charset=UTF-8', 'X-Upload-Content-Type': type }, body: JSON.stringify(meta) });
     const to = start.headers.get('Location');
     if (!to) throw new Error('Google Drive did not start the upload');
     const r = await fetch(to, { method: 'PUT', body: blob });
     if (!r.ok) throw new Error(`Google Drive answered ${r.status} to an upload`);
-    return r.json();
+    return shape(await r.json());
   }
+  const newFolder = (name, parent, props) => json(`${API}/files?fields=id`, { method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ name, mimeType: FOLDER, ...(parent ? { parents: [parent] } : {}), appProperties: props }) });
 
-  // The Nowness folder and its subfolders, found by a mark Nowness puts on them (so renaming the folder is fine).
-  let folders = null;
-  async function home() {
-    if (folders) return folders;
-    let [root] = await find(`appProperties has { key='nowness' and value='root' } and trashed=false`);
-    if (!root) root = await json(`${API}/files?fields=id`, { method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ name: 'Nowness', mimeType: FOLDER, appProperties: { nowness: 'root' } }) });
-    const have = await find(`'${root.id}' in parents and mimeType='${FOLDER}' and trashed=false`);
-    folders = { root: root.id };
-    for (const name of FOLDERS) {
-      const f = have.find(x => x.appProperties?.nowness === name) || have.find(x => x.name === name)
-        || await json(`${API}/files?fields=id`, { method: 'POST', headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ name, mimeType: FOLDER, parents: [root.id], appProperties: { nowness: name } }) });
-      folders[name] = f.id;
+  // Folders: Nowness/ (marked root, the same folder the test version made), then folders by path:
+  //   "2026-12", "2026-12/media", "data", "data/2026-12", "data/deleted", "data/removed".
+  // Each is found by its mark; if two phones made the same folder at once, the older one is used (files in either are still found).
+  let root = null, folders = null;
+  async function folder(path) {
+    if (!root) {
+      [root] = await find(`${marked('nowness', 'root')} and mimeType='${FOLDER}'`);
+      if (!root) root = await newFolder('Nowness', null, { nowness: 'root' });
     }
-    return folders;
+    if (!folders) {
+      folders = new Map();
+      for (const f of await find(`${marked('nowness', 'folder')} and mimeType='${FOLDER}'`)) if (!folders.has(f.props.path)) folders.set(f.props.path, f.id);
+    }
+    if (!path) return root.id;
+    if (folders.has(path)) return folders.get(path);
+    const cut = path.lastIndexOf('/'), name = path.slice(cut + 1);
+    const parent = cut < 0 ? root.id : await folder(path.slice(0, cut));
+    const f = await newFolder(path === 'data' ? DATA : name, parent, { nowness: 'folder', path });
+    folders.set(path, f.id);
+    return f.id;
   }
 
   return {
@@ -65,21 +81,24 @@ export function googleDrive(token) {
       const a = await json(`${API}/about?fields=${q('user(emailAddress),storageQuota(limit,usage)')}`);
       return { email: a.user?.emailAddress || '', used: Number(a.storageQuota?.usage) || 0, limit: Number(a.storageQuota?.limit) || 0 };
     },
+    // Every Nowness file, by kind: { card: [...], print: [...], edited, media, deleted, removed }, oldest first.
+    // Each is { id, name, props, type, size, md5, created }.
     async list() {
-      const f = await home(), out = {};
-      for (const name of FOLDERS) {
-        out[name] = new Map();
-        for (const x of await find(`'${f[name]}' in parents and trashed=false`)) {
-          if (!out[name].has(x.name)) out[name].set(x.name, { id: x.id, name: x.name, props: x.appProperties || {}, type: x.mimeType, size: x.size });
-        }
-      }
+      const out = {};
+      for (const k of KINDS) out[k] = await find(marked('nowness', k));
       return out;
     },
-    async create(folder, name, body, type, props) {
-      const f = await home();
-      return upload('POST', `${UP}/files`, { name, parents: [f[folder]], appProperties: props }, body, type);
+    // A new file in a folder path (see folder()). Resolves with the file as list() gives it.
+    async create(path, name, body, type, props) {
+      return upload('POST', `${UP}/files`, { name, parents: [await folder(path)], appProperties: props }, body, type);
     },
-    update(id, { name, body, type, props }) { return upload('PATCH', `${UP}/files/${id}`, { name, appProperties: props }, body, type); },
+    // New content (and name and marks) for a file, wherever it is now.
+    update(id, { name, body, type, props }) { return upload('PATCH', `${UP}/files/${id}`, { ...(name ? { name } : {}), ...(props ? { appProperties: props } : {}) }, body, type); },
+    // New name or marks only; the content stays.
+    async rename(id, { name, props }) {
+      return shape(await json(`${API}/files/${id}?fields=${q(FIELDS)}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ...(name ? { name } : {}), ...(props ? { appProperties: props } : {}) }) }));
+    },
     async read(id) { return (await call(`${API}/files/${id}?alt=media`)).blob(); },
     async trash(id) { await call(`${API}/files/${id}?fields=id`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ trashed: true }) }); },
   };

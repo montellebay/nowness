@@ -1,4 +1,6 @@
 // Local storage for cards and their raw audio (IndexedDB).
+import { bodyOf, bump } from './versions.js';
+import { maxStamp } from './backup/format.js';
 // Nothing here organizes anything: a card is a moment, kept as it was made.
 
 const DB_NAME = 'nowness';
@@ -57,11 +59,7 @@ export function deviceId() {
   return device;
 }
 
-// A card seals once it has been left untouched this long. Sealed, its content never changes; its annotation still can.
-export const SEAL_AFTER = 24 * 3600e3;
 export const quietSince = c => c.touchedAt || c.updatedAt || c.createdAt;
-export const isSealed = c => !!c.sealedAt;
-export const sealDue = (c, now = Date.now()) => !c.sealedAt && now - quietSince(c) >= SEAL_AFTER;
 
 export function newCard() {
   const now = Date.now();
@@ -70,8 +68,8 @@ export function newCard() {
     kind: 'moment',
     createdAt: now,          // when the card was opened (the "now")
     updatedAt: now,
-    touchedAt: now,          // when the card's own content last changed; 24 quiet hours after this it seals
-    margin: '',              // the annotation: tags, focus, processing hints. Text only. The one part that stays editable after sealing.
+    touchedAt: now,          // when the card's own content last changed (annotation edits don't count)
+    margin: '',              // the annotation: tags, focus, processing hints. Text only.
     recordings: [],          // [{id, seq, mime, startedAt, duration, marks:[ms], lang}]; raw audio lives in the audio store
     photos: [],              // [{id, seq, mime, takenAt, width, height}]; seq is its place in the card, shared with recordings (older cards: rec/t instead)
     transcript: {
@@ -84,34 +82,25 @@ export function newCard() {
   };
 }
 
-// Save a card. `content` says the card's own content changed (not only its annotation), which restarts its quiet time.
-// A sealed card's content is never written again: only its annotation, and the stamp that versions it, may change.
+// Save a card. `content` says the card's own content changed (not only its annotation).
+// Any save that changes the card makes a new version of it on this phone (js/versions.js): that is how other phones tell
+// which copy is newer. A save that changes nothing makes no new version.
 export async function saveCard(card, { content = true } = {}) {
   const now = Date.now();
   const before = await getCard(card.id);
-  if (before?.sealedAt) {
-    const kept = { ...before, margin: card.margin };
-    if ((before.margin || '') !== (card.margin || '')) stampMargin(kept, now);
-    Object.assign(card, kept);
-  } else {
+  if (!before || bodyOf(before) !== bodyOf(card)) {
     if ((before?.margin || '') !== (card.margin || '')) stampMargin(card, now);
     if (content || !card.touchedAt) card.touchedAt = content ? now : quietSince(card);
+    bump(card, deviceId(), now);
   }
   card.updatedAt = now;
   await tx('cards', 'readwrite', s => { s.put(card); });
 }
-// The annotation's version stamp: one counter per device, raised by one on each save that changes it.
+// The annotation's own version stamp, kept for backup packs (their annotation rules use it).
 function stampMargin(card, now) {
   const d = deviceId();
   card.marginStamp = { ...card.marginStamp, [d]: (card.marginStamp?.[d] || 0) + 1 };
   card.marginAt = now;
-}
-// Seal a card whose quiet time has passed. Returns true if it was sealed just now.
-export async function seal(card) {
-  if (!sealDue(card)) return false;
-  card.sealedAt = quietSince(card) + SEAL_AFTER;
-  await tx('cards', 'readwrite', s => { s.put(card); });
-  return true;
 }
 export const getCard = id => tx('cards', 'readonly', s => req2p(s.get(id)));
 // Delete a card with its audio and photos. A card that was stored leaves a small record behind (its id, no content).
@@ -147,6 +136,8 @@ export const rememberMedia = async (kind, id, marks) => {
   const rec = await getMedia(kind, id);
   if (rec) await tx(mediaStore(kind), 'readwrite', s => { s.put({ ...rec, ...marks }); });
 };
+// A recording removed to free space: the file goes, its fingerprint stays.
+export const letGoMedia = (kind, id, sha256) => tx(mediaStore(kind), 'readwrite', s => { s.put({ id, sha256 }); });
 export const deleteMedia = (kind, id) => tx(mediaStore(kind), 'readwrite', s => { s.delete(id); });
 // The size of every recording and photo on the phone, by id.
 export async function mediaSizes() {
@@ -154,8 +145,16 @@ export async function mediaSizes() {
   for (const store of ['audio', 'photos']) for (const r of await tx(store, 'readonly', s => req2p(s.getAll()))) if (r.blob) out.set(r.id, r.blob.size);
   return out;
 }
-// Restore writes cards as the backup holds them, so these skip the checks saveCard makes.
+// Sync writes cards exactly as Drive holds them, version and all.
 export const putCardAsIs = card => tx('cards', 'readwrite', s => { s.put(card); });
+// Restore writes a card from a backup as a new version made here, above both the phone's version and the backup's,
+// so every phone takes the restored card as the newer one.
+export async function putRestored(card) {
+  const before = await getCard(card.id);
+  card.v = maxStamp(before?.v, card.v);
+  if (!before || bodyOf(before) !== bodyOf(card)) bump(card, deviceId());
+  await tx('cards', 'readwrite', s => { s.put(card); });
+}
 export const removeCardOnly = id => tx('cards', 'readwrite', s => { s.delete(id); });
 export const stampMarginOf = card => stampMargin(card, Date.now());
 export const forgetDeleted = id => tx('deleted', 'readwrite', s => { s.delete(id); });

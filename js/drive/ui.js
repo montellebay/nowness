@@ -25,15 +25,16 @@ const keepRule = () => { const k = hooks.keepAudio(); return k === 'none' ? () =
 
 const phone = {
   cards: () => db.allCards(), deleted: () => db.allDeleted(),
-  state: async () => ({ cards: new Map((await db.allCards()).map(c => [c.id, c])), deleted: new Map((await db.allDeleted()).map(d => [d.id, d])), has: new Set((await db.mediaSizes()).keys()) }),
   media: (kind, id) => db.getMedia(kind, id), remember: (kind, id, marks) => db.rememberMedia(kind, id, marks),
   removeAsRecorded: rec => db.removeAsRecorded(rec),
   store: {
-    putCard: c => db.putCardAsIs(c), deleteCard: id => db.removeCardOnly(id), hasCard: async id => !!(await db.getCard(id)),
+    putCard: c => db.putCardAsIs(c),   // as Drive holds it, version and all
     putMedia: (kind, id, blob, sha) => db.putMedia(kind, id, blob, sha), deleteMedia: (kind, id) => db.deleteMedia(kind, id),
-    forget: id => db.forgetDeleted(id), unforget: d => db.putDeleted(d), bumpMargin: c => db.stampMarginOf(c),
+    letGo: (kind, id, sha) => db.letGoMedia(kind, id, sha),
   },
 };
+// Cards that have a copy someone edited in Drive (kept there beside the card, never read back).
+export const editedInDrive = id => (auth.state().edited || []).includes(id);
 
 export function renderDrive() {
   const s = auth.state();
@@ -57,7 +58,7 @@ export function renderDrive() {
   $('stFree').hidden = !s.on || !d?.recordings;
 }
 
-const said = n => [n.down && `${n.down} in`, n.up && `${n.up} out`,
+const said = n => [n.down && `${n.down} in`, n.up && `${n.up} out`, n.both && `${plural(n.both, 'card')} changed on two phones at once, both kept`,
   (n.mediaUp + n.mediaDown) && (n.mediaUp + n.mediaDown === 1 ? '1 recording or photo' : `${n.mediaUp + n.mediaDown} recordings and photos`),
   (n.gone + n.removed) && 'deletes passed on', n.freed && `${plural(n.freed, 'recording')} let go`]
   .filter(Boolean).join(', ') || 'nothing new';
@@ -70,9 +71,10 @@ export async function syncNow() {
     try {
       const drive = await driveNow();
       const current = hooks.current();
-      const n = await sync(drive, phone, { skip: id => id === current, keepAudio: keepRule(), onProgress: t => { progress = t; renderDrive(); } });
-      auth.remember({ at: Date.now(), last: said(n), drive: n.drive, ...(await drive.about()) });
-      if (n.down || n.gone || n.freed) await hooks.changed();
+      const n = await sync(drive, phone, { skip: id => id === current, keepAudio: keepRule(), locale: navigator.language,
+        onProgress: t => { progress = t; renderDrive(); } });
+      auth.remember({ at: Date.now(), last: said(n), drive: n.drive, edited: n.edited, ...(await drive.about()) });
+      if (n.down || n.gone || n.freed || n.both || n.editedNow) await hooks.changed();
     } catch (e) {
       // Drive refusing a pass is not being signed out: the pass is dropped and the next sync asks the server for a new one.
       if (e instanceof AuthError) auth.dropPass();

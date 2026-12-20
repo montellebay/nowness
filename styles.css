@@ -103,13 +103,12 @@ html[data-night='1'] .play span { border-left-color: var(--top); }
 .typed { font: 25px/1.4 var(--serif); border: 0; border-radius: 0; background: none; padding: 0 2px; resize: none; outline: none; overflow: hidden; display: block; field-sizing: content; min-height: 1.4em; caret-color: var(--ink); }
 .typed::placeholder { color: var(--soft); font-style: italic; }
 .margin { display: grid; gap: 6px; }
-/* An open card glows softly at its edge and shows its tools. A sealed card is still: no glow, nothing to change but its annotation. */
+/* The card in view glows softly at its edge and shows its tools. */
 body.opencard::after { content: ''; position: fixed; inset: 0; z-index: 0; pointer-events: none; box-shadow: inset 0 0 38px 2px color-mix(in srgb, var(--sun) 55%, transparent); }
 body.past::after, body.making::after { display: none; }
-body.sealed .ending { margin-top: 0; }
-.opendot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 8px; background: var(--sun); box-shadow: 0 0 7px 2px var(--sun), 0 0 0 1px var(--faint); }
 .actions { display: flex; gap: 10px; flex-wrap: wrap; }
 .note { text-align: center; flex: none; }
+.cardnote { font-style: italic; margin: 0 0 10px; }
 
 /* The foot of the card: the prompt (blank card only), then one bar: photo · talk · write.
    While talking the bar is photo · listening · the square. The light only shows the state; it is never a button by itself. */
