@@ -135,14 +135,20 @@
         <button type="button" id="drOff" class="link small" hidden>sign out</button>
       </div>
       <p id="stLine" class="small"></p>
-      <label class="field">recordings kept in Google Drive
-        <select id="optKeepAudio">
-          <option value="all">all recordings</option>
-          <option value="marked">only cards marked "keep the voice"</option>
-          <option value="none">none</option>
-        </select>
-      </label>
-      <p class="small">Words and photos always go. Affects new recordings only.</p>
+      <!-- What goes to Drive and in what form: a fold of its own inside the Google Drive part. -->
+      <details class="inner"><summary>sync settings</summary>
+        <p class="small"><b>words</b> always.</p>
+        <p class="small"><b>photos</b> always, <span id="ssPhoto"></span>.</p>
+        <p class="small"><b>videos</b> always, as they are (<span id="ssVideo"></span>).</p>
+        <label class="field"><span><b>recordings</b> kept in Google Drive</span>
+          <select id="optKeepAudio">
+            <option value="all">all recordings</option>
+            <option value="marked">only cards marked "keep the voice"</option>
+            <option value="none">none</option>
+          </select>
+        </label>
+        <p class="small">Affects new recordings only.</p>
+      </details>
       <div class="actions"><button type="button" id="stFree" class="pill" hidden>free up space</button></div>
       <p class="small"><button type="button" id="drAll" class="link small" hidden>disconnect Nowness from Google on every phone</button></p>
       <!-- What this phone itself holds, shown the same way as what is in Drive, and what it means to have no other copy. -->

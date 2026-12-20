@@ -1,7 +1,7 @@
 import { TEMPLATES, DEFAULT_VIBE, getTemplate, applyTemplate, say, thumb } from './templates.js';
 import { Listening, liveWordsSupported } from './session.js';
 import { takePhoto, byTimeTaken } from './camera.js';
-import { prepare, isVideo } from './media.js';
+import { prepare, isVideo, PHOTO_SIDE, VIDEO_SECONDS, VIDEO_BYTES } from './media.js';
 import { extOf, picKind } from './format.js';
 import * as db from './db.js';
 import { VERSION } from './version.js';
@@ -969,6 +969,9 @@ async function renderPhone() {
 }
 // Signing out while settings are open changes what the phone part says.
 new MutationObserver(() => renderPhone()).observe($('drConnect'), { attributes: true, attributeFilter: ['hidden'] });
+// Sync settings: the fixed rules for photos and videos, said with the same numbers the code uses.
+$('ssPhoto').textContent = `up to ${PHOTO_SIDE} pixels on the long side`;
+$('ssVideo').textContent = `up to ${VIDEO_SECONDS} seconds and ${Math.round(VIDEO_BYTES / 1024 / 1024)} MB`;
 $('exOpen').onclick = () => { refreshExport(); $('exportSheet').showModal(); };
 // What each folded group shows on its one line.
 const pickedLangs = () => [...new Set([...[...$('optLangs').querySelectorAll('input:checked')].map(i => i.value), ...$('optLangOther').value.split(/[,\s]+/).map(s => s.trim()).filter(Boolean)])];
