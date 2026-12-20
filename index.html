@@ -111,24 +111,24 @@
     <h2>settings</h2>
     <!-- Each group folds away, showing what is chosen on its own line, so no one group crowds out the rest. -->
     <details class="sec" name="settings" open>
-      <summary><b>vibe</b><span id="sumVibe" class="small"></span></summary>
-      <p class="small">How the app looks and the words on its cover. Your cards stay as they are.</p>
+      <summary><b>vibe</b><span id="sumVibe" class="small"></span><i class="tag">the look and mood. Pick what feels like you.</i></summary>
+      <p class="small">Changes the art and the cover words. Your cards stay as they are.</p>
       <div class="actions"><button type="button" id="tplBtn" class="pill">change the vibe</button></div>
     </details>
     <details class="sec" name="settings">
-      <summary><b>speaking</b><span id="sumSpeak" class="small"></span></summary>
+      <summary><b>speaking</b><span id="sumSpeak" class="small"></span><i class="tag">see your words appear as you talk.</i></summary>
       <label class="row"><input type="checkbox" id="optLive" checked> show words while I speak</label>
-      <p class="small">Live words use your phone's own speech service (on Android, Google; on iPhone, Apple). Your recording itself never leaves this phone unless you back it up somewhere yourself.</p>
+      <p class="small">Live words come from your phone's own speech service (Google on Android, Apple on iPhone). Your recording is always kept, words or not.</p>
     </details>
     <details class="sec" name="settings">
-      <summary><b>speaking languages</b><span id="sumLangs" class="small"></span></summary>
-      <p class="small">The languages you speak, for the live words. Nowness itself stays in English. With two or more picked, choose one above the talk button once a card has started, even mid-talk. The last one you used stays on.</p>
+      <summary><b>speaking languages</b><span id="sumLangs" class="small"></span><i class="tag">so the live words know what to listen for.</i></summary>
+      <p class="small">Pick the ones you speak. With two or more, switch above the talk button, even mid-talk.</p>
       <div id="optLangs" class="langs"></div>
       <label class="field">another, by code <input id="optLangOther" placeholder="e.g. ja-JP" autocomplete="off"></label>
     </details>
     <!-- Sync and storage together: where cards are kept. Google Drive (sync, what is in Drive, recordings kept there) and this phone. -->
     <details class="sec" name="settings">
-      <summary><b>sync and storage</b><span id="sumDrive" class="small">not signed in</span></summary>
+      <summary><b>sync and storage</b><span id="sumDrive" class="small">not signed in</span><i class="tag">where your cards live. Sign in so none get lost.</i></summary>
       <h3 class="sub">Google Drive</h3>
       <p id="drLine" class="small" role="status"></p>
       <div class="actions">
@@ -144,19 +144,19 @@
           <option value="none">none</option>
         </select>
       </label>
-      <p class="small">Words and photos are always kept. This choice is for recordings made from now on; it never removes anything.</p>
+      <p class="small">Words and photos always go. This only affects new recordings and never deletes any.</p>
       <div class="actions"><button type="button" id="stFree" class="pill" hidden>free up space</button></div>
       <p class="small"><button type="button" id="drAll" class="link small" hidden>disconnect Nowness from Google on every phone</button></p>
       <h3 class="sub">on this phone</h3>
       <p id="phLine" class="small" role="status"></p>
     </details>
     <!-- Export is one button; its choices open in their own sheet. -->
-    <div class="sec secrow"><button type="button" id="exOpen" class="rowbtn"><b>export</b><span class="small">your cards as files</span></button></div>
+    <div class="sec secrow"><button type="button" id="exOpen" class="rowbtn"><b>export</b><span class="small"></span><i class="tag">your cards as files, to take anywhere.</i></button></div>
     <details class="sec" name="settings">
-      <summary><b>advanced</b><span id="sumAdv" class="small"></span></summary>
+      <summary><b>advanced</b><span id="sumAdv" class="small"></span><i class="tag">extras for tinkerers. Safe to skip.</i></summary>
       <h3 class="sub">AI API</h3>
       <label class="field">Claude API key, for reading the words in photos <input id="optKey" type="password" autocomplete="off" placeholder="sk-ant-…"></label>
-      <p class="small">Photos are read only when you tap "read the words". The key stays in this browser and is sent only to Anthropic, along with that photo.</p>
+      <p class="small">Optional. Lets Nowness read the words in a photo when you tap "read the words". Your key stays on this phone and goes only to Anthropic.</p>
     </details>
     <p id="versionLine" class="small version"><span id="versionText"></span> · <button type="button" id="refreshBtn" class="link small">refresh</button></p>
     <div class="actions">
@@ -168,7 +168,7 @@
 <dialog id="exportSheet" class="sheet">
   <form method="dialog">
     <h2>export</h2>
-    <p class="small">One zip of your cards to use elsewhere, such as a notes app or an AI tool. Each card is a readable Markdown file with its photos and recordings beside it. This is not a backup: Nowness does not read it back. Sync keeps your cards safe.</p>
+    <p class="small">A zip of your cards, each one a readable file with its photos and recordings. Handy for a notes app or an AI tool. It is not a backup: Nowness can't read it back. Sync keeps your cards safe.</p>
     <label class="field">which days
       <select id="exRange">
         <option value="all">everything</option>

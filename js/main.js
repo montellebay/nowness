@@ -965,8 +965,8 @@ async function renderPhone() {
     let line = `${count(p.cards, 'card')} · ${files(p.photos, 'photo or video', 'photos and videos')} · ${files(p.audio, 'recording')}.`;
     // Whether the browser has promised not to clear this app's storage by itself when the phone runs low on space.
     const kept = await navigator.storage?.persisted?.();
-    if (kept === true) line += ' This browser keeps them even when the phone runs low on space.';
-    if (kept === false) line += ' This browser may clear them if the phone runs low on space; sync keeps a copy in your Google Drive.';
+    if (kept === true) line += ' The browser keeps them even if the phone runs low on space.';
+    if (kept === false) line += ' If the phone runs low on space, the browser may clear them, so sync is your safety net.';
     $('phLine').textContent = line;
   } catch (e) { $('phLine').textContent = 'Could not read this phone\'s storage: ' + (e?.message || e); }
 }

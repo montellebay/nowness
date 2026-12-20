@@ -55,7 +55,7 @@ export const editedInDrive = id => (auth.state().edited || []).includes(id);
 
 export function renderDrive() {
   const s = auth.state();
-  const line = !s.on ? 'Keep every card in your own Google Drive, and bring them to another phone. Nowness sees only the files it makes there. Cards and files go straight from this phone to your Drive; the Nowness server keeps only the permission you give, so you sign in once.'
+  const line = !s.on ? 'Your cards go to your own Google Drive and to your other phones. Nowness only sees the files it makes there, and you sign in just once.'
     : running ? progress || 'syncing…'
     : `${s.email || 'Google Drive'} · ${s.at ? 'synced ' + ago(s.at) : 'signed in'}${s.last ? ' · ' + s.last : ''}`;
   $('drLine').textContent = line + (note ? ' · ' + note : '');
