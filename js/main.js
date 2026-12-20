@@ -50,8 +50,21 @@ function paragraphs(items) {
   }
   return ps;
 }
-// Phrases and photos of one card, ordered by recording, then time. A photo comes before words of the same instant.
+// A card made from this version on is a plain sequence: each recording and photo has a number (`seq`) given when it was added,
+// and the card reads in that order, each recording followed by its own words. Nothing is placed by timing.
+const sequenced = c => [...c.recordings, ...(c.photos || [])].every(x => x.seq != null);
+function sequence(c, phrases) {
+  const parts = [...c.recordings.map(r => ({ r, seq: r.seq })), ...(c.photos || []).map(p => ({ p, seq: p.seq }))].sort((a, b) => a.seq - b.seq);
+  const items = [];
+  for (const x of parts) {
+    if (x.p) items.push({ kind: 'p', ...x.p });
+    else phrases.forEach((w, i) => { if (w.rec === x.r.id) items.push({ kind: 'w', i, ...w }); });
+  }
+  return items;
+}
+// Cards made before that: phrases and photos ordered by recording, then time. A photo comes before words of the same instant.
 function timeline(c, phrases) {
+  if (sequenced(c)) return sequence(c, phrases);
   const order = Object.fromEntries(c.recordings.map((r, i) => [r.id, i]));
   const items = phrases.map((w, i) => ({ kind: 'w', i, ...w }));
   for (const p of c.photos || []) if (p.rec && p.rec in order) items.push({ kind: 'p', ...p });
@@ -94,9 +107,15 @@ async function loadVibes() {
 // There is always exactly one card in view. Blank, it is only the light. Speaking, photos and writing fill it.
 // It stays the same card until it is saved (or another is opened from earlier).
 let card = db.newCard();
+// The next place in the card's sequence. Taken the moment something is added, so a recording ended by a photo comes before it.
+let seqTaken = { id: null, n: 0 };
+function nextSeq() {
+  const n = Math.max(card.id === seqTaken.id ? seqTaken.n : 0, ...card.recordings.map(r => r.seq || 0), ...card.photos.map(p => p.seq || 0)) + 1;
+  seqTaken = { id: card.id, n };
+  return n;
+}
 let listening = null;      // the talk under way, if any
 let stopping = false;   // while a stretch is being put away, the buttons wait: the card may look blank until it is kept
-let sessionPhotos = [];    // photos taken during this talk: [{id, takenAt, t, ...}]
 let writing = false, marginOpen = false, editing = false;
 
 const isEmpty = c => !c.recordings.length && !(c.photos || []).length && !(c.text || '').trim() && !(c.margin || '').trim();
@@ -237,7 +256,7 @@ function render() {
   fitTyped();
   $('marginWrap').hidden = !(marginOpen || c.margin);
   if ($('margin').value !== (c.margin || '')) $('margin').value = c.margin || '';
-  const loose = c.photos.filter(p => !p.rec);
+  const loose = sequenced(c) ? [] : c.photos.filter(p => !p.rec);   // older cards only: photos taken while not talking sit above the words
   $('loose').hidden = !loose.length;
   $('loose').innerHTML = loose.map(p => shot(p.id, '')).join('');
   fillPhotos($('loose'));
@@ -342,7 +361,6 @@ async function beginTalk() {
   if (editing) await doneFixing();
   stopAudio();
   showNote('');
-  sessionPhotos = [];
   const l = new Listening({
     lang: settings.lang || navigator.language || 'en-US',
     liveWords: settings.live,
@@ -369,9 +387,7 @@ async function beginTalk() {
 function renderLive() {
   if (!listening) return;
   const el = $('live');
-  const words = settings.live ? listening.words.map(w => ({ kind: 'w', rec: 'now', ...w })) : [];
-  const items = [...words, ...sessionPhotos.map(p => ({ kind: 'p', rec: 'now', id: p.id, t: p.t }))]
-    .sort((a, b) => a.t - b.t || (a.kind === b.kind ? 0 : a.kind === 'p' ? -1 : 1));
+  const items = settings.live ? listening.words.map(w => ({ kind: 'w', rec: 'now', ...w })) : [];
   const html = flowHTML(items, w => `<span class="${w.final ? '' : 'interim'}"${langAttr(w)}>${esc(w.text)}</span>`);
   if (html === el.dataset.html) return;
   el.dataset.html = html;
@@ -385,24 +401,21 @@ function renderLive() {
 
 async function finish() {
   if (!listening || stopping) return;
-  const l = listening;
+  const l = listening, c = card;
   stopping = true;
+  const seq = nextSeq();   // before anything else: a photo that ended this recording comes after it
   try {
     listening = null;
     const out = await l.stop();
-    await shotsPending;
     document.documentElement.style.setProperty('--level', 0);
-    const shots = sessionPhotos;
-    sessionPhotos = [];
-    if (out && (out.duration >= 400 || shots.length)) {
+    if (out && out.duration >= 400) {
       const recId = db.uid();
       await db.putAudio(recId, out.blob);
-      card.recordings.push({ id: recId, mime: out.mime, startedAt: out.startedAt, duration: out.duration, marks: out.marks, lang: l.lang });
-      card.photos.push(...shots.map(p => ({ ...p, rec: recId })));
+      c.recordings.push({ id: recId, seq, mime: out.mime, startedAt: out.startedAt, duration: out.duration, marks: out.marks, lang: l.lang });
       const heard = out.words.map(w => ({ rec: recId, t: w.t, text: w.text, lang: w.lang, source: 'browser-speech' }));
-      card.transcript.live.push(...heard);
-      if (card.transcript.edited) card.transcript.edited.push(...heard);
-      await keep();
+      c.transcript.live.push(...heard);
+      if (c.transcript.edited) c.transcript.edited.push(...heard);
+      await keep(c);
     }
   } finally {
     stopping = false;
@@ -419,40 +432,23 @@ async function storePhoto(blob, extra) {
   const id = db.uid();
   await db.putPhoto(id, blob);
   photoURLs.set(id, URL.createObjectURL(blob));
-  return { id, mime: blob.type || 'image/jpeg', takenAt: blob.takenAt || Date.now(), rec: null, t: null, ...(await imageSize(blob)), ...extra };
+  return { id, mime: blob.type || 'image/jpeg', takenAt: blob.takenAt || Date.now(), ...(await imageSize(blob)), ...extra };
 }
 
-// Photos being written to storage while a talk runs. Resting waits for them, so a photo taken
-// just before "rest" lands on the card instead of being dropped with the stretch.
-let shotsPending = Promise.resolve();
-function keepShots(blobs, extra) {
-  const into = sessionPhotos;
-  const job = shotsPending.then(async () => { for (const b of blobs) into.push(await storePhoto(b, extra)); });
-  shotsPending = job.catch(() => {});
-  return job;
-}
-
+// A photo while talking first ends the recording (as resting does), then the camera opens at once.
+// The recording and its words are put away in the background; the photo always comes after it on the card.
+// Talking starts again only when the light is touched.
 async function photo() {
   if (db.isSealed(card)) return;
-  if (listening) {
-    // Mid-talk: the recording keeps going, and what is said next lands below the photo.
-    const t = Math.round(listening.now());
-    listening.cut(t);
-    const blobs = [await takePhoto({ listening: true })].flat().filter(Boolean);
-    if (!blobs.length) return;
-    if (!listening) return loosePhotos(blobs);
-    await keepShots(blobs, { t });
-    stickToEnd = true;
-    renderLive();
-    return;
-  }
-  // Not talking: the photo goes on the card and nothing else starts. Speaking begins only when the light is touched.
+  const c = card;
+  const ending = listening ? finish() : null;
   const blobs = [await takePhoto()].flat().filter(Boolean);
-  if (blobs.length) await loosePhotos(blobs);
+  await ending;
+  if (blobs.length && card === c) await loosePhotos(blobs);
 }
 
 async function loosePhotos(blobs) {
-  for (const b of blobs) card.photos.push(await storePhoto(b));
+  for (const b of blobs) card.photos.push({ ...(await storePhoto(b)), seq: nextSeq() });
   await keep();
   render();
 }
@@ -467,11 +463,9 @@ async function showPhoto(id) {
   $('lbSeen').textContent = shown.seen ? (shown.seen.text || 'no words were found in this photo') : '';
   $('lbSeen').hidden = !shown.seen;
   $('lbRead').textContent = shown.seen ? 'read again' : 'read the words';
-  $('lbHear').hidden = !shown.rec || !!listening;
   $('lbRead').hidden = $('lbForget').hidden = db.isSealed(card);
   $('lightbox').showModal();
 }
-$('lbHear').onclick = () => { $('lightbox').close(); if (shown?.rec) playFrom(shown.rec, Math.max(0, shown.t - 1500)); };
 $('lbForget').onclick = async () => {
   if (!shown || db.isSealed(card)) return;
   card.photos = card.photos.filter(p => p.id !== shown.id);
