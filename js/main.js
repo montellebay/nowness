@@ -21,6 +21,9 @@ const chipName = code => ({ en: 'English', zh: '中文', ja: '日本語', ko: '�
 
 const SKEY = 'nowness.settings';
 const settings = Object.assign({ live: true, lang: '', langs: null, key: '', template: DEFAULT_VIBE, keepAudio: 'all' }, safeJSON(localStorage.getItem(SKEY)));
+// Once (2026.12.20.8): Sky was the default every phone saved without asking, so a phone on Sky moves to Mt Shasta, the new default.
+// After that, Sky stays if picked again.
+if (!settings.shastaOnce) { if (settings.template === 'sky') settings.template = DEFAULT_VIBE; settings.shastaOnce = true; }
 if (!Array.isArray(settings.langs)) settings.langs = [...new Set([settings.lang || 'en-US', 'en-US', 'zh-CN'])];
 if (!settings.langs.includes(settings.lang)) settings.lang = settings.langs[0];
 function safeJSON(s) { try { return JSON.parse(s) || {}; } catch { return {}; } }
