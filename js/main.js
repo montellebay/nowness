@@ -861,7 +861,7 @@ async function showEarlier() {
   const all = await db.allCards();
   earlier = all.filter(c => !isEmpty(c));
   for (const c of all) if (!earlier.includes(c) && c.id !== card.id) db.deleteCard(c.id);  // clear empty cards kept by older versions
-  $('finder').hidden = !earlier.length;
+  $('finderTools').hidden = !earlier.length;
   renderEarlier();
 }
 
@@ -879,6 +879,9 @@ function renderEarlier() {
   for (const k of pick) if (!(k in FILTERS) && !tags.includes(k)) pick.delete(k);
   const chips = [...Object.keys(FILTERS).filter(k => earlier.some(FILTERS[k][1])), ...tags];
   $('chips').innerHTML = chips.map(k => `<button class="chip${pick.has(k) ? ' on' : ''}" data-k="${esc(k)}">${esc(FILTERS[k]?.[0] || k)}</button>`).join('');
+  // No filters to offer: no filter icon, and the row closes.
+  $('filterBtn').hidden = !chips.length;
+  if (!chips.length) showFilters(false);
 
   const cards = earlier.filter(c => {
     for (const k of pick) if (k in FILTERS ? !FILTERS[k][1](c) : !tagsOf(c).includes(k)) return false;
@@ -906,6 +909,21 @@ function renderEarlier() {
   }).join('') : `<li class="small">${earlier.length ? 'nothing here matches. try fewer words.' : 'nothing yet. the first moment is the one you are in.'}</li>`;
 }
 $('find').oninput = renderEarlier;
+// Search and filters open from their icons. Closing either one clears it, so the list is never narrowed by something out of sight.
+function showSearch(on) {
+  $('findRow').hidden = !on;
+  $('findBtn').setAttribute('aria-pressed', on);
+  if (on) $('find').focus();
+  else if ($('find').value) { $('find').value = ''; renderEarlier(); }
+}
+function showFilters(on) {
+  $('chips').hidden = !on;
+  $('filterBtn').setAttribute('aria-pressed', on);
+  if (!on && pick.size) { pick.clear(); renderEarlier(); }
+}
+$('findBtn').onclick = () => showSearch($('findRow').hidden);
+$('filterBtn').onclick = () => showFilters($('chips').hidden);
+$('find').onkeydown = e => { if (e.key === 'Escape') showSearch(false); };
 $('chips').onclick = e => {
   const k = e.target.closest('[data-k]')?.dataset.k;
   if (!k) return;

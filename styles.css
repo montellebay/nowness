@@ -219,6 +219,11 @@ body.blank .hint { margin-block: auto; font-size: calc(25px * var(--display-scal
 .list .item.going { opacity: 0; }
 .list .letgo { width: auto; padding: 14px 4px 14px 12px; color: var(--soft); font-size: 14px; min-height: 44px; white-space: nowrap; }
 .list .letgo.sure { color: var(--ink); text-decoration: underline; text-underline-offset: 3px; }
+.earlierhead { display: flex; align-items: flex-end; justify-content: space-between; gap: 10px; }
+.tools { display: flex; gap: 2px; margin-bottom: 2px; }
+.iconbtn { width: 44px; height: 44px; display: grid; place-items: center; background: none; border: 0; border-radius: 999px; color: var(--soft); padding: 0; }
+.iconbtn:hover { color: var(--ink); }
+.iconbtn[aria-pressed=true] { color: var(--ink); background: var(--veil); }
 .finder { display: grid; gap: 10px; }
 .finder input { width: 100%; border: 1px solid var(--faint); border-radius: 999px; background: var(--veil); padding: 11px 18px; font-size: 16px; }
 .finder input::placeholder { color: var(--soft); }
