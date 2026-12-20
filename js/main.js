@@ -1,7 +1,8 @@
 import { TEMPLATES, DEFAULT_VIBE, getTemplate, applyTemplate, say, thumb } from './templates.js';
 import { Listening, liveWordsSupported } from './session.js';
-import { takePhoto, pickLibrary, byTimeTaken } from './camera.js';
+import { takePhoto, byTimeTaken } from './camera.js';
 import { prepare, isVideo } from './media.js';
+import { extOf, picKind } from './format.js';
 import * as db from './db.js';
 import { VERSION } from './version.js';
 import { readPhoto, MODEL } from './claude.js';
@@ -88,9 +89,11 @@ const flowHTML = (items, span) => paragraphs(items).map(p => p[0].kind === 'p'
   ? shot(p[0]) + seen(p[0])
   : '<p>' + p.map((w, k) => (k ? gap(p[k - 1].text, w.text) : '') + span(w)).join('') + '</p>').join('');
 
-const photoURLs = new Map();
+// Can this browser hand files to the phone's Share menu?
+const canShareFiles = !!navigator.canShare && (() => { try { return navigator.canShare({ files: [new File([''], 'x.jpg', { type: 'image/jpeg' })] }); } catch { return false; } })();
+const photoURLs = new Map(), photoBlobs = new Map();   // blobs are kept so sharing can start at once, inside the tap
 async function photoURL(id) {
-  if (!photoURLs.has(id)) { const b = await db.getPhoto(id); photoURLs.set(id, b ? URL.createObjectURL(b) : ''); }
+  if (!photoURLs.has(id)) { const b = await db.getPhoto(id); if (b) photoBlobs.set(id, b); photoURLs.set(id, b ? URL.createObjectURL(b) : ''); }
   return photoURLs.get(id);
 }
 async function fillPhotos(root) {
@@ -261,6 +264,9 @@ function render() {
   $('voiceBtn').hidden = on || !c.recordings.length || !(settings.keepAudio === 'marked' || voiceKept(c));
   $('voiceBtn').textContent = voiceKept(c) ? 'voice kept ✓' : 'keep the voice';
   const unread = c.photos.filter(p => !p.seen && !isVideo(p)).length;
+  const vids = c.photos.filter(isVideo).length, pics = c.photos.length - vids;
+  $('shareAllBtn').hidden = !canShareFiles || !c.photos.length || on;
+  $('shareAllBtn').textContent = 'share ' + (vids && pics ? 'photos and videos' : vids ? (vids > 1 ? 'videos' : 'video') : (pics > 1 ? 'photos' : 'photo'));
   $('readBtn').hidden = !unread || reading;
   $('readBtn').textContent = unread > 1 ? `read the words in ${unread} photos` : 'read the words in the photo';
 
@@ -275,7 +281,6 @@ function render() {
   $('forgetBtn').textContent = T.w.letGo;
   for (const b of document.querySelectorAll('[data-tab=earlier]')) b.textContent = T.w.earlier;
   $('ending').hidden = on || fresh;
-  $('libraryRow').hidden = !fresh;
   renderHint();
   $('foot').hidden = on;
 }
@@ -445,6 +450,7 @@ async function storePhoto(m) {
   const id = db.uid();
   await db.putPhoto(id, m.blob);
   photoURLs.set(id, URL.createObjectURL(m.blob));
+  photoBlobs.set(id, m.blob);
   const out = { id, mime: m.mime, takenAt: m.takenAt };
   if (m.width && m.height) Object.assign(out, { width: m.width, height: m.height });
   if (m.duration) out.duration = Math.round(m.duration * 1000);   // ms, as for recordings
@@ -492,8 +498,37 @@ async function showPhoto(id) {
   $('lbRead').textContent = shown.seen ? 'read again' : 'read the words';
   $('lbRead').hidden = vid;
   $('lbForget').hidden = false;
+  $('lbShare').hidden = !canShareFiles;
   $('lightbox').showModal();
 }
+// ---------- sharing out ----------
+// Photos and videos go to the phone's own Share menu (Google Photos, "Save Image" / "Save Video" into Apple Photos, any app).
+// What goes out is what the card keeps: photos at their kept size, videos as they were picked.
+function shareFile(c, p, index) {
+  const blob = photoBlobs.get(p.id);
+  if (!blob) return null;
+  const d = new Date(c.createdAt), pad = n => String(n).padStart(2, '0');
+  const name = `nowness ${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}${pad(d.getMinutes())} ${picKind(p)} ${index}.${extOf(p.mime || blob.type)}`;
+  return new File([blob], name, { type: p.mime || blob.type, lastModified: p.takenAt || c.createdAt });
+}
+async function shareOut(items) {
+  const files = items.filter(Boolean);
+  if (!files.length) return showNote('these are not on this phone, so they cannot be shared from here.', 6000);
+  if (!navigator.canShare({ files })) return showNote('this phone cannot share these files from the app.', 6000);
+  try { await navigator.share({ files }); }
+  catch (e) { if (e?.name !== 'AbortError') showNote('sharing did not work: ' + (e?.message || e), 8000); }
+}
+$('lbShare').onclick = () => {
+  const p = shown;
+  if (!p) return;
+  const kind = picKind(p), same = card.photos.filter(x => picKind(x) === kind);
+  shareOut([shareFile(card, p, same.indexOf(p) + 1)]);
+};
+$('shareAllBtn').onclick = () => {
+  const n = { photo: 0, video: 0 };
+  shareOut([...card.photos].sort((a, b) => (a.seq ?? 0) - (b.seq ?? 0)).map(p => shareFile(card, p, ++n[picKind(p)])));
+};
+
 $('lightbox').addEventListener('close', () => $('lbVideo').pause());
 $('lbForget').onclick = async () => {
   if (!shown) return;
@@ -540,12 +575,6 @@ $('loose').onclick = e => { const b = e.target.closest('[data-photo-id]'); if (b
 
 // ---------- the bar ----------
 $('photoBtn').onclick = () => stopping ? null : photo();   // while talking, a photo ends the clip first
-$('libraryBtn').onclick = async () => {
-  if (stopping || listening) return;
-  const c = card;
-  const files = await pickLibrary();
-  if (files && card === c && !listening) await loosePhotos(files);
-};
 $('writeBtn').onclick = () => stopping || listening ? null : write();
 $('settleBtn').onclick = settle;
 
