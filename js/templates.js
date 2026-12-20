@@ -67,7 +67,9 @@ export const TEMPLATES = [
   },
 ];
 
-export const getTemplate = id => TEMPLATES.find(t => t.id === id) || TEMPLATES[0];
+// The vibe a new phone starts with (Hoshun, 2026-12-20), and the one used when a vibe is missing.
+export const DEFAULT_VIBE = 'shasta';
+export const getTemplate = id => TEMPLATES.find(t => t.id === id) || TEMPLATES.find(t => t.id === DEFAULT_VIBE);
 export const say = (v, d) => typeof v === 'function' ? v(d) : v;
 
 const VARS = ['--top', '--bottom', '--sun', '--glow', '--ink', '--display', '--sans', '--serif', '--display-style', '--display-weight', '--display-scale', '--display-case', '--accent', '--accent-ink', '--kai'];

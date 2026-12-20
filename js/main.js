@@ -1,4 +1,4 @@
-import { TEMPLATES, getTemplate, applyTemplate, say, thumb } from './templates.js';
+import { TEMPLATES, DEFAULT_VIBE, getTemplate, applyTemplate, say, thumb } from './templates.js';
 import { Listening, liveWordsSupported } from './session.js';
 import { takePhoto } from './camera.js';
 import * as db from './db.js';
@@ -20,7 +20,7 @@ const LANGS = [
 const chipName = code => ({ en: 'English', zh: '中文', ja: '日本語', ko: '한국어', es: 'Español', fr: 'Français' }[code.split('-')[0]] || code);
 
 const SKEY = 'nowness.settings';
-const settings = Object.assign({ live: true, lang: '', langs: null, key: '', template: 'sky', keepAudio: 'all' }, safeJSON(localStorage.getItem(SKEY)));
+const settings = Object.assign({ live: true, lang: '', langs: null, key: '', template: DEFAULT_VIBE, keepAudio: 'all' }, safeJSON(localStorage.getItem(SKEY)));
 if (!Array.isArray(settings.langs)) settings.langs = [...new Set([settings.lang || 'en-US', 'en-US', 'zh-CN'])];
 if (!settings.langs.includes(settings.lang)) settings.lang = settings.langs[0];
 function safeJSON(s) { try { return JSON.parse(s) || {}; } catch { return {}; } }
@@ -978,7 +978,7 @@ const makerHooks = {
   wear: id => { wear(id); go('now'); },
   deleted: async id => {
     freeURLs(id);
-    if (T.id === id) wear('sky');
+    if (T.id === id) wear(DEFAULT_VIBE);
     await loadVibes();
     closeMaker();
     go('now');
