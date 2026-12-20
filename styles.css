@@ -132,6 +132,13 @@ body.past::after, body.making::after { display: none; }
 .speakin button { color: var(--soft); }
 .speakin button[aria-pressed=true] { color: var(--ink); font-weight: 500; background: color-mix(in srgb, var(--ink) 12%, transparent); border-color: color-mix(in srgb, var(--ink) 45%, transparent); }
 body.blank .speakin { display: none; }
+/* Typing on the card (the keyboard is up): only one short bar stays, photo · talk · done. The tabs, "speaking in",
+   save and delete step away and come back once the typing is done. The state is the text field having focus, nothing else. */
+#doneBtn { display: none; }
+body.typing:not(.listening) #doneBtn { display: inline-flex; align-items: center; justify-content: center; }
+body.typing:not(.listening) #writeBtn, body.typing .speakin, body.typing .ending, body.typing .foot, body.typing .hint, body.typing #cardTime { display: none; }
+body.typing .stage { padding-bottom: 4px; }
+body.typing:not(.blank) .when h1 { font-size: calc(22px * var(--display-scale)); }
 .bar { display: flex; align-items: center; justify-content: center; gap: 10px; width: 100%; }
 .bar .pill { min-width: 88px; }
 .pill.talk { display: inline-flex; align-items: center; justify-content: center; gap: 10px; min-width: 124px; padding-left: 14px; }

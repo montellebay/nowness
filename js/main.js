@@ -441,7 +441,7 @@ async function finish() {
   toEnd(false);
 }
 
-$('talkBtn').onclick = () => stopping || listening ? null : begin();
+$('talkBtn').onclick = () => { if (stopping || listening) return; endTyping(); begin(); };
 $('stopBtn').onclick = () => stopping || !listening ? null : finish();
 
 // ---------- photos ----------
@@ -574,7 +574,7 @@ $('lbRead').onclick = () => { const p = shown; $('lightbox').close(); if (p) rea
 $('loose').onclick = e => { const b = e.target.closest('[data-photo-id]'); if (b) showPhoto(b.dataset.photoId); };
 
 // ---------- the bar ----------
-$('photoBtn').onclick = () => stopping ? null : photo();   // while talking, a photo ends the clip first
+$('photoBtn').onclick = () => { if (stopping) return; endTyping(); photo(); };   // while talking, a photo ends the clip first
 $('writeBtn').onclick = () => stopping || listening ? null : write();
 $('settleBtn').onclick = settle;
 
@@ -594,6 +594,23 @@ async function write() {
   t?.focus();
   t?.scrollIntoView({ block: 'nearest' });
 }
+// ---------- typing on the card ----------
+// While a text field on the card has focus (a written section, the annotation, a clip's words being edited), the keyboard is up
+// and the foot of the card shrinks to one bar: photo · talk · done. The state is exactly "a text field on the card has focus".
+const isTextField = el => !!el && $('card').contains(el) && (el.tagName === 'TEXTAREA' || el.isContentEditable);
+function syncTyping() { body.classList.toggle('typing', isTextField(document.activeElement)); }
+$('card').addEventListener('focusin', syncTyping);
+$('card').addEventListener('focusout', () => setTimeout(syncTyping, 0));   // after focus has landed wherever it goes next
+// The short bar's buttons keep the text field's focus when pressed, so nothing moves under the finger before the tap lands;
+// each button then closes the keyboard itself.
+for (const id of ['photoBtn', 'talkBtn', 'doneBtn']) $(id).addEventListener('mousedown', e => { if (body.classList.contains('typing')) e.preventDefault(); });
+function endTyping() {
+  const el = document.activeElement;
+  if (isTextField(el)) el.blur();
+  syncTyping();
+}
+// done: the words are kept as typed (they save as you type); a clip being edited is put back as with its own "done".
+$('doneBtn').onclick = () => fixing != null ? doneFixing() : endTyping();
 $('marginLink').onclick = () => { marginOpen = true; render(); $('margin').focus(); };
 $('voiceBtn').onclick = async () => {
   card.margin = voiceKept(card) ? (card.margin || '').split(/(\s+)/).filter(w => w !== VOICE_TAG).join('').trim() : [(card.margin || '').trim(), VOICE_TAG].filter(Boolean).join(' ');
