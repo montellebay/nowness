@@ -296,6 +296,9 @@ html[data-night='1'] .sheet { background: color-mix(in srgb, var(--top) 85%, bla
 /* Each group's one line on what it is for, under its title, folded or not. */
 .sec .tag { order: 9; flex-basis: 100%; margin-top: 2px; font: italic 14px/1.4 var(--sans); color: var(--soft); text-align: left; }
 .sec p:empty { display: none; }
+/* Text actions in settings (sign out) are underlined, so they read as things to tap. */
+.sec .actions .link { padding: 8px 2px; min-height: 40px; text-decoration: underline; text-underline-offset: 3px; text-decoration-color: var(--faint); }
+.sec .actions { align-items: center; gap: 6px 14px; }
 /* A fold inside a group (data → Google Drive → sync settings): opens like the groups themselves. */
 .sec .inner { border-top: 1px solid var(--faint); border-bottom: 1px solid var(--faint); }
 .sec .inner summary { min-height: 44px; padding: 10px 0; font: 500 14px/1.3 var(--sans); color: var(--ink); }

@@ -60,11 +60,3 @@ export async function signOut() {
   write(null);
   await fetch(API + '/session/end', { method: 'POST', credentials: 'include' }).catch(() => {});
 }
-// Leave everywhere: the server forgets the Google permission and cancels it at Google. Files stay in Drive.
-// Resolves false when the server could not be reached, so nothing is claimed that did not happen.
-export async function disconnectAll() {
-  let ok = false;
-  try { ok = (await fetch(API + '/drive/disconnect', { method: 'POST', credentials: 'include' })).ok; } catch {}
-  if (ok) { held = { token: '', until: 0 }; write(null); }
-  return ok;
-}
