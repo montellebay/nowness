@@ -27,7 +27,7 @@
 // recorded), the app renames it "… (edited in Drive)", never touches it again, and writes a fresh print.
 //
 // Nothing here touches the browser or the network directly, so the same code runs in tests.
-import { stable, safeId, extOf, marginOf, mergeMargin } from '../format.js';
+import { stable, safeId, extOf, marginOf, mergeMargin, picKind } from '../format.js';
 import { sha256, fingerprint } from '../zip.js';
 import { compareStamps, firstOf, secondCard, changedAt, bodyOf } from '../versions.js';
 import { monthOf, printName, printOf, mediaName } from './print.js';
@@ -222,11 +222,12 @@ export async function sync(drive, phone, { skip = () => false, keepAudio = () =>
     if (waiting.has(id) || (main && main.props.sha === d.sha)) continue;
     onProgress(`sending up… ${++i}`);
     const month = monthOf(d.card.createdAt), keep = keepAudio(d.card);
-    const counts = { audio: 0, photo: 0 };
+    const counts = { audio: 0, photo: 0, video: 0 };
     for (const m of d.media) {
-      counts[m.kind]++;
+      const label = m.kind === 'audio' ? 'audio' : picKind(m);
+      counts[label]++;
       if (mediaBySha.has(m.sha) || !m.blob || removed.has(m.sha) || (m.kind === 'audio' && !keep)) continue;
-      const f = await drive.create(`${month}/media`, mediaName(d.card, m.kind, counts[m.kind], extOf(m.mime)), m.blob, m.mime || 'application/octet-stream',
+      const f = await drive.create(`${month}/media`, mediaName(d.card, label, counts[label], extOf(m.mime)), m.blob, m.mime || 'application/octet-stream',
         { nowness: 'media', sha: m.sha, card: id, kind: m.kind });
       mediaBySha.set(m.sha, f);
       remote.media.push(f);
@@ -285,6 +286,7 @@ export async function sync(drive, phone, { skip = () => false, keepAudio = () =>
     // Each photo that is in Drive is shown as a small preview placed inside the file, linked to the photo itself.
     // (Drive's Markdown view shows no picture from a Drive link; checked 2026-12-20.) A photo this phone cannot make a preview of is a plain link.
     for (const p of d.card.photos || []) {
+      if (picKind(p) === 'video') continue;   // a video is a plain link
       const at = links.get(p.id);
       if (at?.id) at.preview = await phone.preview?.(p.id) || null;
     }

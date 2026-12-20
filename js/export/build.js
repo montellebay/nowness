@@ -8,7 +8,7 @@
 //
 // Nothing here touches the phone's database or the page, so the same code runs in tests.
 import { ZipWriter } from '../zip.js';
-import { dayOf, extOf, stable } from '../format.js';
+import { dayOf, extOf, stable, picKind } from '../format.js';
 import { monthOf, printName, printOf, mediaName } from '../drive/print.js';
 
 export const FORMAT = 'nowness-export/1';
@@ -54,13 +54,14 @@ export async function buildExport(cards, { media, audio = true, now = Date.now()
   const counts = { cards: 0, recordings: 0, photos: 0, missing: 0 };
   const footer = `Exported from Nowness on ${dayOf(now)}.`;
   for (const card of list) {
-    const month = monthOf(card.createdAt), where = new Map(), index = { audio: 0, photo: 0 };
+    const month = monthOf(card.createdAt), where = new Map(), index = { audio: 0, photo: 0, video: 0 };
     for (const [kind, items] of [['audio', card.recordings || []], ['photo', card.photos || []]]) for (const m of items) {
-      index[kind]++;
+      const label = kind === 'audio' ? 'audio' : picKind(m);
+      index[label]++;
       if (kind === 'audio' && !audio) { where.set(m.id, { note: 'not in this export' }); continue; }
       const blob = await media(kind, m.id);
       if (!blob) { where.set(m.id, { note: 'not on the phone this was exported from' }); counts.missing++; continue; }
-      let name = mediaName(card, kind, index[kind], extOf(m.mime || blob.type));
+      let name = mediaName(card, label, index[label], extOf(m.mime || blob.type));
       if (names.has(`${month}/media/${name}`)) name = name.replace(/(\.\w+)$/, ` ${card.id.slice(-4)}$1`);
       await zip.add(`${month}/media/${name}`, blob, { compress: false });
       names.add(`${month}/media/${name}`);

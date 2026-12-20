@@ -49,6 +49,7 @@ The shape below is also the old **export everything** file (`nowness/1`), which 
       "rec": "mxqr96vinho2yn",          // older cards only: recording it was taken during, or null
       "t": 1200,                        // ms into that recording, or null
       "width": 1920, "height": 1440,
+      "duration": 12400,                // videos only: length in ms
       "seen": { "text": "…", "model": "claude-opus-5-5", "at": 1797463500000 }, // words read from the photo on request; absent until asked
       "data": "data:image/jpeg;base64,…" // export only
     }],
@@ -64,5 +65,7 @@ The shape below is also the old **export everything** file (`nowness/1`), which 
 **Versions.** Any card can be changed at any time, on any phone. The card itself and its annotation are versioned separately: a save that changes the card itself raises this phone's counter in `v`, and a save that changes the annotation raises it in `marginStamp` (see [DRIVE.md](DRIVE.md) for how phones compare them). `v` exists from 2026.12.19.7; older cards carried `sealedAt` (sealing, now gone). A deleted card leaves a small record (`{ id, at, device }`, no content) in the `deleted` store, so a later restore cannot bring it back by accident.
 
 Layers never replace each other: `live` is what the recognizer heard, `edited` is the person's own fixes, `tidy` is reserved for a cleaned copy later. `t` is the approximate ms offset into the recording where the phrase began (used to jump the audio to that phrase).
+
+**Photos and videos.** `photos` holds pictures and short videos, told apart by `mime` (`image/…` or `video/…`). From 2026.12.20.9 every new photo (camera, library or shared in) is redrawn at most 2048 px on its longest side as JPEG (quality 0.85), which also drops what the file carried inside, such as location. A video is kept exactly as picked, only if it is at most 60 s and 100 MB and the phone can play it; otherwise it is left out and the app says which one and why. In Drive and exports a video is named "video N" and linked with its length; only photos get "read the words".
 
 **Order of a card.** From version 2026.12.19.2 every recording and photo gets `seq` (and from 2026.12.20.5 every written section), a number counting up as things are added, and the card reads in that order: each recording followed by its own words, photos where they were taken. Taking a photo while talking ends the recording first, so nothing is ever placed inside a recording by timing. Cards made earlier have no `seq` and keep their old layout (photos taken while talking placed by `rec`/`t`, other photos above the words); written sections added to them later follow the rest.

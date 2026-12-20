@@ -2,6 +2,8 @@
 // An in-app camera, so a photo can be taken without leaving the page.
 // Falls back to the phone's own camera or photo picker when the browser can't show a viewfinder here.
 
+import { videoMade } from './media.js';
+
 const $ = id => document.getElementById(id);
 let stream = null, facing = 'environment', done = null;
 
@@ -67,10 +69,11 @@ function flash() {
   f.classList.add('go');
 }
 
-// The phone's own picker. capture=true asks for the camera directly.
+// The phone's own picker. capture=true asks for the camera directly; otherwise its library, photos and videos together.
 export function pickFile(capture) {
   return new Promise(resolve => {
     const input = $('photoFile');
+    input.accept = capture ? 'image/*' : 'image/*,video/*';
     if (capture) input.setAttribute('capture', 'environment'); else input.removeAttribute('capture');
     input.multiple = !capture;
     input.value = '';
@@ -89,14 +92,24 @@ $('camLibrary').onclick = async () => {
   const d = done;
   done = null;
   stopStream();
-  const f = await pickFile(false);
+  const f = await pickLibrary();
   done = d;
-  if (f?.length) close(await byTimeTaken(f)); else startStream().catch(() => close(null));
+  if (f) close(f); else startStream().catch(() => close(null));
 };
 
-// When a photo was taken, in ms: the camera's own stamp inside the file (EXIF) when there is one,
-// otherwise the file's date. Each file gets a `takenAt` so the card can keep it.
+// Photos and videos from the phone's library, ordered by when they were taken; null if none were picked.
+export async function pickLibrary() {
+  const f = await pickFile(false);
+  return f?.length ? byTimeTaken(f) : null;
+}
+
+// When a photo or video was taken, in ms: the camera's own stamp inside the file (EXIF for a photo, the header for a video)
+// when there is one, otherwise the file's date. Each file gets a `takenAt` so the card can keep it.
 async function timeTaken(file) {
+  if (/^video\//i.test(file.type)) {
+    try { const t = await videoMade(file); if (t) return t; } catch {}
+    return file.lastModified || Date.now();
+  }
   try {
     const v = new DataView(await file.slice(0, 256 * 1024).arrayBuffer());
     if (v.getUint16(0) === 0xffd8) {
@@ -123,7 +136,7 @@ async function timeTaken(file) {
   } catch {}
   return file.lastModified || Date.now();
 }
-async function byTimeTaken(files) {
+export async function byTimeTaken(files) {
   const timed = await Promise.all(files.map(async (f, i) => ({ f, i, t: await timeTaken(f) })));
   timed.sort((a, b) => a.t - b.t || a.f.name.localeCompare(b.f.name, undefined, { numeric: true }) || a.i - b.i);
   return timed.map(x => { x.f.takenAt = x.t; return x.f; });

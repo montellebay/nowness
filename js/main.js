@@ -1,6 +1,7 @@
 import { TEMPLATES, DEFAULT_VIBE, getTemplate, applyTemplate, say, thumb } from './templates.js';
 import { Listening, liveWordsSupported } from './session.js';
-import { takePhoto } from './camera.js';
+import { takePhoto, pickLibrary, byTimeTaken } from './camera.js';
+import { prepare, isVideo } from './media.js';
 import * as db from './db.js';
 import { VERSION } from './version.js';
 import { readPhoto, MODEL } from './claude.js';
@@ -75,11 +76,14 @@ function sections(c, phrases) {
   if (lost.length) out.push({ kind: 'clip', r: null, items: lost });
   return out.concat([...ws].sort((a, b) => a.seq - b.seq).map(w => ({ kind: 'writing', w })));
 }
-const shot = (id, cls = 'shot') => `<button class="${cls}" data-photo-id="${esc(id)}" contenteditable="false" aria-label="Photo"><img data-photo="${esc(id)}" alt=""></button>`;
+// A photo, or a video (its first frame with a play mark; touching it opens the player).
+const pic = p => isVideo(p) ? `<video data-photo="${esc(p.id)}" muted playsinline preload="metadata"></video><span class="playmark" aria-hidden="true">▶</span>`
+  : `<img data-photo="${esc(p.id)}" alt="">`;
+const shot = (p, cls = 'shot') => `<button class="${cls}${isVideo(p) ? ' vid' : ''}" data-photo-id="${esc(p.id)}" contenteditable="false" aria-label="${isVideo(p) ? 'Video' : 'Photo'}">${pic(p)}</button>`;
 // Words read from a photo sit under it as a quiet caption: their own layer, not part of what was spoken.
 const seen = p => p.seen?.text ? `<p class="seen" contenteditable="false" lang="${CJK.test(p.seen.text) ? 'zh-Hans' : 'en'}">${esc(p.seen.text).replace(/\n/g, '<br>')}</p>` : '';
 const flowHTML = (items, span) => paragraphs(items).map(p => p[0].kind === 'p'
-  ? shot(p[0].id) + seen(p[0])
+  ? shot(p[0]) + seen(p[0])
   : '<p>' + p.map((w, k) => (k ? gap(p[k - 1].text, w.text) : '') + span(w)).join('') + '</p>').join('');
 
 const photoURLs = new Map();
@@ -88,13 +92,12 @@ async function photoURL(id) {
   return photoURLs.get(id);
 }
 async function fillPhotos(root) {
-  for (const img of root.querySelectorAll('img[data-photo]:not([src])')) {
+  for (const img of root.querySelectorAll('img[data-photo]:not([src]), video[data-photo]:not([src])')) {
     const url = await photoURL(img.dataset.photo);
-    if (url) img.src = url; else img.parentElement.classList.add('gone');   // restored without its photos: the file is in another backup
+    // A video shows its frame at 0.1 s (Safari shows no frame for a video that is only loaded, not played).
+    if (url) img.src = img.tagName === 'VIDEO' ? url + '#t=0.1' : url;
+    else img.parentElement.classList.add('gone');   // restored without its photos: the file is in another backup
   }
-}
-async function imageSize(blob) {
-  try { const b = await createImageBitmap(blob); const s = { width: b.width, height: b.height }; b.close?.(); return s; } catch { return {}; }
 }
 
 // The template in use: its colours, drawings and wording.
@@ -162,7 +165,7 @@ async function renderBefore(c) {
     if (p.missing) return '<p class="prior gone small">an earlier moment, not on this phone</p>';
     const d = new Date(p.createdAt);
     const words = [p.text, joinWords(phrasesOf(p)), ...(p.writings || []).map(w => w.text)].filter(s => s && s.trim()).join('\n\n');
-    const pics = (p.photos || []).map(x => `<span class="pshot"><img data-photo="${esc(x.id)}" alt=""></span>`).join('');
+    const pics = (p.photos || []).map(x => `<span class="pshot${isVideo(x) ? ' vid' : ''}">${pic(x)}</span>`).join('');
     return `<div class="prior" role="button" tabindex="0" data-open="${esc(p.id)}"><span class="small">${esc(fmtDay(d))} · ${esc(fmtTime(d))}</span>`
       + (pics ? `<span class="pshots">${pics}</span>` : '')
       + (words ? `<span class="pwords">${esc(words).replace(/\n/g, '<br>')}</span>` : '') + '</div>';
@@ -245,7 +248,7 @@ function render() {
   if ($('margin').value !== (c.margin || '')) $('margin').value = c.margin || '';
   const loose = sequenced(c) ? [] : c.photos.filter(p => !p.rec);   // older cards only: photos taken while not talking sit above the words
   $('loose').hidden = !loose.length;
-  $('loose').innerHTML = loose.map(p => shot(p.id, '')).join('');
+  $('loose').innerHTML = loose.map(p => shot(p, '')).join('');
   fillPhotos($('loose'));
   renderWords();
   if (!on) { $('live').innerHTML = ''; $('live').dataset.html = ''; }
@@ -255,7 +258,7 @@ function render() {
   // "keep the voice": shown when only marked cards send their recordings to Drive. The mark is a tag in the annotation.
   $('voiceBtn').hidden = on || !c.recordings.length || !(settings.keepAudio === 'marked' || voiceKept(c));
   $('voiceBtn').textContent = voiceKept(c) ? 'voice kept ✓' : 'keep the voice';
-  const unread = c.photos.filter(p => !p.seen).length;
+  const unread = c.photos.filter(p => !p.seen && !isVideo(p)).length;
   $('readBtn').hidden = !unread || reading;
   $('readBtn').textContent = unread > 1 ? `read the words in ${unread} photos` : 'read the words in the photo';
 
@@ -270,6 +273,7 @@ function render() {
   $('forgetBtn').textContent = T.w.letGo;
   for (const b of document.querySelectorAll('[data-tab=earlier]')) b.textContent = T.w.earlier;
   $('ending').hidden = on || fresh;
+  $('libraryRow').hidden = !fresh;
   renderHint();
   $('foot').hidden = on;
 }
@@ -289,7 +293,7 @@ function renderWords() {
   const on = !!listening || stopping;
   const ph = w => `<span class="ph" data-i="${w.i}"${langAttr(w)}>${esc(w.text)}</span>`;
   const html = sections(c, phrasesOf(c)).map(x => {
-    if (x.kind === 'photo') return shot(x.p.id) + seen(x.p);
+    if (x.kind === 'photo') return shot(x.p) + seen(x.p);
     if (x.kind === 'writing') return `<textarea class="typed writing" data-w="${esc(x.w.id)}" rows="1" placeholder="write what is here…" aria-label="Written words"></textarea>`;
     const id = x.r?.id || '';
     const mine = fixing != null && fixing === id;
@@ -433,11 +437,15 @@ $('talkBtn').onclick = () => stopping || listening ? null : begin();
 $('stopBtn').onclick = () => stopping || !listening ? null : finish();
 
 // ---------- photos ----------
-async function storePhoto(blob, extra) {
+// A prepared photo or video (see media.js) kept on this phone; returns its entry for the card.
+async function storePhoto(m) {
   const id = db.uid();
-  await db.putPhoto(id, blob);
-  photoURLs.set(id, URL.createObjectURL(blob));
-  return { id, mime: blob.type || 'image/jpeg', takenAt: blob.takenAt || Date.now(), ...(await imageSize(blob)), ...extra };
+  await db.putPhoto(id, m.blob);
+  photoURLs.set(id, URL.createObjectURL(m.blob));
+  const out = { id, mime: m.mime, takenAt: m.takenAt };
+  if (m.width && m.height) Object.assign(out, { width: m.width, height: m.height });
+  if (m.duration) out.duration = Math.round(m.duration * 1000);   // ms, as for recordings
+  return out;
 }
 
 // A photo while talking first ends the recording (as resting does), then the camera opens at once.
@@ -451,10 +459,16 @@ async function photo() {
   if (blobs.length && card === c) await loosePhotos(blobs);
 }
 
+// Photos and videos go to the end of the card, in the order given (the library's are ordered by when they were taken).
 async function loosePhotos(blobs) {
-  for (const b of blobs) card.photos.push({ ...(await storePhoto(b)), seq: nextSeq() });
-  await keep();
+  const c = card;
+  if (blobs.length > 1) showNote(`adding ${blobs.length}…`);
+  const { ready, refused } = await prepare(blobs);
+  if (card !== c) return;
+  for (const m of ready) card.photos.push({ ...(await storePhoto(m)), seq: nextSeq() });
+  if (ready.length) await keep();
   render();
+  showNote(refused.length ? `left out: ${refused.join('; ')}.` : '', 12000);
 }
 
 let shown = null;
@@ -463,13 +477,21 @@ async function showPhoto(id) {
   if (!shown) return;
   const url = await photoURL(id);
   if (!url) return;   // the photo itself is not on this phone
-  $('lbImg').src = url;
+  const vid = isVideo(shown);
+  stopAudio(true);
+  $('lbImg').hidden = vid;
+  $('lbVideo').hidden = !vid;
+  if (vid) { $('lbImg').removeAttribute('src'); $('lbVideo').src = url; }
+  else { $('lbVideo').removeAttribute('src'); $('lbImg').src = url; }
+  $('lbForget').textContent = vid ? 'remove video' : 'remove photo';
   $('lbSeen').textContent = shown.seen ? (shown.seen.text || 'no words were found in this photo') : '';
   $('lbSeen').hidden = !shown.seen;
   $('lbRead').textContent = shown.seen ? 'read again' : 'read the words';
-  $('lbRead').hidden = $('lbForget').hidden = false;
+  $('lbRead').hidden = vid;
+  $('lbForget').hidden = false;
   $('lightbox').showModal();
 }
+$('lightbox').addEventListener('close', () => $('lbVideo').pause());
 $('lbForget').onclick = async () => {
   if (!shown) return;
   card.photos = card.photos.filter(p => p.id !== shown.id);
@@ -508,13 +530,19 @@ async function readPhotos(list) {
     if (c === card) render();
   }
 }
-$('readBtn').onclick = () => readPhotos(card.photos.filter(p => !p.seen));
+$('readBtn').onclick = () => readPhotos(card.photos.filter(p => !p.seen && !isVideo(p)));
 $('lbRead').onclick = () => { const p = shown; $('lightbox').close(); if (p) readPhotos([p]); };
 
 $('loose').onclick = e => { const b = e.target.closest('[data-photo-id]'); if (b) showPhoto(b.dataset.photoId); };
 
 // ---------- the bar ----------
 $('photoBtn').onclick = () => stopping ? null : photo();   // while talking, a photo ends the clip first
+$('libraryBtn').onclick = async () => {
+  if (stopping || listening) return;
+  const c = card;
+  const files = await pickLibrary();
+  if (files && card === c && !listening) await loosePhotos(files);
+};
 $('writeBtn').onclick = () => stopping || listening ? null : write();
 $('settleBtn').onclick = settle;
 
@@ -823,8 +851,8 @@ function renderEarlier() {
     let words = esc((from ? '… ' : '') + full.slice(from, from + 220)) || 'a moment without words';
     for (const t of terms) words = words.replace(new RegExp(esc(t).replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'gi'), m => `<mark>${m}</mark>`);
     const dur = c.recordings.reduce((s, r) => s + r.duration, 0);
-    const n = c.photos?.length || 0;
-    const bits = [fmtTime(d), c.parent ? 'from ' + continuesWhat(c) : '', dur ? mmss(dur) : '', n ? `${n} photo${n > 1 ? 's' : ''}` : '', c.id === home.id ? 'the one you are making' : '', c.copyOf ? 'second copy' : ''].filter(Boolean).join(' · ');
+    const v = (c.photos || []).filter(isVideo).length, n = (c.photos?.length || 0) - v;
+    const bits = [fmtTime(d), c.parent ? 'from ' + continuesWhat(c) : '', dur ? mmss(dur) : '', n ? `${n} photo${n > 1 ? 's' : ''}` : '', v ? `${v} video${v > 1 ? 's' : ''}` : '', c.id === home.id ? 'the one you are making' : '', c.copyOf ? 'second copy' : ''].filter(Boolean).join(' · ');
     return `${head}<li class="item"><button data-id="${esc(c.id)}"><span class="small">${bits}</span><span class="first">${words}</span></button><button class="letgo" data-go="${esc(c.id)}" aria-label="Delete this card">delete</button></li>`;
   }).join('') : `<li class="small">${earlier.length ? 'nothing here matches. try fewer words.' : 'nothing yet. the first moment is the one you are in.'}</li>`;
 }
@@ -988,6 +1016,31 @@ const makerHooks = {
   },
 };
 
+// ---------- shared into Nowness ----------
+// Photos and videos shared from another app wait in a small inbox that sw.js fills. Each share starts a new card.
+const INBOX_DB = 'nowness-share';   // also named in sw.js
+function takeInbox() {
+  return new Promise(resolve => {
+    const open = indexedDB.open(INBOX_DB, 1);
+    open.onupgradeneeded = () => open.result.createObjectStore('inbox', { autoIncrement: true });
+    open.onerror = () => resolve([]);
+    open.onsuccess = () => {
+      const t = open.result.transaction('inbox', 'readwrite'), s = t.objectStore('inbox');
+      let files = [];
+      s.getAll().onsuccess = e => { files = e.target.result || []; s.clear(); };
+      t.oncomplete = () => { open.result.close(); resolve(files); };
+      t.onerror = () => { open.result.close(); resolve([]); };
+    };
+  });
+}
+async function fromShare() {
+  const files = await takeInbox();
+  if (!files.length) return;
+  if (listening) await finish();
+  if (!isEmpty(card)) { flushSave(); await keep(); setCard(db.newCard()); }   // the open card is kept as it is, not saved
+  await loosePhotos(await byTimeTaken(files));
+}
+
 // ---------- views ----------
 // Three tabs, always the same: earlier · now · settings (a sheet). History never piles up: each entry knows its depth above
 // "now" (history.state.d), so the now tab goes straight back to it, and back from earlier always lands on now.
@@ -1018,6 +1071,9 @@ for (const b of document.querySelectorAll('[data-tab]')) b.addEventListener('cli
 
 async function route() {
   let h = location.hash.slice(1) || 'now';
+  // Opened by a share from another app (see sw.js): shown as the now tab, then the shared items are taken in.
+  const shared = h === 'shared' || h === 'share-failed' ? h : null;
+  if (shared) { history.replaceState({ d: 0 }, '', '#now'); h = 'now'; }
   if (h.startsWith('card-')) {   // links from older versions
     const c = await db.getCard(h.slice(5));
     if (c && c.id !== card.id && !listening) setCard(c);
@@ -1044,6 +1100,8 @@ async function route() {
   if (h !== 'earlier' && scrollTopNext) { scrollTopNext = false; $('flow').scrollTop = 0; alignBefore(); }
   if (h === 'earlier' || h === 'make') window.scrollTo(0, 0);
   if (h === 'earlier') showEarlier();
+  if (shared === 'shared') await fromShare();
+  if (shared === 'share-failed') showNote('what was shared could not be taken in. try again, or use "from library".', 9000);
   if (h === 'listen') {
     // From a home-screen or lock-screen shortcut: start right away if the browser lets us.
     history.replaceState({ d: 0 }, '', '#now');
