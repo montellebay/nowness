@@ -953,6 +953,7 @@ function openSettings() {
   settingsSummaries();
   renderDrive();
   renderPhone();
+  $('phWrap').open = !$('drConnect').hidden;   // not signed in: this phone is the only copy, so it is shown
   $('settings').showModal();
 }
 // Sync and storage → on this phone: what this phone itself holds, counted from its own storage.
@@ -966,7 +967,7 @@ async function renderPhone() {
     // Whether the browser has promised not to clear this app's storage by itself when the phone runs low on space.
     const kept = await navigator.storage?.persisted?.();
     if (kept === true) line += ' The browser keeps them even if the phone runs low on space.';
-    if (kept === false) line += ' If the phone runs low on space, the browser may clear them, so sync is your safety net.';
+    if (kept === false) line += ' The browser may clear them if the phone runs low on space.';
     $('phLine').textContent = line;
   } catch (e) { $('phLine').textContent = 'Could not read this phone\'s storage: ' + (e?.message || e); }
 }
@@ -974,9 +975,7 @@ $('exOpen').onclick = () => { refreshExport(); $('exportSheet').showModal(); };
 // What each folded group shows on its one line.
 const pickedLangs = () => [...new Set([...[...$('optLangs').querySelectorAll('input:checked')].map(i => i.value), ...$('optLangOther').value.split(/[,\s]+/).map(s => s.trim()).filter(Boolean)])];
 function settingsSummaries() {
-  $('sumSpeak').textContent = $('optLive').checked ? 'live words' : 'no live words';
-  const names = pickedLangs().map(code => LANGS.find(l => l[0] === code)?.[1].split(' (')[0] || code);
-  $('sumLangs').textContent = names.join(', ') || 'none picked';
+  $('sumSpeak').textContent = !$('optLive').checked ? 'off' : pickedLangs().map(shortName).join(', ') || 'no language picked';
   $('sumAdv').textContent = $('optKey').value.trim() ? 'AI API key added' : '';
   $('sumVibe').textContent = T.name;
 }
