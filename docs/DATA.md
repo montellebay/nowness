@@ -15,7 +15,7 @@ The shape below is also the old **export everything** file (`nowness/1`), which 
     "updatedAt": 1797463328964,
     "touchedAt": 1797463328964,       // when the card's own content last changed (annotation edits don't count)
     "settledAt": 1797463400000,       // when the person tapped "save" (puts the card away; it can be opened and added to any time)
-    "v": { "k3f9": 3, "x2ab": 1 },     // the card's version: one counter per phone, raised by one on each save that changes the card
+    "v": { "k3f9": 3, "x2ab": 1 },     // the version of the card itself (everything but the annotation): one counter per phone, raised by one on each save that changes it
     "changedAt": 1797463400000,       // when the last such save happened
     "copyOf": "mxqr93x3brql14",       // only on a second card kept because two phones changed the same card apart
     "sealedAt": 1797549728964,        // older cards only: sealing is gone, and the app ignores it
@@ -55,7 +55,7 @@ The shape below is also the old **export everything** file (`nowness/1`), which 
 }
 ```
 
-**Versions.** Any card can be changed at any time, on any phone. Each save that changes a card raises this phone's counter in `v` (see [DRIVE.md](DRIVE.md) for how phones compare them). Versions from 2026.12.19.7; older cards carried `sealedAt` (sealing, now gone) and `marginStamp` (still kept for backup packs). A deleted card leaves a small record (`{ id, at, device }`, no content) in the `deleted` store, so a later restore cannot bring it back by accident.
+**Versions.** Any card can be changed at any time, on any phone. The card itself and its annotation are versioned separately: a save that changes the card itself raises this phone's counter in `v`, and a save that changes the annotation raises it in `marginStamp` (see [DRIVE.md](DRIVE.md) for how phones compare them). `v` exists from 2026.12.19.7; older cards carried `sealedAt` (sealing, now gone). A deleted card leaves a small record (`{ id, at, device }`, no content) in the `deleted` store, so a later restore cannot bring it back by accident.
 
 Layers never replace each other: `live` is what the recognizer heard, `edited` is the person's own fixes, `tidy` is reserved for a cleaned copy later. `t` is the approximate ms offset into the recording where the phrase began (used to jump the audio to that phrase).
 

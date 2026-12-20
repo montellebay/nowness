@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { sync, freeUp, FORMAT } from '../js/drive/sync.js';
 import { KINDS } from '../js/drive/drive.js';
-import { bump } from '../js/versions.js';
+import { bump, bodyOf } from '../js/versions.js';
 import { printOf, partsOf } from '../js/drive/print.js';
 
 const DAY = 86400e3;
@@ -67,11 +67,19 @@ class Phone {
     }
     if (photo) { card.photos.push({ id: id + 'p', seq: 2, mime: 'image/jpeg', takenAt: at, width: 4, height: 3 }); this.mediaMap.set(id + 'p', { blob: new Blob([photo], { type: 'image/jpeg' }) }); }
     if (v) bump(card, this.device, at);
+    if (v && margin) { card.marginStamp = { [this.device]: 1 }; card.marginAt = at; }
     this.cardMap.set(id, card);
     return card;
   }
-  // A change saved on this phone, as the app saves it: a new version made here.
-  change(id, fn, at = this.clock += 60e3) { const c = this.cardMap.get(id); fn(c); bump(c, this.device, at); c.updatedAt = at; return c; }
+  // A change saved on this phone, as the app saves it: a new version of the part that changed (the card itself, its annotation, or both).
+  change(id, fn, at = this.clock += 60e3) {
+    const c = this.cardMap.get(id), body = bodyOf(c), margin = c.margin;
+    fn(c);
+    if (c.margin !== margin) { c.marginStamp = { ...c.marginStamp, [this.device]: (c.marginStamp?.[this.device] || 0) + 1 }; c.marginAt = at; }
+    if (bodyOf(c) !== body) bump(c, this.device, at);
+    c.updatedAt = at;
+    return c;
+  }
   remove(id, at = T0) { const c = this.cardMap.get(id); for (const m of [...c.recordings, ...c.photos]) this.mediaMap.delete(m.id); this.cardMap.delete(id); this.deletedMap.set(id, { id, at, device: this.device }); }
   // what sync asks of a phone
   async cards() { return [...this.cardMap.values()].map(c => structuredClone(c)); }
@@ -172,6 +180,7 @@ test('a change on one phone reaches the other, and only that card is fetched', a
   assert.equal(a.cardMap.get('c1').text, 'begin and more');
   assert.equal(a.cardMap.get('c1').margin, '#idea');
   assert.deepEqual(a.cardMap.get('c1').v, { aaaa: 1, bbbb: 1 });
+  assert.deepEqual(a.cardMap.get('c1').marginStamp, { bbbb: 1 });
   assert.match(await drive.text('print', 'c1'), /begin and more/);
   assert.equal(drive.of('print', 'c1').length, 1);
   // and back again
@@ -185,22 +194,58 @@ test('a card changed on two phones while apart: both versions are kept, the late
   a.add('c1', T0, { text: 'start', audio: 'voice' });
   await both(drive, a, b);
   a.change('c1', c => { c.text = 'start, from a'; }, T0 + 1000);
-  b.change('c1', c => { c.margin = '#from-b'; }, T0 + 2000);   // later
+  b.change('c1', c => { c.text = 'start, from b'; c.margin = '#from-b'; }, T0 + 2000);   // later
   await both(drive, a, b, a);
   for (const p of [a, b]) {
     const ids = [...p.cardMap.keys()].sort();
     assert.equal(ids.length, 2);
     const main = p.cardMap.get('c1'), second = p.cardMap.get(ids[1]);
     assert.equal(main.margin, '#from-b');
-    assert.equal(main.text, 'start');
+    assert.equal(main.text, 'start, from b');
     assert.equal(second.copyOf, 'c1');
     assert.equal(second.text, 'start, from a');
+    assert.equal(second.margin, '');
     assert.equal(await p.mediaMap.get(second.recordings[0].id).blob.text(), 'voice');
   }
   assert.deepEqual([...a.cardMap.keys()].sort(), [...b.cardMap.keys()].sort());
   assert.equal(drive.live('card').length, 2);
   assert.equal(drive.live('media').length, 1);   // the second card shares the recording file
   assert.match(await drive.text('print', [...a.cardMap.keys()].sort()[1]), /Changed on another phone at the same time/);
+  drive.reset();
+  await both(drive, a, b);
+  assert.deepEqual(drive.calls, { create: 0, update: 0, rename: 0, read: 0, trash: 0 });
+});
+
+test('words changed on one phone and the annotation on another: one card with both changes, no second card', async () => {
+  const drive = new FakeDrive(), a = new Phone('aaaa'), b = new Phone('bbbb');
+  a.add('c1', T0, { text: 'start', margin: '#walk' });
+  await both(drive, a, b);
+  a.change('c1', c => { c.text = 'start, fixed on a'; });
+  b.change('c1', c => { c.margin = '#walk #lake'; });
+  await both(drive, a, b, a);
+  for (const p of [a, b]) {
+    assert.deepEqual([...p.cardMap.keys()], ['c1']);
+    assert.equal(p.cardMap.get('c1').text, 'start, fixed on a');
+    assert.equal(p.cardMap.get('c1').margin, '#walk #lake');
+  }
+  assert.equal(drive.live('card').length, 1);
+  drive.reset();
+  await both(drive, a, b);
+  assert.deepEqual(drive.calls, { create: 0, update: 0, rename: 0, read: 0, trash: 0 });
+});
+
+test('annotations changed on two phones while apart: both notes stay in the one annotation, tags combined', async () => {
+  const drive = new FakeDrive(), a = new Phone('aaaa'), b = new Phone('bbbb');
+  a.add('c1', T0, { text: 'start' });
+  await both(drive, a, b);
+  a.change('c1', c => { c.margin = 'from a #one'; }, T0 + 1000);
+  b.change('c1', c => { c.margin = 'from b #two'; }, T0 + 2000);
+  await both(drive, a, b, a);
+  for (const p of [a, b]) {
+    assert.deepEqual([...p.cardMap.keys()], ['c1']);
+    assert.equal(p.cardMap.get('c1').margin, 'from b #two\n\nfrom a #one');
+  }
+  assert.deepEqual(a.cardMap.get('c1').marginStamp, b.cardMap.get('c1').marginStamp);
   drive.reset();
   await both(drive, a, b);
   assert.deepEqual(drive.calls, { create: 0, update: 0, rename: 0, read: 0, trash: 0 });
@@ -294,6 +339,7 @@ test('a card file edited in Drive is kept as "edited in Drive", never touched ag
   await both(drive, a, b);
   assert.equal(drive.of('edited', 'c1')[0].md5, before);
   assert.match(await drive.text('print', 'c1'), /the lake at dusk/);
+  assert.equal(drive.of('print', 'c1')[0].name, '2026-12-01 0930 the lake at dusk.md');   // still the app's name, so it follows the words
   assert.equal((await sync(drive, a)).editedNow, 0);
   assert.deepEqual((await sync(drive, a)).edited, ['c1']);
 });
@@ -304,10 +350,14 @@ test('a card file moved or renamed in Drive stays where it was put and is still 
   await sync(drive, a);
   const f = drive.of('print', 'c1')[0];
   f.path = 'somewhere else'; f.name = 'my name for it.md';
+  drive.reset();
+  await sync(drive, a);
+  assert.deepEqual(drive.calls, { create: 0, update: 0, rename: 0, read: 0, trash: 0 });   // a move or rename alone changes nothing
   a.change('c1', c => { c.text = 'the lake at dusk'; });
   await sync(drive, a);
   assert.equal(drive.of('print', 'c1').length, 1);
   assert.equal(drive.of('print', 'c1')[0].path, 'somewhere else');
+  assert.equal(drive.of('print', 'c1')[0].name, 'my name for it.md');
   assert.match(await drive.text('print', 'c1'), /dusk/);
 });
 

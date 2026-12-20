@@ -6,9 +6,11 @@
 //   Nowness/app data (please leave as is)/deleted/<id>.json   a card deleted on purpose: no content, so it is not brought back
 //   Nowness/app data (please leave as is)/removed/<sha>.json  a recording removed on purpose to free space
 //
-// Versions: each card carries `v`, one counter per phone (js/versions.js). A newer copy replaces an older one. Two copies
-// changed apart are both kept: the one changed later keeps the card's place, the other becomes a second card beside it.
-// Words are never merged.
+// Versions (js/versions.js): the card itself and its annotation each carry their own version, one counter per phone.
+//   The card itself: a newer copy replaces an older one. Two copies changed apart are both kept: the one changed later keeps
+//   the card's place, the other becomes a second card beside it. Words are never merged.
+//   The annotation: newer replaces older. Two changed apart stay in the one annotation, one after the other, tags combined
+//   (mergeMargin in js/backup/format.js). So tagging a card somewhere never makes a second card.
 //
 // Each sync lists the Nowness files (one request per 1,000), downloads only data files whose fingerprint differs from this
 // phone's copy, and uploads only cards whose copy in Drive differs. Each file's fingerprint sits in its appProperties.
@@ -17,9 +19,9 @@
 // recorded), the app renames it "… (edited in Drive)", never touches it again, and writes a fresh print.
 //
 // Nothing here touches the browser or the network directly, so the same code runs in tests.
-import { stable, safeId, extOf } from '../backup/format.js';
+import { stable, safeId, extOf, marginOf, mergeMargin } from '../backup/format.js';
 import { sha256, fingerprint } from '../backup/zip.js';
-import { compareStamps, firstOf, secondCard, changedAt } from '../versions.js';
+import { compareStamps, firstOf, secondCard, changedAt, bodyOf } from '../versions.js';
 import { monthOf, printName, printOf, mediaName } from './print.js';
 import { md5 } from './md5.js';
 
@@ -55,7 +57,7 @@ async function describe(card, phone) {
   data.photos = [];
   for (const p of card.photos || []) data.photos.push(await one('photo', p));
   const text = stable({ format: FORMAT, ...data });
-  return { card, text, sha: await shaOf(text), media };
+  return { card, text, sha: await shaOf(text), body: bodyOf(data), media };
 }
 // A data file read back: the card, or null if it does not read as one.
 function cardFrom(text, id) {
@@ -72,7 +74,7 @@ function cardFrom(text, id) {
 // One sync, both ways.
 //   drive: { list(), create(path, name, body, type, props), update(id, { name, body, type, props }), rename(id, { name, props }),
 //            read(id), trash(id) }  (js/drive/drive.js)
-//   phone: { cards(), deleted(), media(kind, id), remember(kind, id, marks), removeAsRecorded(record),
+//   phone: { device (this phone's short code), cards(), deleted(), media(kind, id), remember(kind, id, marks), removeAsRecorded(record),
 //            store: { putCard(card) (as is, no new version), putMedia(kind, id, blob, sha256), deleteMedia(kind, id),
 //                     letGo(kind, id, sha256) (drop the file, keep its fingerprint) } }
 //   skip(id): true for a card that must not be changed now (the one on screen). It is still sent up when it is simply newer
@@ -131,7 +133,7 @@ export async function sync(drive, phone, { skip = () => false, keepAudio = () =>
   };
   // Keep a copy that lost its place as a second card. Its recordings and photos come from this phone if it has them, else from Drive.
   const keepSecond = async (d, fromPhone) => {
-    const second = secondCard(d.card, d.sha);
+    const second = secondCard(d.card, d.body);
     if (mine.has(second.id) || deletedHere.has(second.id)) return;
     for (const [kind, a, b] of [['audio', d.card.recordings, second.recordings], ['photo', d.card.photos, second.photos]]) {
       for (let i = 0; i < a.length; i++) {
@@ -144,7 +146,7 @@ export async function sync(drive, phone, { skip = () => false, keepAudio = () =>
   };
 
   // ---------- 3. bring in what other phones changed ----------
-  const waiting = new Set();   // cards on screen whose copy in Drive is not simply older: nothing is decided about them now
+  const waiting = new Set();   // cards on screen that Drive's copy would change: nothing is decided about them now
   let i = 0;
   for (const [id, files] of dataOf) {
     if (deletedHere.has(id)) continue;
@@ -161,14 +163,30 @@ export async function sync(drive, phone, { skip = () => false, keepAudio = () =>
         continue;
       }
       if (!here) { await take(card); n.down++; continue; }
-      const order = compareStamps(here.card.v || {}, card.v || {});
-      if (order === 'newer') continue;
-      if (skip(id)) { waiting.add(id); continue; }
-      if (order === 'older') { await take(card, here.card); n.down++; continue; }
-      // Changed apart (or two different copies from before versions): both are kept.
       const there = await describe(card, phone);
-      if (firstOf(here, there) === there) { await keepSecond(here, true); await take(card, here.card); n.down++; }
-      else await keepSecond(there, false);
+      // The card itself. The same version with different content (cards from before versions) counts as changed apart.
+      let order = compareStamps(here.card.v || {}, card.v || {});
+      if (order === 'same' && here.body !== there.body) order = 'both';
+      // Its annotation, by its own version.
+      const m = mergeMargin(marginOf(here.card), marginOf(card));
+      const noteStays = m.how === 'keep' || (m.how === 'same' && compareStamps(here.card.marginStamp || {}, m.stamp) === 'same');
+      if ((order === 'newer' || order === 'same') && noteStays) continue;   // nothing to bring in; sent up below if Drive's copy is behind
+      if (skip(id)) { waiting.add(id); continue; }
+      let base = here.card;
+      if (order === 'older') base = card;
+      else if (order === 'both') {
+        // Changed apart: both are kept, each second card with the annotation its copy had.
+        if (firstOf(here, there) === there) { await keepSecond(here, true); base = card; }
+        else await keepSecond(there, false);
+      }
+      const next = { ...base, margin: m.text };
+      const stamp = { ...m.stamp };
+      // Two annotations brought together are a new version of the annotation, made on this phone.
+      if (m.how === 'merged' || m.how === 'both') stamp[phone.device] = (stamp[phone.device] || 0) + 1;
+      if (Object.keys(stamp).length) next.marginStamp = stamp; else delete next.marginStamp;
+      if (m.at) next.marginAt = m.at; else delete next.marginAt;
+      await take(next, here.card);
+      n.down++;
     }
     // Two data files for one card (two phones wrote it at once): both were brought in above; the older file stays, the rest go.
     if (!waiting.has(id)) for (const f of files.slice(1)) if (!f.gone) { await drive.trash(f.id); f.gone = true; }
@@ -225,11 +243,14 @@ export async function sync(drive, phone, { skip = () => false, keepAudio = () =>
     }
     const links = where(d, keepAudio(d.card));
     const md = printOf(d.card, (kind, item) => links.get(item.id), { locale }), sum = md5(md);
-    if (ours) taken.delete(ours.name.replace(/\.md$/, ''));
-    const name = printName(d.card, taken) + '.md';
+    // The app names the file after the card's first words, and renames it as they change, but only while the file still
+    // has the name the app gave it (`named` is that name's MD5). A file someone renamed in Drive keeps their name.
+    const theirs = ours && ours.props.named !== md5(ours.name);
+    if (ours && !theirs) taken.delete(ours.name.replace(/\.md$/, ''));
+    const name = theirs ? ours.name : printName(d.card, taken) + '.md';
     if (ours && ours.props.md5 === sum && ours.name === name) continue;
     // The MD5 of what is written goes with it in the same request, so a later edit in Drive shows as a difference.
-    const props = { nowness: 'print', card: id, md5: sum };
+    const props = { nowness: 'print', card: id, md5: sum, ...(theirs ? {} : { named: md5(name) }) };
     const f = ours ? await drive.update(ours.id, { name, body: md, type: MD, props }) : await drive.create(monthOf(d.card.createdAt), name, md, MD, props);
     // Drive's own fingerprint should be the same. If it ever is not, Drive's is recorded, so the print is not taken for an edit.
     if (f.md5 && f.md5 !== sum) await drive.rename(f.id, { props: { md5: f.md5 } });

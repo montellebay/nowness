@@ -83,20 +83,20 @@ export function newCard() {
 }
 
 // Save a card. `content` says the card's own content changed (not only its annotation).
-// Any save that changes the card makes a new version of it on this phone (js/versions.js): that is how other phones tell
-// which copy is newer. A save that changes nothing makes no new version.
+// The card itself and its annotation each have their own version (js/versions.js): a save that changes one makes a new
+// version of that part on this phone, which is how other phones tell which copy is newer. A save that changes nothing makes none.
 export async function saveCard(card, { content = true } = {}) {
   const now = Date.now();
   const before = await getCard(card.id);
+  if ((before?.margin || '') !== (card.margin || '')) stampMargin(card, now);
   if (!before || bodyOf(before) !== bodyOf(card)) {
-    if ((before?.margin || '') !== (card.margin || '')) stampMargin(card, now);
     if (content || !card.touchedAt) card.touchedAt = content ? now : quietSince(card);
     bump(card, deviceId(), now);
   }
   card.updatedAt = now;
   await tx('cards', 'readwrite', s => { s.put(card); });
 }
-// The annotation's own version stamp, kept for backup packs (their annotation rules use it).
+// The annotation's own version: one counter per phone, raised by one on each save that changes it.
 function stampMargin(card, now) {
   const d = deviceId();
   card.marginStamp = { ...card.marginStamp, [d]: (card.marginStamp?.[d] || 0) + 1 };

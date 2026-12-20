@@ -24,6 +24,7 @@ let running = null, note = auth.refused, progress = '';
 const keepRule = () => { const k = hooks.keepAudio(); return k === 'none' ? () => false : k === 'marked' ? voiceKept : () => true; };
 
 const phone = {
+  device: db.deviceId(),
   cards: () => db.allCards(), deleted: () => db.allDeleted(),
   media: (kind, id) => db.getMedia(kind, id), remember: (kind, id, marks) => db.rememberMedia(kind, id, marks),
   removeAsRecorded: rec => db.removeAsRecorded(rec),
