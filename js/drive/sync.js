@@ -74,7 +74,7 @@ function cardFrom(text, id) {
 // One sync, both ways.
 //   drive: { list(), create(path, name, body, type, props), update(id, { name, body, type, props }), rename(id, { name, props }),
 //            read(id), trash(id) }  (js/drive/drive.js)
-//   phone: { device (this phone's short code), cards(), deleted(), media(kind, id), remember(kind, id, marks), removeAsRecorded(record),
+//   phone: { device (this phone's short code), cards(), deleted(), preview(photoId) (a small picture as a data: URL, or null), media(kind, id), remember(kind, id, marks), removeAsRecorded(record),
 //            store: { putCard(card) (as is, no new version), putMedia(kind, id, blob, sha256), deleteMedia(kind, id),
 //                     letGo(kind, id, sha256) (drop the file, keep its fingerprint) } }
 //   skip(id): true for a card that must not be changed now (the one on screen). It is still sent up when it is simply newer
@@ -241,16 +241,25 @@ export async function sync(drive, phone, { skip = () => false, keepAudio = () =>
       } else if (!ours) ours = p;
       else await drive.trash(p.id);   // a second untouched print (two phones wrote at once)
     }
+    // `of` is the fingerprint of what the print says, previews left out. Previews are only made when the print is written,
+    // so two phones whose previews differ by a few bytes never rewrite each other's print.
     const links = where(d, keepAudio(d.card));
-    const md = printOf(d.card, (kind, item) => links.get(item.id), { locale }), sum = md5(md);
+    const of = md5(printOf(d.card, (kind, item) => links.get(item.id), { locale }));
     // The app names the file after the card's first words, and renames it as they change, but only while the file still
     // has the name the app gave it (`named` is that name's MD5). A file someone renamed in Drive keeps their name.
     const theirs = ours && ours.props.named !== md5(ours.name);
     if (ours && !theirs) taken.delete(ours.name.replace(/\.md$/, ''));
     const name = theirs ? ours.name : printName(d.card, taken) + '.md';
-    if (ours && ours.props.md5 === sum && ours.name === name) continue;
+    if (ours && ours.props.of === of && ours.name === name) continue;
+    // Each photo that is in Drive is shown as a small preview placed inside the file, linked to the photo itself.
+    // (Drive's Markdown view shows no picture from a Drive link; checked 2026-12-20.) A photo this phone cannot make a preview of is a plain link.
+    for (const p of d.card.photos || []) {
+      const at = links.get(p.id);
+      if (at?.id) at.preview = await phone.preview?.(p.id) || null;
+    }
+    const md = printOf(d.card, (kind, item) => links.get(item.id), { locale }), sum = md5(md);
     // The MD5 of what is written goes with it in the same request, so a later edit in Drive shows as a difference.
-    const props = { nowness: 'print', card: id, md5: sum, ...(theirs ? {} : { named: md5(name) }) };
+    const props = { nowness: 'print', card: id, md5: sum, of, ...(theirs ? {} : { named: md5(name) }) };
     const f = ours ? await drive.update(ours.id, { name, body: md, type: MD, props }) : await drive.create(monthOf(d.card.createdAt), name, md, MD, props);
     // Drive's own fingerprint should be the same. If it ever is not, Drive's is recorded, so the print is not taken for an edit.
     if (f.md5 && f.md5 !== sum) await drive.rename(f.id, { props: { md5: f.md5 } });

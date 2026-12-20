@@ -85,6 +85,8 @@ class Phone {
   async cards() { return [...this.cardMap.values()].map(c => structuredClone(c)); }
   async deleted() { return [...this.deletedMap.values()]; }
   async media(kind, id) { return this.mediaMap.get(id) || null; }
+  // each phone makes slightly different preview bytes, as real phones do
+  async preview(id) { this.previews = (this.previews || 0) + 1; return this.mediaMap.get(id)?.blob ? `data:image/jpeg;base64,${this.device}${id}` : null; }
   async remember(kind, id, marks) { Object.assign(this.mediaMap.get(id), marks); }
   async removeAsRecorded(rec) { if (this.cardMap.has(rec.id)) this.remove(rec.id, rec.at); this.deletedMap.set(rec.id, rec); }
   get store() { return {
@@ -133,11 +135,12 @@ test('the card file reads in the card\'s own order, with working Drive links', a
   const link = name => `https://drive.google.com/file/d/${drive.live('media').find(f => f.name.startsWith('2026-12-01 0930 ' + name)).id}/view`;
   const lines = md.split('\n').filter(Boolean);
   assert.match(lines[0], /^# .*2026/);
-  assert.deepEqual(lines.slice(1, 7), [
+  assert.deepEqual(lines.slice(1, 8), [
     'typed first',
     `[▶ clip 1 · 2 min 14 s](${link('clip 1')})`,
     'words of c1',
-    `[photo 1](${link('photo 1')})`,
+    `[![photo 1](data:image/jpeg;base64,aaaac1p)](${link('photo 1')})`,
+    `[photo 1 ↗](${link('photo 1')})`,
     `[▶ clip 2 · 48 s](${link('clip 2')})`,
     'and then the swans',
   ]);
@@ -157,12 +160,15 @@ test('older cards without seq are printed as the app lays them out', () => {
 test('a second sync with nothing new sends and fetches nothing', async () => {
   const drive = new FakeDrive(), a = new Phone('aaaa'), b = new Phone('bbbb');
   a.add('c1', T0, { text: 'first', audio: 'sound', margin: 'note' });
+  a.add('c0', T0, { text: 'with a photo', photo: 'pic' });
   await both(drive, a, b);
   drive.reset();
   const again = [await sync(drive, a), await sync(drive, b)];
   assert.deepEqual(drive.calls, { create: 0, update: 0, rename: 0, read: 0, trash: 0 });
   for (const n of again) assert.equal(n.up + n.down + n.mediaUp + n.mediaDown + n.prints, 0);
-  assert.deepEqual(again[0].drive, { photos: 0, photoBytes: 0, recordings: 1, recordingBytes: 5, cards: 1 });
+  assert.equal(a.previews, 1); assert.equal(b.previews, undefined);   // a preview is made only when a card file is written
+  assert.match(await drive.text('print', 'c0'), /\[!\[photo 1\]\(data:image\/jpeg;base64,aaaac0p\)\]\(https:/);
+  assert.deepEqual(again[0].drive, { photos: 1, photoBytes: 3, recordings: 1, recordingBytes: 5, cards: 2 });
 });
 
 test('a change on one phone reaches the other, and only that card is fetched', async () => {

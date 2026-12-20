@@ -23,8 +23,24 @@ let hooks = { busy: () => false, current: () => null, changed: async () => {}, k
 let running = null, note = auth.refused, progress = '';
 const keepRule = () => { const k = hooks.keepAudio(); return k === 'none' ? () => false : k === 'marked' ? voiceKept : () => true; };
 
+// A small copy of a photo for the card file in Drive: longest side 640 px, JPEG. Null if the photo is not on this phone
+// or cannot be read as a picture; the card file then shows a plain link for it.
+const PREVIEW_SIDE = 640, PREVIEW_QUALITY = 0.7;
+export async function preview(id) {
+  const blob = await db.getPhoto(id);
+  if (!blob) return null;
+  let bmp;
+  try { bmp = await createImageBitmap(blob); } catch { return null; }
+  const s = Math.min(1, PREVIEW_SIDE / Math.max(bmp.width, bmp.height));
+  const c = Object.assign(document.createElement('canvas'), { width: Math.max(1, Math.round(bmp.width * s)), height: Math.max(1, Math.round(bmp.height * s)) });
+  c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height);
+  bmp.close?.();
+  const url = c.toDataURL('image/jpeg', PREVIEW_QUALITY);
+  return url.startsWith('data:image/jpeg') ? url : null;
+}
+
 const phone = {
-  device: db.deviceId(),
+  device: db.deviceId(), preview,
   cards: () => db.allCards(), deleted: () => db.allDeleted(),
   media: (kind, id) => db.getMedia(kind, id), remember: (kind, id, marks) => db.rememberMedia(kind, id, marks),
   removeAsRecorded: rec => db.removeAsRecorded(rec),

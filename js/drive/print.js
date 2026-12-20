@@ -69,6 +69,7 @@ export function partsOf(card) {
 
 // The Markdown print.
 //   where(kind, item): { id } of its file in Drive, or { note } when it is not there ("kept on the phone only", "not kept").
+//                      For a photo, { id, preview } with a small picture as a data: URL shows it in place, linked to the photo.
 //   locale: the phone's language for the date line.
 export function printOf(card, where, { locale } = {}) {
   const d = new Date(card.createdAt);
@@ -86,7 +87,9 @@ export function printOf(card, where, { locale } = {}) {
       out.push(at.id ? `[${label}](${fileLink(at.id)})` : `${label} (${at.note || 'not in your Drive'})`, '');
     } else {
       const label = `photo ${++shots}`;
-      out.push(at.id ? `[${label}](${fileLink(at.id)})` : `${label} (${at.note || 'not in your Drive'})`, '');
+      // With a preview: the picture, linked to the photo, then a plain text link too, which survives a paste into apps that drop pictures.
+      if (at.id && at.preview) out.push(`[![${label}](${at.preview})](${fileLink(at.id)})`, '', `[${label} ↗](${fileLink(at.id)})`, '');
+      else out.push(at.id ? `[${label}](${fileLink(at.id)})` : `${label} (${at.note || 'not in your Drive'})`, '');
       if (part.item.seen?.text) out.push('> ' + part.item.seen.text.trim().replace(/\n/g, '\n> '), '');
     }
   }
