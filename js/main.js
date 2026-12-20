@@ -1,6 +1,6 @@
 import { TEMPLATES, DEFAULT_VIBE, getTemplate, applyTemplate, say, thumb } from './templates.js';
 import { Listening, liveWordsSupported } from './session.js';
-import { takePhoto, pickLibrary, byTimeTaken } from './camera.js';
+import { takePhoto, byTimeTaken } from './camera.js';
 import { prepare, isVideo } from './media.js';
 import { extOf, picKind } from './format.js';
 import * as db from './db.js';
@@ -281,7 +281,6 @@ function render() {
   $('forgetBtn').textContent = T.w.letGo;
   for (const b of document.querySelectorAll('[data-tab=earlier]')) b.textContent = T.w.earlier;
   $('ending').hidden = on || fresh;
-  $('libraryRow').hidden = !fresh;
   renderHint();
   $('foot').hidden = on;
 }
@@ -576,12 +575,6 @@ $('loose').onclick = e => { const b = e.target.closest('[data-photo-id]'); if (b
 
 // ---------- the bar ----------
 $('photoBtn').onclick = () => stopping ? null : photo();   // while talking, a photo ends the clip first
-$('libraryBtn').onclick = async () => {
-  if (stopping || listening) return;
-  const c = card;
-  const files = await pickLibrary();
-  if (files && card === c && !listening) await loosePhotos(files);
-};
 $('writeBtn').onclick = () => stopping || listening ? null : write();
 $('settleBtn').onclick = settle;
 
