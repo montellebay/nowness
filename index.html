@@ -35,7 +35,7 @@
       <div class="track"><input id="scrub" type="range" min="0" max="1000" value="0" aria-label="Position"><div id="markDots" class="dots"></div></div>
       <span id="pos" class="small">0:00</span>
     </div>
-    <p id="noSound" class="small" hidden>The recording of this card is not on this phone.</p>
+    <p id="noSound" class="small" hidden>The audio of this card is not on this phone.</p>
     <div id="loose" class="strip" hidden></div>
     <textarea id="typed" class="typed" placeholder="write what is here…" rows="1" hidden></textarea>
     <article id="words" class="words" spellcheck="true"></article>
@@ -118,7 +118,7 @@
     <details class="sec" name="settings">
       <summary><b>transcription</b><span id="sumSpeak" class="small"></span><i class="tag">your voice, written down.</i></summary>
       <label class="row"><input type="checkbox" id="optLive" checked> show words while I speak</label>
-      <p class="small">Uses your phone's own speech service. The recording is always kept.</p>
+      <p class="small">Uses your phone's own speech service. The audio is always kept.</p>
       <h3 class="sub">languages</h3>
       <p class="small">The ones you speak, so the words come out right. With two or more, switch above the talk button.</p>
       <div id="optLangs" class="langs"></div>
@@ -137,24 +137,22 @@
       <p id="stLine" class="small"></p>
       <!-- What goes to Drive and in what form: a fold of its own inside the Google Drive part. -->
       <details class="inner"><summary>sync settings</summary>
-        <p class="small"><b>words</b> always.</p>
-        <p class="small"><b>photos</b> always, <span id="ssPhoto"></span>.</p>
-        <p class="small"><b>videos</b> always, as they are (<span id="ssVideo"></span>).</p>
-        <label class="field"><span><b>recordings</b> kept in Google Drive</span>
+        <p class="small"><b>words</b> · always</p>
+        <p class="small"><b>photos</b> · <span id="ssPhoto"></span></p>
+        <p class="small"><b>videos</b> · <span id="ssVideo"></span></p>
+        <label class="field"><span><b>audio</b> · new clips only</span>
           <select id="optKeepAudio">
-            <option value="all">all recordings</option>
+            <option value="all">all audio</option>
             <option value="marked">only cards marked "keep the voice"</option>
             <option value="none">none</option>
           </select>
         </label>
-        <p class="small">Affects new recordings only.</p>
       </details>
       <div class="actions"><button type="button" id="stFree" class="pill" hidden>free up space</button></div>
       <p class="small"><button type="button" id="drAll" class="link small" hidden>disconnect Nowness from Google on every phone</button></p>
       <!-- What this phone itself holds, shown the same way as what is in Drive, and what it means to have no other copy. -->
       <h3 class="sub">this phone</h3>
       <p id="phLine" class="small" role="status"></p>
-      <p id="phRisk" class="small"></p>
     </details>
     <!-- Export is one button; its choices open in their own sheet. -->
     <div class="sec secrow"><button type="button" id="exOpen" class="rowbtn"><b>export</b><span class="small"></span><i class="tag">a zip of your cards.</i></button></div>
@@ -174,7 +172,7 @@
 <dialog id="exportSheet" class="sheet">
   <form method="dialog">
     <h2>export</h2>
-    <p class="small">Each card as a readable file, with its photos and recordings. For a notes app or an AI tool. Not a backup: Nowness can't read it back.</p>
+    <p class="small">Each card as a readable file, with its photos and audio. For a notes app or an AI tool. Not a backup: Nowness can't read it back.</p>
     <label class="field">which days
       <select id="exRange">
         <option value="all">everything</option>
@@ -184,7 +182,7 @@
       </select>
     </label>
     <div id="exDates" class="dates" hidden><label class="field">from <input type="date" id="exFrom"></label><label class="field">to <input type="date" id="exTo"></label></div>
-    <label class="row small"><input type="checkbox" id="exAudio" checked> include recordings</label>
+    <label class="row small"><input type="checkbox" id="exAudio" checked> include audio</label>
     <p id="exSize" class="small" role="status"></p>
     <div class="actions"><button type="button" id="exMake" class="pill strong">make the zip</button><button type="button" id="exSave" class="pill strong" hidden>save the zip</button><button value="close" class="pill">close</button></div>
   </form>
@@ -193,12 +191,12 @@
 <dialog id="freeup" class="sheet">
   <form method="dialog">
     <h2>free up space</h2>
-    <p class="small">Removes recordings from your Google Drive and from every phone that syncs with it. Words and photos stay. Removed recordings wait in your Drive's trash for 30 days, then Google deletes them.</p>
-    <label class="field">which recordings
+    <p class="small">Removes audio from your Google Drive and from every phone that syncs with it. Words and photos stay. Removed audio waits in your Drive's trash for 30 days, then Google deletes it.</p>
+    <label class="field">which audio
       <select id="fuWhich">
         <option value="unmarked">all except cards marked "keep the voice"</option>
-        <option value="before">recordings of cards made before a date</option>
-        <option value="all">all recordings</option>
+        <option value="before">audio of cards made before a date</option>
+        <option value="all">all audio</option>
       </select>
     </label>
     <label class="field" id="fuDateRow" hidden>before <input type="date" id="fuDate"></label>
