@@ -68,6 +68,8 @@
       <button id="forgetBtn" class="pill">delete</button>
       <button id="settleBtn" class="pill strong">save</button>
     </div>
+    <!-- On a blank card: start it from photos and videos already on the phone. -->
+    <p id="libraryRow" class="librow" hidden><button id="libraryBtn" class="link small">from library</button></p>
   </section>
 
 
@@ -215,6 +217,7 @@
 <dialog id="lightbox" class="lightbox">
   <form method="dialog">
     <img id="lbImg" alt="">
+    <video id="lbVideo" controls playsinline hidden></video>
     <p id="lbSeen" class="lbseen" hidden></p>
     <div class="actions">
       <button type="button" id="lbRead" class="pill">read the words</button>
@@ -228,13 +231,13 @@
   <video id="viewfinder" playsinline muted autoplay></video>
   <div id="camFlash" class="flash"></div>
   <div class="cambar">
-    <button id="camLibrary" class="link">from photos</button>
+    <button id="camLibrary" class="link">from library</button>
     <button id="shutter" class="shutter" aria-label="Take photo"></button>
     <button id="camFlip" class="link">flip</button>
   </div>
   <button id="camClose" class="link camclose">close</button>
 </div>
-<input type="file" id="photoFile" accept="image/*" hidden>
+<input type="file" id="photoFile" accept="image/*,video/*" hidden>
 
 <dialog id="confirm" class="sheet">
   <form method="dialog">

@@ -5,7 +5,12 @@ const pad = n => String(n).padStart(2, '0');
 // Days are the phone's own calendar days.
 export const dayOf = ms => { const d = new Date(ms); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`; };
 const EXT = { 'audio/webm': 'webm', 'audio/mp4': 'm4a', 'audio/ogg': 'ogg', 'audio/mpeg': 'mp3', 'audio/wav': 'wav', 'audio/aac': 'aac',
-  'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp', 'image/gif': 'gif', 'image/heic': 'heic' };
+  'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp', 'image/gif': 'gif', 'image/heic': 'heic',
+  'video/mp4': 'mp4', 'video/quicktime': 'mov', 'video/webm': 'webm', 'video/3gpp': '3gp' };
+// A video sits in a card's `photos` list; its mime type tells it apart.
+export const isVideoMime = mime => /^video\//i.test(String(mime || ''));
+// What a picture item is called in file names and card files: 'photo' or 'video'.
+export const picKind = m => isVideoMime(m?.mime) ? 'video' : 'photo';
 export const extOf = mime => EXT[String(mime || '').split(';')[0].trim().toLowerCase()] || 'bin';
 export const safeId = id => typeof id === 'string' && /^[\w-]{1,80}$/.test(id);
 

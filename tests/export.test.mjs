@@ -76,3 +76,14 @@ test('the size shown before exporting', () => {
   assert.equal(estimate([c], sizes, { audio: false }).files, 1);
   assert.equal(zipName('2026-12-01', '2026-12-01'), 'nowness-export-2026-12-01.zip');
 });
+
+test('a video sits among the photos: its own name and number, a play link with its length, no picture', async () => {
+  const c1 = card('c1', T0, { photos: [
+    { id: 'p1', seq: 1, mime: 'image/jpeg' }, { id: 'v1', seq: 2, mime: 'video/quicktime', duration: 12400 }, { id: 'p2', seq: 3, mime: 'image/jpeg' }] });
+  const r = await buildExport([c1], { media: async (kind, id) => new Blob([id]), locale: 'en-US' });
+  const files = await unzip(r.blob);
+  assert.deepEqual([...files.keys()].filter(k => k.includes('/media/')).sort(), [
+    '2026-12/media/2026-12-01 0930 photo 1.jpg', '2026-12/media/2026-12-01 0930 photo 2.jpg', '2026-12/media/2026-12-01 0930 video 1.mov']);
+  const md = [...files].find(([k]) => k.endsWith('.md'))[1].toString();
+  assert.match(md, /!\[photo 1\]\([^)]*photo%201\.jpg\)\n\n\[▶ video 1 · 12 s\]\(media\/2026-12-01%200930%20video%201\.mov\)\n\n!\[photo 2\]/);
+});

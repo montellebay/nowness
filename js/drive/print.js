@@ -2,7 +2,7 @@
 // The app never reads it back. Its order is the card's own order: typed words, then each clip with its words, photos where they were added.
 // Links are full Drive links (not paths), so they keep working when the text is copied elsewhere.
 // Nothing here touches the browser or the network, so the same code runs in tests.
-import { dayOf } from '../format.js';
+import { dayOf, picKind } from '../format.js';
 
 const pad = n => String(n).padStart(2, '0');
 export const monthOf = ms => dayOf(ms).slice(0, 7);
@@ -29,10 +29,11 @@ export function printName(card, taken = new Set()) {
   return name;
 }
 
-// The name of a recording or photo in Drive: "2026-12-19 2012 clip 1.webm", "2026-12-19 2012 photo 2.jpg".
+// The name of a recording, photo or video in Drive: "2026-12-19 2012 clip 1.webm", "2026-12-19 2012 photo 2.jpg", "… video 1.mp4".
+// kind: 'audio', 'photo' or 'video'; index counts within that kind.
 export function mediaName(card, kind, index, ext) {
   const d = new Date(card.createdAt);
-  return `${dayOf(card.createdAt)} ${pad(d.getHours())}${pad(d.getMinutes())} ${kind === 'audio' ? 'clip' : 'photo'} ${index}.${ext}`;
+  return `${dayOf(card.createdAt)} ${pad(d.getHours())}${pad(d.getMinutes())} ${kind === 'audio' ? 'clip' : kind} ${index}.${ext}`;
 }
 
 // The card's parts in reading order: [{ kind: 'clip' | 'photo' | 'words', ... }].
@@ -87,12 +88,15 @@ export function printOf(card, where, { locale, footer = FOOTER } = {}) {
   const out = [`# ${date} · ${time}`, ''];
   if (card.copyOf) out.push('*Changed on another phone at the same time as another card. Both versions are kept: this is the second one.*', '');
   if (card.text?.trim()) out.push(card.text.trim(), '');
-  let clips = 0, shots = 0;
+  let clips = 0, shots = 0, videos = 0;
   for (const part of partsOf(card)) {
     if (part.kind === 'words') { out.push(part.text, ''); continue; }
     const at = where(part.kind === 'clip' ? 'audio' : 'photo', part.item) || {};
     if (part.kind === 'clip') {
       const label = `▶ clip ${++clips} · ${clipLength(part.item.duration)}`;
+      out.push(at.path ? `[${label}](${relative(at.path)})` : at.id ? `[${label}](${fileLink(at.id)})` : `${label} (${at.note || 'not in your Drive'})`, '');
+    } else if (picKind(part.item) === 'video') {
+      const label = `▶ video ${++videos} · ${clipLength(part.item.duration)}`;
       out.push(at.path ? `[${label}](${relative(at.path)})` : at.id ? `[${label}](${fileLink(at.id)})` : `${label} (${at.note || 'not in your Drive'})`, '');
     } else {
       const label = `photo ${++shots}`;
