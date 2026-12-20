@@ -23,7 +23,7 @@
 <!-- One screen: the card you are in. Blank, it is just the light. As you speak, it fills. -->
 <main id="card" class="view">
   <header class="when">
-    <div class="toprow"><p id="cardTime" class="small"></p><button id="langChip" class="chip" hidden></button></div>
+    <div class="toprow"><p id="cardTime" class="small"></p></div>
     <h1 id="title">the light is here</h1>
   </header>
 
@@ -57,6 +57,9 @@
     <p id="hint" class="hint">touch the light</p>
     <!-- One bar: photo, talk, write. While talking, the middle shows that it is listening (a light that moves
          with the voice, not a button) and the square beside it ends this clip. No word ever flips meaning. -->
+    <!-- Which language the live words listen for. It sits on the talk bar because it is about speaking, not about the app.
+         Every picked language is shown; the dark one is on. Shown only when live words are on and two or more are picked. -->
+    <div id="speakIn" class="speakin" role="group" aria-labelledby="speakInLead" hidden><span id="speakInLead">speaking in</span><span id="speakLangs" class="seg"></span></div>
     <div class="bar">
       <button id="photoBtn" class="pill">photo</button>
       <button id="talkBtn" class="pill talk"><span id="sun" class="sun" aria-hidden="true"><span class="core"></span></span><span id="talkWord">talk</span></button>
@@ -116,8 +119,8 @@
       <p class="small">Live words use your phone's own speech service (on Android, Google; on iPhone, Apple). Your recording itself never leaves this phone unless you back it up somewhere yourself.</p>
     </details>
     <details class="sec" name="settings">
-      <summary><b>languages</b><span id="sumLangs" class="small"></span></summary>
-      <p class="small">The languages you speak. Tap the chip on the cover to switch, even mid-talk.</p>
+      <summary><b>speaking languages</b><span id="sumLangs" class="small"></span></summary>
+      <p class="small">The languages you speak, for the live words. Nowness itself stays in English. With two or more picked, choose one above the talk button, even mid-talk.</p>
       <div id="optLangs" class="langs"></div>
       <label class="field">another, by code <input id="optLangOther" placeholder="e.g. ja-JP" autocomplete="off"></label>
     </details>
