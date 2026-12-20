@@ -133,6 +133,7 @@
         <button type="button" id="drConnect" class="pill strong">sign in with Google</button>
         <button type="button" id="drSync" class="pill" hidden>sync now</button>
         <button type="button" id="drOff" class="link small" hidden>sign out</button>
+        <button type="button" id="drAll" class="link small" hidden>sign out on every phone</button>
       </div>
       <p id="stLine" class="small"></p>
       <!-- What goes to Drive and in what form: a fold of its own inside the Google Drive part. -->
@@ -149,7 +150,6 @@
         </label>
       </details>
       <div class="actions"><button type="button" id="stFree" class="pill" hidden>free up space</button></div>
-      <p class="small"><button type="button" id="drAll" class="link small" hidden>disconnect Nowness from Google on every phone</button></p>
       <!-- What this phone itself holds, shown the same way as what is in Drive, and what it means to have no other copy. -->
       <h3 class="sub">this phone</h3>
       <p id="phLine" class="small" role="status"></p>
@@ -255,6 +255,18 @@
   <button id="camClose" class="link camclose">close</button>
 </div>
 <input type="file" id="photoFile" accept="image/*,video/*" hidden>
+
+<!-- Sign out on every phone: asked first, because it stops sync everywhere. -->
+<dialog id="drAllAsk" class="sheet">
+  <form method="dialog">
+    <p>Sign out on every phone?</p>
+    <p class="small">Every phone stops syncing until you sign in on it again. Your cards stay on each phone and in your Drive.</p>
+    <div class="actions">
+      <button value="no" class="pill">cancel</button>
+      <button value="yes" class="pill strong">sign out everywhere</button>
+    </div>
+  </form>
+</dialog>
 
 <dialog id="confirm" class="sheet">
   <form method="dialog">
