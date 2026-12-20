@@ -34,7 +34,7 @@
       <div class="track"><input id="scrub" type="range" min="0" max="1000" value="0" aria-label="Position"><div id="markDots" class="dots"></div></div>
       <span id="pos" class="small">0:00</span>
     </div>
-    <p id="noSound" class="small" hidden>The sound of this card is not on this phone. Restore the backup that covers its day to hear it.</p>
+    <p id="noSound" class="small" hidden>The recording of this card is not on this phone.</p>
     <div id="loose" class="strip" hidden></div>
     <textarea id="typed" class="typed" placeholder="write what is here…" rows="1" hidden></textarea>
     <article id="words" class="words" spellcheck="true"></article>
@@ -46,6 +46,7 @@
     <nav id="tools" class="tools">
       <button id="editBtn" class="link small">edit</button>
       <button id="marginLink" class="link small">annotation</button>
+      <button id="voiceBtn" class="link small" hidden>keep the voice</button>
       <button id="readBtn" class="link small" hidden>read the words in the photo</button>
     </nav>
   </section>
@@ -111,7 +112,7 @@
       <p class="small">Photos are read only when you tap "read the words". The key stays in this browser and is sent only to Anthropic, along with that photo.</p>
     </details>
     <details class="sec" name="settings">
-      <summary><b>your data</b><span id="sumData" class="small">kept on this phone</span></summary>
+      <summary><b>backup files</b><span id="sumData" class="small">kept on this phone</span></summary>
       <p id="bkLine" class="small"></p>
       <div class="actions">
         <button type="button" id="backupBtn" class="pill strong">back up</button>
@@ -123,7 +124,7 @@
       <p id="keepLine" class="small"></p>
     </details>
     <details class="sec" name="settings">
-      <summary><b>Google Drive</b><span id="sumDrive" class="small">not connected</span></summary>
+      <summary><b>sync</b><span id="sumDrive" class="small">not connected</span></summary>
       <p id="drLine" class="small" role="status"></p>
       <div class="actions">
         <button type="button" id="drConnect" class="pill strong">connect Google Drive</button>
@@ -131,10 +132,40 @@
         <button type="button" id="drOff" class="link small" hidden>disconnect</button>
       </div>
     </details>
+    <details class="sec" name="settings">
+      <summary><b>storage</b><span id="sumStore" class="small"></span></summary>
+      <p id="stLine" class="small"></p>
+      <label class="field">recordings kept in Google Drive
+        <select id="optKeepAudio">
+          <option value="all">all recordings</option>
+          <option value="marked">only cards marked "keep the voice"</option>
+          <option value="none">none</option>
+        </select>
+      </label>
+      <p class="small">Words and photos are always kept. This choice is for recordings made from now on; it never removes anything.</p>
+      <div class="actions"><button type="button" id="stFree" class="pill" hidden>free up space</button></div>
+    </details>
     <p id="versionLine" class="small version"><span id="versionText"></span> · <button type="button" id="refreshBtn" class="link small">refresh</button></p>
     <div class="actions">
       <button value="close" class="pill strong">close</button>
     </div>
+  </form>
+</dialog>
+
+<dialog id="freeup" class="sheet">
+  <form method="dialog">
+    <h2>free up space</h2>
+    <p class="small">Removes recordings from your Google Drive and from every phone that syncs with it. Words and photos stay. Removed recordings wait in your Drive's trash for 30 days, then Google deletes them.</p>
+    <label class="field">which recordings
+      <select id="fuWhich">
+        <option value="unmarked">all except cards marked "keep the voice"</option>
+        <option value="before">recordings of cards made before a date</option>
+        <option value="all">all recordings</option>
+      </select>
+    </label>
+    <label class="field" id="fuDateRow" hidden>before <input type="date" id="fuDate"></label>
+    <p id="fuCount" class="small" role="status"></p>
+    <div class="actions"><button type="button" id="fuGo" class="pill strong" disabled>remove them</button><button value="close" class="pill">close</button></div>
   </form>
 </dialog>
 

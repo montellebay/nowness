@@ -107,7 +107,8 @@ export function readable(card, media) {
   }
   for (const r of card.recordings || []) {
     const m = media.get(r.id);
-    out.push(m?.here ? `[recording, ${Math.round((r.duration || 0) / 1000)}s](../${m.file})` : `(recording, in the backup that covers ${dayOf(card.createdAt)})`, '');
+    const secs = Math.round((r.duration || 0) / 1000);
+    out.push(m?.here ? `[recording, ${secs}s](../${m.file})` : m?.note ? `(recording, ${secs}s, ${m.note})` : `(recording, in the backup that covers ${dayOf(card.createdAt)})`, '');
   }
   if (card.parent) out.splice(2, 0, `(continues card ${card.parent})`, '');
   if (card.margin) out.push('---', '', 'annotation: ' + card.margin, '');
@@ -140,5 +141,5 @@ Many packs can sit in one folder. Rules for reading a folder of packs:
 8. Never change a pack. Days may overlap between packs: the same file in two packs is the same file.
 
 "files" in pack.json lists the sha256 of every file in this zip, to check that the pack is whole.
-Nowness itself restores packs under settings, your data, restore.
+Nowness itself restores packs under settings, backup files, restore.
 `;

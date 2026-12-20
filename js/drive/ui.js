@@ -1,16 +1,25 @@
-// Google Drive in settings: connect, the one line that says how things stand, sync now, disconnect.
+// Sync and storage in settings.
+//   sync:    connect Google Drive, the line that says how things stand, sync now, disconnect.
+//   storage: how much of Nowness is in Drive, which recordings are kept there from now on, and "free up space" for the past.
 // While connected, a sync runs by itself when the app opens, comes back to the front, and every few minutes.
 import * as db from '../db.js';
-import { sync } from './sync.js';
+import { sync, freeUp } from './sync.js';
 import { googleDrive, AuthError } from './drive.js';
 import * as auth from './auth.js';
 
 const $ = id => document.getElementById(id);
 const EVERY = 3 * 60e3;
 const ago = t => { const m = Math.round((Date.now() - t) / 60e3); return m < 2 ? 'just now' : m < 90 ? `${m} minutes ago` : m < 36 * 60 ? `${Math.round(m / 60)} hours ago` : `${Math.round(m / 1440)} days ago`; };
+const size = b => b < 1e5 ? 'under 0.1 MB' : b < 1e9 ? (b < 1e7 ? (b / 1e6).toFixed(1) : Math.round(b / 1e6)) + ' MB' : (b / 1e9).toFixed(1) + ' GB';
+const plural = (n, one, many = one + 's') => `${n} ${n === 1 ? one : many}`;
 
-let hooks = { busy: () => false, current: () => null, changed: async () => {} };
+// A card is marked by a tag in its annotation, so the mark is plain to see and travels with the card to every phone.
+export const VOICE_TAG = '#keepvoice';
+export const voiceKept = c => new RegExp(`(^|\\s)${VOICE_TAG}(?![\\p{L}\\p{N}_-])`, 'u').test(c.margin || '');
+
+let hooks = { busy: () => false, current: () => null, changed: async () => {}, keepAudio: () => 'all' };
 let running = null, note = auth.refused, progress = '';
+const keepRule = () => { const k = hooks.keepAudio(); return k === 'none' ? () => false : k === 'marked' ? voiceKept : () => true; };
 
 const phone = {
   cards: () => db.allCards(), deleted: () => db.allDeleted(),
@@ -26,7 +35,7 @@ const phone = {
 
 export function renderDrive() {
   const s = auth.state(), live = !!auth.token();
-  const line = !s.on ? 'Keep every card in your own Google Drive, and bring them to another phone. Nowness sees only the files it makes there. (test version)'
+  const line = !s.on ? 'Keep every card in your own Google Drive, and bring them to another phone. Nowness sees only the files it makes there, and keeps no copy of its own. (test version)'
     : running ? progress || 'syncing…'
     : !live ? `${s.email || 'Google Drive'} · connect again to go on syncing (for now Google asks every hour)`
     : `${s.email || 'Google Drive'} · ${s.at ? 'synced ' + ago(s.at) : 'connected'}${s.last ? ' · ' + s.last : ''}`;
@@ -36,10 +45,20 @@ export function renderDrive() {
   $('drSync').hidden = !s.on || !live;
   $('drSync').disabled = !!running;
   $('drOff').hidden = !s.on;
-  $('sumDrive').textContent = !s.on ? 'not connected' : !live ? 'connect again' : 'connected';
+  $('sumDrive').textContent = !s.on ? 'not connected' : !live ? 'connect again' : 'Google Drive';
+  // storage
+  const d = s.drive;
+  $('stLine').textContent = !s.on ? 'Connect Google Drive under sync to keep cards there. Until then they are only on this phone.'
+    : !d ? 'Shown after the first sync.'
+    : `In your Drive: ${plural(d.cards, 'card')} · ${plural(d.photos, 'photo')}, ${size(d.photoBytes)} · ${plural(d.recordings, 'recording')}, ${size(d.recordingBytes)}.`
+      + (s.used ? ` Your Google storage: ${size(s.used)}${s.limit ? ' of ' + size(s.limit) : ''} used.` : '');
+  $('sumStore').textContent = d ? size(d.photoBytes + d.recordingBytes) : '';
+  $('stFree').hidden = !s.on || !live || !d?.recordings;
 }
 
-const said = n => [n.down && `${n.down} in`, n.up && `${n.up} out`, (n.mediaUp + n.mediaDown) && (n.mediaUp + n.mediaDown === 1 ? '1 recording or photo' : `${n.mediaUp + n.mediaDown} recordings and photos`), (n.gone + n.removed) && 'deletes passed on']
+const said = n => [n.down && `${n.down} in`, n.up && `${n.up} out`,
+  (n.mediaUp + n.mediaDown) && (n.mediaUp + n.mediaDown === 1 ? '1 recording or photo' : `${n.mediaUp + n.mediaDown} recordings and photos`),
+  (n.gone + n.removed) && 'deletes passed on', n.freed && `${plural(n.freed, 'recording')} let go`]
   .filter(Boolean).join(', ') || 'nothing new';
 
 export async function syncNow() {
@@ -49,11 +68,10 @@ export async function syncNow() {
   running = (async () => {
     try {
       const drive = googleDrive(auth.token);
-      if (!auth.state().email) auth.remember({ email: await drive.who() });
       const current = hooks.current();
-      const n = await sync(drive, phone, { skip: id => id === current, onProgress: t => { progress = t; renderDrive(); } });
-      auth.remember({ at: Date.now(), last: said(n) });
-      if (n.down || n.gone) await hooks.changed();
+      const n = await sync(drive, phone, { skip: id => id === current, keepAudio: keepRule(), onProgress: t => { progress = t; renderDrive(); } });
+      auth.remember({ at: Date.now(), last: said(n), drive: n.drive, ...(await drive.about()) });
+      if (n.down || n.gone || n.freed) await hooks.changed();
     } catch (e) {
       note = e instanceof AuthError ? 'connect again' : 'sync stopped: ' + (e?.message || e);
     } finally { running = null; progress = ''; renderDrive(); }
@@ -61,11 +79,56 @@ export async function syncNow() {
   return running;
 }
 
+// ---------- free up space ----------
+let cardsNow = new Map();
+function picker() {
+  const which = $('fuWhich').value, d = $('fuDate').value;
+  const [y, m, x] = d ? d.split('-').map(Number) : [];
+  const before = d ? new Date(y, m - 1, x).getTime() : 0;
+  return id => {
+    const c = cardsNow.get(id);
+    if (!c) return false;   // a card this phone does not hold is left alone
+    return which === 'all' ? true : which === 'unmarked' ? !voiceKept(c) : before > 0 && c.createdAt < before;
+  };
+}
+async function countFree() {
+  $('fuDateRow').hidden = $('fuWhich').value !== 'before';
+  $('fuGo').disabled = true;
+  if (!auth.token()) { $('fuCount').textContent = 'Connect Google Drive again first (settings, sync).'; return; }
+  if ($('fuWhich').value === 'before' && !$('fuDate').value) { $('fuCount').textContent = 'Choose a date.'; return; }
+  $('fuCount').textContent = 'counting…';
+  try {
+    const r = await freeUp(googleDrive(auth.token), { pick: picker() });
+    $('fuCount').textContent = r.count ? `${plural(r.count, 'recording')} · ${size(r.bytes)} would be removed.` : 'No recordings match.';
+    $('fuGo').disabled = !r.count;
+  } catch (e) { $('fuCount').textContent = 'Could not count: ' + (e?.message || e); }
+}
+async function openFree() {
+  if (hooks.busy()) return;
+  await syncNow();   // so Drive and this phone agree before anything is counted
+  cardsNow = new Map((await db.allCards()).map(c => [c.id, c]));
+  $('fuWhich').value = 'unmarked';
+  $('freeup').showModal();
+  await countFree();
+}
+async function goFree() {
+  $('fuGo').disabled = true;
+  try {
+    const r = await freeUp(googleDrive(auth.token), { pick: picker(), go: true, onProgress: t => { $('fuCount').textContent = t; } });
+    $('fuCount').textContent = `${plural(r.count, 'recording')} removed · ${size(r.bytes)}. They are in your Drive's trash for 30 days.`;
+    await syncNow();
+  } catch (e) { $('fuCount').textContent = 'Stopped: ' + (e?.message || e) + '. What was already removed stays removed.'; }
+}
+
 export function initDrive(h) {
   hooks = { ...hooks, ...h };
   $('drConnect').onclick = () => auth.connect();
   $('drSync').onclick = () => syncNow();
   $('drOff').onclick = () => { auth.disconnect(); note = 'disconnected; your files stay in your Drive'; renderDrive(); };
+  $('stFree').onclick = openFree;
+  $('fuWhich').onchange = countFree;
+  $('fuDate').onchange = countFree;
+  $('fuGo').onclick = goFree;
   renderDrive();
   if (auth.justConnected) { try { navigator.storage?.persist?.(); } catch {} }
   setTimeout(syncNow, auth.justConnected ? 300 : 3000);
