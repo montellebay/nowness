@@ -30,7 +30,7 @@ export function estimate(cards, sizes, { audio = true } = {}) {
 
 const README = (n, from, to, audio) => `Nowness export
 
-${n} card${n === 1 ? '' : 's'}, made between ${from} and ${to}${audio ? '' : ', without recordings'}.
+${n} card${n === 1 ? '' : 's'}, made between ${from} and ${to}${audio ? '' : ', without audio'}.
 
 Each month has a folder. In it, each card is a Markdown (.md) file that reads like the card: the typed words,
 then each recording with the words heard in it, and photos where they were added. Recordings and photos are

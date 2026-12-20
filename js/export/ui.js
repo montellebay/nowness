@@ -32,8 +32,8 @@ export async function refreshExport() {
   const cards = await picked();
   const e = estimate(cards, await db.mediaSizes(), { audio: $('exAudio').checked });
   $('exSize').textContent = !e.cards ? 'No cards in these days.'
-    : `${plural(e.cards, 'card')}${e.files ? ', ' + plural(e.files, 'recording or photo', 'recordings and photos') : ''} · ${e.bytes < 1e5 ? '' : 'about '}${size(e.bytes)}`
-      + (e.bytes > BIG ? '. That is large for a phone to hand over in one file; fewer days, or leaving out recordings, is safer.' : '');
+    : `${plural(e.cards, 'card')}${e.files ? ', ' + plural(e.files, 'audio clip or photo', 'audio clips and photos') : ''} · ${e.bytes < 1e5 ? '' : 'about '}${size(e.bytes)}`
+      + (e.bytes > BIG ? '. That is large for a phone to hand over in one file; fewer days, or leaving out audio, is safer.' : '');
   $('exMake').disabled = !e.cards;
 }
 
@@ -45,7 +45,7 @@ async function make() {
     const r = await buildExport(cards, { media: async (kind, id) => (await db.getMedia(kind, id))?.blob || null, audio: $('exAudio').checked,
       locale: navigator.language, onProgress: (n, of) => { $('exSize').textContent = `making the zip… ${n} of ${plural(of, 'card')}`; } });
     made = new File([r.blob], r.name, { type: 'application/zip' });
-    $('exSize').textContent = `${r.name} · ${size(made.size)} is ready.` + (r.counts.missing ? ` ${plural(r.counts.missing, 'recording or photo', 'recordings and photos')} not on this phone ${r.counts.missing === 1 ? 'is' : 'are'} left out.` : '');
+    $('exSize').textContent = `${r.name} · ${size(made.size)} is ready.` + (r.counts.missing ? ` ${plural(r.counts.missing, 'audio clip or photo', 'audio clips and photos')} not on this phone ${r.counts.missing === 1 ? 'is' : 'are'} left out.` : '');
     $('exMake').hidden = true;
     $('exSave').hidden = false;
   } catch (e) {

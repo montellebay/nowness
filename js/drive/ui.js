@@ -55,7 +55,7 @@ export const editedInDrive = id => (auth.state().edited || []).includes(id);
 
 export function renderDrive() {
   const s = auth.state();
-  const line = !s.on ? 'Your cards go to your own Drive. Nowness only sees the files it makes there.'
+  const line = !s.on ? 'A copy of your cards in your own Drive, shared with your other phones.'
     : running ? progress || 'syncing…'
     : `${s.email || 'Google Drive'} · ${s.at ? 'synced ' + ago(s.at) : 'signed in'}${s.last ? ' · ' + s.last : ''}`;
   $('drLine').textContent = line + (note ? ' · ' + note : '');
@@ -64,19 +64,19 @@ export function renderDrive() {
   $('drSync').disabled = !!running;
   $('drOff').hidden = !s.on;
   $('drAll').hidden = !s.on;
-  $('sumDrive').textContent = s.on ? 'Google Drive' : 'not signed in';
+  $('sumDrive').textContent = s.on ? 'Google Drive' : 'this phone only';
   // storage
   const d = s.drive;
-  $('stLine').textContent = !s.on ? 'Until then, cards are only on this phone.'
+  $('stLine').textContent = !s.on ? ''
     : !d ? 'Shown after the first sync.'
-    : `In your Drive: ${plural(d.cards, 'card')} · ${plural(d.photos, 'photo')}, ${size(d.photoBytes)} · ${plural(d.recordings, 'recording')}, ${size(d.recordingBytes)}.`
-      + (s.used ? ` Your Google storage: ${size(s.used)}${s.limit ? ' of ' + size(s.limit) : ''} used.` : '');
+    : `In Drive: ${plural(d.cards, 'card')} · photos and videos ${size(d.photoBytes)} · audio ${size(d.recordingBytes)}.`
+      + (s.used ? ` Google storage: ${size(s.used)}${s.limit ? ' of ' + size(s.limit) : ''}.` : '');
   $('stFree').hidden = !s.on || !d?.recordings;
 }
 
 const said = n => [n.down && `${n.down} in`, n.up && `${n.up} out`, n.both && `${plural(n.both, 'card')} changed on two phones at once, both kept`,
-  (n.mediaUp + n.mediaDown) && (n.mediaUp + n.mediaDown === 1 ? '1 recording or photo' : `${n.mediaUp + n.mediaDown} recordings and photos`),
-  (n.gone + n.removed) && 'deletes passed on', n.moved && 'app data moved out of sight', n.freed && `${plural(n.freed, 'recording')} let go`]
+  (n.mediaUp + n.mediaDown) && (n.mediaUp + n.mediaDown === 1 ? '1 audio clip or photo' : `${n.mediaUp + n.mediaDown} audio clips and photos`),
+  (n.gone + n.removed) && 'deletes passed on', n.moved && 'app data moved out of sight', n.freed && `${plural(n.freed, 'audio clip')} let go`]
   .filter(Boolean).join(', ') || 'nothing new';
 
 export async function syncNow() {
@@ -119,7 +119,7 @@ async function countFree() {
   $('fuCount').textContent = 'counting…';
   try {
     const r = await freeUp(await driveNow(), { pick: picker() });
-    $('fuCount').textContent = r.count ? `${plural(r.count, 'recording')} · ${size(r.bytes)} would be removed.` : 'No recordings match.';
+    $('fuCount').textContent = r.count ? `${plural(r.count, 'audio clip')} · ${size(r.bytes)} would be removed.` : 'No audio matches.';
     $('fuGo').disabled = !r.count;
   } catch (e) { $('fuCount').textContent = 'Could not count: ' + (e?.message || e); }
 }
@@ -135,7 +135,7 @@ async function goFree() {
   $('fuGo').disabled = true;
   try {
     const r = await freeUp(await driveNow(), { pick: picker(), go: true, onProgress: t => { $('fuCount').textContent = t; } });
-    $('fuCount').textContent = `${plural(r.count, 'recording')} removed · ${size(r.bytes)}. They are in your Drive's trash for 30 days.`;
+    $('fuCount').textContent = `${plural(r.count, 'audio clip')} removed · ${size(r.bytes)}. In your Drive's trash for 30 days.`;
     await syncNow();
   } catch (e) { $('fuCount').textContent = 'Stopped: ' + (e?.message || e) + '. What was already removed stays removed.'; }
 }

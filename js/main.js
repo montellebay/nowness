@@ -1,7 +1,7 @@
 import { TEMPLATES, DEFAULT_VIBE, getTemplate, applyTemplate, say, thumb } from './templates.js';
 import { Listening, liveWordsSupported } from './session.js';
 import { takePhoto, byTimeTaken } from './camera.js';
-import { prepare, isVideo } from './media.js';
+import { prepare, isVideo, PHOTO_SIDE, VIDEO_SECONDS, VIDEO_BYTES } from './media.js';
 import { extOf, picKind } from './format.js';
 import * as db from './db.js';
 import { VERSION } from './version.js';
@@ -836,7 +836,7 @@ $('typed').onblur = () => { if (!card.text) render(); };
 $('margin').onblur = () => { if (!card.margin) { marginOpen = false; render(); } };
 
 $('forgetBtn').onclick = () => {
-  $('confirmText').textContent = 'Delete this card? Its recordings, photos and words will be removed from this phone.';
+  $('confirmText').textContent = 'Delete this card? Its audio, photos and words will be removed from this phone.';
   $('confirm').returnValue = '';
   $('confirm').showModal();
 };
@@ -953,24 +953,24 @@ function openSettings() {
   settingsSummaries();
   renderDrive();
   renderPhone();
-  $('phWrap').open = !$('drConnect').hidden;   // not signed in: this phone is the only copy, so it is shown
   $('settings').showModal();
 }
 // Sync and storage → on this phone: what this phone itself holds, counted from its own storage.
-const mb = b => b < 1e5 ? 'under 0.1 MB' : b < 1e7 ? (b / 1e6).toFixed(1) + ' MB' : Math.round(b / 1e6) + ' MB';
+const mb = b => !b ? '0 MB' : b < 1e5 ? 'under 0.1 MB' : b < 1e7 ? (b / 1e6).toFixed(1) + ' MB' : Math.round(b / 1e6) + ' MB';
 const count = (n, one, many = one + 's') => `${n} ${n === 1 ? one : many}`;
 async function renderPhone() {
   try {
     const p = await db.phoneSizes();
-    const files = (f, one, many) => count(f.count, one, many) + (f.count ? ', ' + mb(f.bytes) : '');
-    let line = `${count(p.cards, 'card')} · ${files(p.photos, 'photo or video', 'photos and videos')} · ${files(p.audio, 'recording')}.`;
-    // Whether the browser has promised not to clear this app's storage by itself when the phone runs low on space.
-    const kept = await navigator.storage?.persisted?.();
-    if (kept === true) line += ' The browser keeps them even if the phone runs low on space.';
-    if (kept === false) line += ' The browser may clear them if the phone runs low on space.';
-    $('phLine').textContent = line;
+    const on = $('drConnect').hidden;   // signed in to Google Drive
+    $('phLine').textContent = `In the app's storage: ${count(p.cards, 'card')} · photos and videos ${mb(p.photos.bytes)} · audio ${mb(p.audio.bytes)}. `
+      + (on ? 'Google Drive holds a copy.' : 'No backup until you sign in.');
   } catch (e) { $('phLine').textContent = 'Could not read this phone\'s storage: ' + (e?.message || e); }
 }
+// Signing out while settings are open changes what the phone part says.
+new MutationObserver(() => renderPhone()).observe($('drConnect'), { attributes: true, attributeFilter: ['hidden'] });
+// Sync settings: the fixed rules for photos and videos, said with the same numbers the code uses.
+$('ssPhoto').textContent = `always, up to ${PHOTO_SIDE} px`;
+$('ssVideo').textContent = `always, up to ${VIDEO_SECONDS} s and ${Math.round(VIDEO_BYTES / 1024 / 1024)} MB`;
 $('exOpen').onclick = () => { refreshExport(); $('exportSheet').showModal(); };
 // What each folded group shows on its one line.
 const pickedLangs = () => [...new Set([...[...$('optLangs').querySelectorAll('input:checked')].map(i => i.value), ...$('optLangOther').value.split(/[,\s]+/).map(s => s.trim()).filter(Boolean)])];

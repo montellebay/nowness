@@ -345,7 +345,7 @@ export async function freeUp(drive, { pick, go = false, onProgress = () => {} })
   for (const f of files) {
     out.count++; out.bytes += Number(f.size) || 0;
     if (!go) continue;
-    onProgress(`removing recordings… ${out.count} of ${files.length}`);
+    onProgress(`removing audio… ${out.count} of ${files.length}`);
     const sha = f.props.sha;
     if (!have.has(sha)) {
       await drive.createHidden(`removed ${sha}.json`, stable({ sha256: sha, card: f.props.card, at: Date.now() }), 'application/json', { nowness: 'removed', sha, card: f.props.card });
