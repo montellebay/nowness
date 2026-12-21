@@ -4,7 +4,7 @@ import {
   groupStretches,
 } from './protocol.js';
 
-const VERSION = '2026.12.21.4';
+const VERSION = '2026.12.21.5';
 const $ = (id) => document.getElementById(id);
 const fmtTime = (d) => d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
 const fmtDur = (s) => { s = Math.round(s); const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), x = s % 60; return h ? `${h}h ${m}m ${x}s` : m ? `${m}m ${x}s` : `${x}s`; };
@@ -383,7 +383,7 @@ $('st-refresh').addEventListener('click', () => refreshStorage().catch((e) => lo
 
 $('read-start').addEventListener('click', async () => {
   if (S.read) return;
-  await refreshStorage();
+  try { await refreshStorage(); } catch (e) { log(`storage: ${e.message || e}`); return; }
   const inf = S.info;
   if (!inf) { log('no storage info from the pendant'); return; }
   const unread = inf.writeSeq - inf.readSeq;
@@ -395,8 +395,9 @@ $('read-start').addEventListener('click', async () => {
   $('read-start').disabled = true; $('read-stop').disabled = false;
   $('read-results').textContent = '';
   log(`reading ${count} records from position ${inf.readSeq} (read only)`);
-  await S.chars.storageData.writeValue(encodeRead(inf.readSeq, count));
   watchRead();
+  try { await S.chars.storageData.writeValue(encodeRead(inf.readSeq, count)); }
+  catch (e) { finishRead(`could not ask the pendant to read: ${e.message || e}`); }
 });
 
 $('read-stop').addEventListener('click', async () => {
@@ -415,7 +416,6 @@ function watchRead() {
 }
 
 function paintRead() {
-  if (op === RING.notifyAck && ackWaiter) { const w = ackWaiter; ackWaiter = null; w(v[1] ?? 255); return; }
   const r = S.read;
   if (!r) return;
   const secs = (performance.now() - r.startedAt) / 1000;
@@ -427,7 +427,6 @@ function paintRead() {
 }
 
 function finishRead(reason) {
-  if (op === RING.notifyAck && ackWaiter) { const w = ackWaiter; ackWaiter = null; w(v[1] ?? 255); return; }
   const r = S.read;
   if (!r) return;
   S.read = null;
