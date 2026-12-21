@@ -15,6 +15,9 @@ export const UUID = {
   speakerData: 'cab1ab96-2ea5-4f4d-bb56-874b72cfc984',    // haptic: write 1/2/3
   settingsService: '19b10010-e8f2-537e-4f6c-d104768a1214',
   settingsMute: '19b10015-e8f2-537e-4f6c-d104768a1214',   // read only here
+  timeService: '19b10030-e8f2-537e-4f6c-d104768a1214',
+  timeWrite: '19b10031-e8f2-537e-4f6c-d104768a1214',      // 4-byte little-endian epoch seconds
+  timeRead: '19b10032-e8f2-537e-4f6c-d104768a1214',
   batteryService: 0x180f,
   batteryLevel: 0x2a19,
   infoService: 0x180a,
@@ -41,7 +44,7 @@ export const RING = {
   recordSize: 444,
   timestampBytes: 4,
   notifyAck: 0x01, notifyInfo: 0x02, notifyData: 0x03, notifyDone: 0x04, notifyReadBegin: 0x05,
-  cmdInfo: 0x10, cmdRead: 0x11, cmdStop: 0x03, cmdClear: 0x13,
+  cmdInfo: 0x10, cmdRead: 0x11, cmdStop: 0x03, cmdClear: 0x13, cmdAdvanceId: 0x15,
   uptimeFlag: 0x80000000,
 };
 
@@ -84,7 +87,8 @@ export function parseInfo(value) {
     droppedPackets: u64(dv, 21),
     packetSize: dv.getUint16(29, false),
     caps: b.length >= 32 ? b[31] : 0,
-    ringId: b.length >= 41 ? u64(dv, 33) : null,
+    ringId: b.length >= 41 ? u64(dv, 33) : null,   // rounded (too big for a Number); compare ringKey instead
+    ringKey: b.length >= 41 ? dv.getBigUint64(33, false).toString(16).padStart(16, '0') : null,
   };
 }
 
@@ -108,6 +112,16 @@ export function encodeRead(startSeq, packetCount) {
   dv.setUint8(0, RING.cmdRead);
   dv.setBigUint64(1, BigInt(startSeq), false);
   if (has) dv.setUint32(9, packetCount, false);
+  return new Uint8Array(dv.buffer);
+}
+
+// Free everything before newReadSeq, but only while the pendant still holds the same ring (firmware sd_ring_advance_id).
+// It refuses with status 11 if the storage was cleared or repaired since ringKey was read.
+export function encodeAdvanceId(ringKey, newReadSeq) {
+  const dv = new DataView(new ArrayBuffer(17));
+  dv.setUint8(0, RING.cmdAdvanceId);
+  dv.setBigUint64(1, BigInt('0x' + ringKey), false);
+  dv.setBigUint64(9, BigInt(newReadSeq), false);
   return new Uint8Array(dv.buffer);
 }
 
