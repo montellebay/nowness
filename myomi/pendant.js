@@ -33,6 +33,9 @@ export class Pendant {
   }
 
   async connect() {
+    // Listeners belong to one connection, so a reconnect never hears a notification twice.
+    this.conn?.abort();
+    this.conn = new AbortController();
     const server = await this.device.gatt.connect();
     const get = async (svc, ch) => (await server.getPrimaryService(svc)).getCharacteristic(ch);
     this.firmware = new TextDecoder().decode(await (await get(UUID.infoService, UUID.firmwareRevision)).readValue()).replace(/\0/g, '').trim();
@@ -45,9 +48,9 @@ export class Pendant {
       battery: await get(UUID.batteryService, UUID.batteryLevel),
     };
     this.battery = (await this.chars.battery.readValue()).getUint8(0);
-    this.chars.battery.addEventListener('characteristicvaluechanged', (e) => { this.battery = e.target.value.getUint8(0); this.onBattery?.(this.battery); }, { signal: this.listeners.signal });
+    this.chars.battery.addEventListener('characteristicvaluechanged', (e) => { this.battery = e.target.value.getUint8(0); this.onBattery?.(this.battery); }, { signal: this.conn.signal });
     await this.chars.battery.startNotifications();
-    this.chars.storage.addEventListener('characteristicvaluechanged', (e) => this.onStorage(bytesOf(e.target.value)), { signal: this.listeners.signal });
+    this.chars.storage.addEventListener('characteristicvaluechanged', (e) => this.onStorage(bytesOf(e.target.value)), { signal: this.conn.signal });
     await this.chars.storage.startNotifications();
   }
 
