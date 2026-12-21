@@ -17,6 +17,8 @@ https://nowness.montellebay.com/myomi/
   edit made is deleted or a sync adds audio to it. Edits and Sync share a lock.
 - **Transcription**: Whisper base or small on the device, language always given (no auto detect). New recordings are transcribed
   by themselves, one at a time, in the default language; stopping or removing the words turns that off for the recording.
+- **Chinese script** (`script.js`): Chinese words are shown and copied in Traditional characters by default (opencc-js 1.4.2,
+  `vendor/`, `cn` -> `tw`: characters only, vocabulary untouched). The saved words stay as Whisper wrote them.
 - **Settings**: defaults, the pendant (switch recording, "Remove synced audio" = ADVANCE_ID 0x15 only up to what this device
   saved, "Delete everything" = CLEAR 0x13; both confirmed), this device's storage, version and refresh.
 - **Version**: `VERSION` in `app.js` must equal `version.json` (a test checks it); bump both on every change.

@@ -3,9 +3,10 @@ import * as store from './store.js';
 import { plan, syncNow } from './sync.js';
 import { RING } from '../omi-lab/protocol.js';
 import { byTime, combine, remove, split } from './edit.js';
+import { loadTraditional, shownText } from './script.js';
 import { MODELS, LANGUAGES, audioFile, decode, peakCount, peaksOf, transcribe, stopTranscribing } from './transcribe.js';
 
-const VERSION = '2026.12.21.6'; // the same as version.json
+const VERSION = '2026.12.21.7'; // the same as version.json
 const $ = (id) => document.getElementById(id);
 const fmtDur = (s) => { s = Math.round(s); const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60); return h ? `${h} h ${m} min` : m ? `${m} min ${s % 60} s` : `${s} s`; };
 const fmtClock = (s) => { s = Math.floor(s); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
@@ -204,11 +205,20 @@ const options = (sel, map) => { for (const [v, t] of Object.entries(map)) sel.ap
 options($('language'), LANGUAGES); options($('r-language'), LANGUAGES);
 options($('model'), { 'onnx-community/whisper-base': 'Whisper base (faster)', 'onnx-community/whisper-small': 'Whisper small (better, slower)' });
 options($('r-model'), MODELS);
-for (const id of ['language', 'model']) {
+for (const id of ['language', 'model', 'script']) {
   const kept = localStorage.getItem(`myomi.${id}`);
   if ([...$(id).options].some((o) => o.value === kept)) $(id).value = kept;
   $(id).addEventListener('change', () => localStorage.setItem(`myomi.${id}`, $(id).value));
 }
+$('script').addEventListener('change', async () => { await readyScript(); paintJobs(); });
+
+// Chinese words in Traditional characters, unless Settings says to leave them as they came.
+const traditional = () => $('script').value === 'traditional';
+async function readyScript() {
+  if (!traditional() || !S.recs.some((r) => r.transcripts.some((t) => t.language === 'chinese'))) return;
+  try { await loadTraditional(); } catch { say('Could not load the Traditional Chinese dictionary, so words are shown as Whisper wrote them. Reopen MyOmi when online.'); }
+}
+const wordsIn = (t) => shownText(t, traditional());
 
 // A recording waits for its first transcript unless that was stopped or removed by hand.
 const framesOf = async (rec) => (await store.clipEntries(rec)).map((e) => e.data);
@@ -273,6 +283,7 @@ async function refresh(moved) {
   const failed = new Set(S.recs.filter((r) => r.failed).map((r) => r.id));
   S.recs = (await store.listRecordings()).sort((a, b) => byTime(b, a));
   for (const r of S.recs) if (failed.has(r.id)) r.failed = true;
+  await readyScript();
   if (moved) { history.replaceState(null, '', `#rec/${moved}`); route(); } else if (S.open && !current()) location.hash = '';
   paintJobs(); paintPendant(); paintDevice();
 }
@@ -286,7 +297,7 @@ function renderList() {
   for (const rec of S.recs) {
     const d = fmtDay(whenOf(rec));
     if (d !== day) { day = d; out.push(el('h3', { textContent: d })); }
-    const words = rec.transcripts[0]?.text;
+    const words = rec.transcripts[0] && wordsIn(rec.transcripts[0]);
     const picked = !!S.picked?.includes(rec.id);
     const pick = S.picked ? { className: picked ? 'picked' : '', onclick: (e) => { e.preventDefault(); togglePick(rec.id); } } : {};
     const item = el('a', { href: `#rec/${rec.id}`, ...pick },
@@ -436,10 +447,10 @@ function paintRecording() {
   }
   const state = mine ? '' : S.job && wants(rec) ? 'Waiting for another clip to finish.' : rec.failed ? 'The last try failed.' : !rec.transcripts.length ? 'No words yet.' : '';
   $('r-words').replaceChildren(...(state ? [el('p', { className: 'muted', textContent: state })] : []), ...rec.transcripts.map((t) => {
-    const copy = el('button', { textContent: 'Copy', onclick: async () => { try { await navigator.clipboard.writeText(t.text); copy.textContent = 'Copied'; } catch { say('The browser did not allow copying.'); } } });
+    const copy = el('button', { textContent: 'Copy', onclick: async () => { try { await navigator.clipboard.writeText(wordsIn(t)); copy.textContent = 'Copied'; } catch { say('The browser did not allow copying.'); } } });
     return el('div', {},
       el('div', { className: 'muted by', textContent: `${MODELS[t.model]} · ${LANGUAGES[t.language]} · ${fmtTime(new Date(t.madeAt))}` }),
-      el('p', { className: 'text', textContent: t.text || '(no words)' }),
+      el('p', { className: 'text', textContent: wordsIn(t) || '(no words)' }),
       el('div', { className: 'row' }, copy, twoTap('Remove these words', async () => {
         await store.deleteTranscript(t.id);
         await store.patchRecording(rec.id, { todo: false });
