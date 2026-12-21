@@ -1,7 +1,7 @@
 # Omi lab
 
 A test page for the Omi pendant, kept apart from the Nowness app. Open it in Chrome on Android:
-https://palooza.github.io/nowness/omi-lab/
+https://nowness.montellebay.com/omi-lab/ (once merged to main)
 
 - **Connect**: Web Bluetooth to the pendant (close the Omi app first; the pendant talks to one app at a time).
 - **Live recording**: a session runs from connect to disconnect (pendant off or out of range). Double tap pauses and
