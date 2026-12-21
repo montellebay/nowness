@@ -227,3 +227,14 @@ test('undo: an edit stays usable through later edits, and goes once any clip it 
   assert.deepEqual(ids([rec('b', 'e1')]), []);                            // a2 deleted
   assert.deepEqual(ids([rec('a2', null), rec('b', 'e1')]), []);           // a sync added audio to a2
 });
+
+test('Traditional Chinese: characters by context, vocabulary and saved words untouched, only for Chinese', async () => {
+  const { loadTraditional, shownText } = await import('../myomi/script.js');
+  const t = { id: '1', language: 'chinese', text: '这个软件后面有头发，里面干净。皇后 hello 這個' };
+  assert.equal(shownText(t, true), t.text); // before the dictionary is there
+  await loadTraditional();
+  assert.equal(shownText(t, true), '這個軟件後面有頭髮，裡面乾淨。皇后 hello 這個');
+  assert.equal(shownText(t, false), t.text);
+  assert.equal(shownText({ ...t, id: '2', language: 'english' }, true), t.text);
+  t.text = '头发'; assert.equal(shownText(t, true), '頭髮');
+});
