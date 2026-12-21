@@ -3,8 +3,9 @@ import {
   encodeRead, parseRecord, RecordAssembler, opusPacketSamples48k, frameLooksValid, buildOggOpus, buildWav,
   groupStretches,
 } from './protocol.js';
+import { to16kMono, whisperRun, whisperStop } from './whisper.js';
 
-const VERSION = '2026.12.21.5';
+const VERSION = '2026.12.21.6';
 const $ = (id) => document.getElementById(id);
 const fmtTime = (d) => d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
 const fmtDur = (s) => { s = Math.round(s); const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), x = s % 60; return h ? `${h}h ${m}m ${x}s` : m ? `${m}m ${x}s` : `${x}s`; };
@@ -486,10 +487,62 @@ $('gap').addEventListener('change', renderStretches);
 const STT = { run: null };
 function sttState(t) { $('stt-state').textContent = t; log(`chrome words: ${t}`); }
 async function transcribeBlob(blob, label) {
+  const engine = $('stt-engine').value;
+  if (engine !== 'chrome') return transcribeWhisper(blob, label, engine);
+  return transcribeChrome(blob, label);
+}
+
+// Whisper on the phone, in a worker. One run at a time; Stop ends the worker.
+let whisperBusy = null;
+async function transcribeWhisper(blob, label, model) {
+  if (whisperBusy) { sttState(`still working on ${whisperBusy}; tap Stop first`); return; }
+  const langSel = $('stt-lang').value;
+  const language = langSel === 'auto' ? null : langSel.startsWith('zh') ? 'chinese' : 'english';
+  const run = { label, cancelled: false };
+  whisperBusy = label;
+  STT.whisper = run;
+  $('stt-stop').disabled = false;
+  $('stt-words').textContent = '';
+  const bar = $('stt-progress');
+  const name = model.split('/')[1];
+  try {
+    sttState(`decoding ${label}…`);
+    const { samples, seconds } = await to16kMono(blob);
+    if (run.cancelled) return;
+    sttState(`loading ${name} (the first time downloads it)…`);
+    const files = new Map();
+    const out = await whisperRun(model, samples, language, (ev) => {
+      if (ev.type === 'progress' && ev.total) {
+        files.set(ev.file, [ev.loaded, ev.total]);
+        let a = 0, b = 0; for (const [l, t] of files.values()) { a += l; b += t; }
+        bar.hidden = false; bar.value = a / b;
+        $('stt-state').textContent = `downloading ${name}: ${fmtBytes(a)} of ${fmtBytes(b)}`;
+      } else if (ev.type === 'loaded') {
+        bar.hidden = true;
+        sttState(`transcribing ${label} (${fmtDur(seconds)}, ${language || 'language detected by Whisper'}) on this phone…`);
+      }
+    });
+    if (run.cancelled) return;
+    const lines = out.chunks.length
+      ? out.chunks.map((c) => `[${fmtDur(c.timestamp?.[0] ?? 0)}] ${c.text.trim()}`).join('\n')
+      : (out.text || '').trim();
+    $('stt-words').textContent = lines || '(no words)';
+    sttState(`${label}: done · ${fmtDur(seconds)} of audio in ${fmtDur(out.seconds)} (${(seconds / Math.max(out.seconds, 0.001)).toFixed(1)}× real time) · ${name}`);
+  } catch (e) {
+    if (!run.cancelled) sttState(`${label}: failed: ${e.message || e}`);
+  } finally {
+    bar.hidden = true;
+    whisperBusy = null;
+    if (STT.whisper === run) STT.whisper = null;
+    $('stt-stop').disabled = !STT.run;
+  }
+}
+
+async function transcribeChrome(blob, label) {
   const Rec = window.SpeechRecognition || window.webkitSpeechRecognition;
   if (!Rec) { sttState('this browser has no speech recognizer'); return; }
   if (STT.run) await stopTranscribe('replaced by a new clip');
-  const lang = $('stt-lang').value;
+  const lang = $('stt-lang').value === 'auto' ? 'en-US' : $('stt-lang').value;
   $('stt-words').textContent = '';
   sttState(`decoding ${label}…`);
   let ctx, buffer;
@@ -554,7 +607,7 @@ async function stopTranscribe(why) {
   try { run.rec?.stop(); } catch {}
   finishTranscribe(run, why);
 }
-$('stt-stop').addEventListener('click', () => stopTranscribe('stopped by you'));
+$('stt-stop').addEventListener('click', () => { if (STT.whisper) { STT.whisper.cancelled = true; whisperStop(); sttState(`${STT.whisper.label}: stopped by you`); } stopTranscribe('stopped by you'); });
 $('stt-file').addEventListener('change', (e) => { const f = e.target.files[0]; if (f) transcribeBlob(f, f.name); e.target.value = ''; });
 
 setLiveState('off');
