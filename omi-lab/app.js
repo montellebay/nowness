@@ -4,7 +4,7 @@ import {
   groupStretches,
 } from './protocol.js';
 
-const VERSION = '2026.12.21.5';
+const VERSION = '2026.12.21.6';
 const $ = (id) => document.getElementById(id);
 const fmtTime = (d) => d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
 const fmtDur = (s) => { s = Math.round(s); const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), x = s % 60; return h ? `${h}h ${m}m ${x}s` : m ? `${m}m ${x}s` : `${x}s`; };
@@ -501,7 +501,15 @@ async function transcribeBlob(blob, label) {
   const src = ctx.createBufferSource();
   src.buffer = buffer;
   src.connect(dest);
-  if ($('stt-hear').checked) src.connect(ctx.destination);
+  // Always run the clip through the speaker path too, at volume 0 unless "play it aloud" is on:
+  // some browsers only process audio that reaches the speakers. Silent playback stays silent.
+  const out = ctx.createGain();
+  out.gain.value = $('stt-hear').checked ? 1 : 0;
+  src.connect(out); out.connect(ctx.destination);
+  let micState = 'unknown';
+  try { micState = (await navigator.permissions.query({ name: 'microphone' })).state; } catch {}
+  log(`chrome words: audio context ${ctx.state}; microphone permission for this site: ${micState}`);
+  if (micState === 'granted') log('chrome words: note: microphone is already allowed here (from Nowness), so Chrome will not ask before using it');
   const track = dest.stream.getAudioTracks()[0];
   const run = { ctx, src, track, finals: [], interim: '', ended: false, label, lang, starts: 0, startedAt: 0, duration: buffer.duration };
   STT.run = run;
