@@ -126,6 +126,7 @@ test('firmware versions map to the storage protocol like the Omi app', () => {
   assert.equal(storageProtocol('3.0.18'), 'multi-file');
   assert.equal(storageProtocol('2.0.10'), 'legacy');
   assert.equal(storageProtocol('v3.0.20'), null);
+  assert.equal(storageProtocol('3.0.26+nw0'), 'ring');
 });
 
 test('stretches split on clock gaps only', () => {

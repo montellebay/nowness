@@ -41,13 +41,14 @@ export const RING = {
   recordSize: 444,
   timestampBytes: 4,
   notifyAck: 0x01, notifyInfo: 0x02, notifyData: 0x03, notifyDone: 0x04, notifyReadBegin: 0x05,
-  cmdInfo: 0x10, cmdRead: 0x11, cmdStop: 0x03,
+  cmdInfo: 0x10, cmdRead: 0x11, cmdStop: 0x03, cmdClear: 0x13,
   uptimeFlag: 0x80000000,
 };
 
 // Which storage protocol a firmware revision speaks (same rule as the Omi app).
 export function storageProtocol(version) {
-  const m = /^([0-9]+)\.([0-9]+)\.([0-9]+)$/.exec(version || '');
+  // A '+build' suffix (e.g. 3.0.26+nw0, a custom build) does not change the protocol: ignore it, as the Omi app does.
+  const m = /^([0-9]+)\.([0-9]+)\.([0-9]+)(\+[0-9A-Za-z.-]+)?$/.exec(version || '');
   if (!m) return null;
   const [major, minor, patch] = [+m[1], +m[2], +m[3]];
   if (major > 3 || (major === 3 && (minor > 0 || patch >= 20))) return 'ring';

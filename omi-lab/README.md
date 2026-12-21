@@ -9,7 +9,8 @@ https://nowness.montellebay.com/omi-lab/ (once merged to main)
   page and download as `.ogg` (Opus, no re-encoding).
 - **Pendant storage** (firmware 3.0.20+ ring buffer): how much audio is waiting to sync, and a sync speed test that copies
   the oldest waiting audio, times it, and splits it into stretches by gaps in the pendant clock.
-- **Read only**: the page never sends advance, clear or delete commands, so the Omi app still syncs everything.
+- **Clear pendant storage**: the only command that changes the pendant. It sends CLEAR (0x13) after an in-page "Yes, delete it"
+  and deletes everything waiting to sync. Apart from that the page never sends advance or delete commands.
 
 Protocol details come from BasedHardware/omi (`app/lib/services/devices/ring_protocol.dart`, `models.dart`,
 `connectors/omi_connection.dart`, firmware `button.c`). Pure helpers are in `protocol.js`; tests:

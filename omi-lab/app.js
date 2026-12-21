@@ -4,7 +4,7 @@ import {
   groupStretches,
 } from './protocol.js';
 
-const VERSION = '2026.12.21.1';
+const VERSION = '2026.12.21.4';
 const $ = (id) => document.getElementById(id);
 const fmtTime = (d) => d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
 const fmtDur = (s) => { s = Math.round(s); const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), x = s % 60; return h ? `${h}h ${m}m ${x}s` : m ? `${m}m ${x}s` : `${x}s`; };
@@ -284,18 +284,23 @@ function renderSessions() {
     const a = document.createElement('a');
     a.href = url; a.textContent = 'download';
     a.download = `omi-live-${s.start.toISOString().replace(/[:.]/g, '-')}.${s.codec.kind === 'opus' ? 'ogg' : 'wav'}`;
-    li.append(head, why, audio, a);
+    const tb = document.createElement('button');
+    tb.textContent = 'transcribe'; tb.style.marginLeft = '12px';
+    tb.addEventListener('click', () => transcribeBlob(audioBlob(s), `live session ${fmtTime(s.start)}`));
+    li.append(head, why, audio, a, tb);
     ul.append(li);
   }
 }
 
 // ---------- storage ----------
 let infoWaiter = null;
+let ackWaiter = null;
 function onStorageNotify(e) {
   const v = new Uint8Array(e.target.value.buffer.slice(e.target.value.byteOffset, e.target.value.byteOffset + e.target.value.byteLength));
   if (!v.length) return;
   const op = v[0];
   if (op === RING.notifyInfo) { const info = parseInfo(v); if (info && infoWaiter) { infoWaiter(info); infoWaiter = null; } return; }
+  if (op === RING.notifyAck && ackWaiter) { const w = ackWaiter; ackWaiter = null; w(v[1] ?? 255); return; }
   const r = S.read;
   if (!r) return;
   r.lastAt = performance.now();
@@ -341,6 +346,39 @@ async function refreshStorage() {
   $('st-clock').textContent = st ? (st.rtcValid ? 'set' : 'not set (times show as unknown)') : '—';
   $('st-note').textContent = `checked ${fmtTime(new Date())}`;
 }
+// Clear: one CLEAR (0x13) command; the pendant answers with an ACK (0 = done). Asks first, in the page.
+function hideClearConfirm() { $('clear-confirm').hidden = true; $('clear-ask').disabled = false; }
+$('clear-ask').addEventListener('click', async () => {
+  if (S.read) { $('clear-note').textContent = 'stop the sync speed test first'; return; }
+  try { await refreshStorage(); } catch (e) { log(`storage: ${e.message}`); }
+  const inf = S.info;
+  if (!inf) { $('clear-note').textContent = 'no storage info from the pendant'; return; }
+  const unread = inf.writeSeq - inf.readSeq;
+  const est = S.secondsPerRecord ? `, about ${fmtDur(unread * S.secondsPerRecord)} of audio` : '';
+  $('clear-what').textContent = unread > 0
+    ? `Delete ${unread} records (${fmtBytes(unread * RING.recordSize)}${est}) from the pendant?`
+    : 'Nothing is waiting to sync. Clear anyway?';
+  $('clear-ask').disabled = true;
+  $('clear-confirm').hidden = false;
+});
+$('clear-no').addEventListener('click', hideClearConfirm);
+$('clear-yes').addEventListener('click', async () => {
+  hideClearConfirm();
+  if (S.read || !S.chars.storageData) { $('clear-note').textContent = 'not connected'; return; }
+  $('clear-ask').disabled = true;
+  $('clear-note').textContent = 'clearing…';
+  const status = await new Promise((res) => {
+    ackWaiter = res;
+    setTimeout(() => { if (ackWaiter === res) { ackWaiter = null; res(null); } }, 20000);
+    S.chars.storageData.writeValue(new Uint8Array([RING.cmdClear])).catch((e) => { if (ackWaiter === res) { ackWaiter = null; res(`write failed: ${e.message}`); } });
+  });
+  const msg = status === 0 ? 'cleared' : status === null ? 'no answer from the pendant within 20 s (check again to see)' : typeof status === 'string' ? status : `the pendant refused (status ${status})`;
+  log(`clear storage: ${msg}`);
+  $('clear-note').textContent = `${msg} · ${fmtTime(new Date())}`;
+  $('clear-ask').disabled = false;
+  try { await refreshStorage(); } catch (e) { log(`storage: ${e.message}`); }
+});
+
 $('st-refresh').addEventListener('click', () => refreshStorage().catch((e) => log(`storage: ${e.message}`)));
 
 $('read-start').addEventListener('click', async () => {
@@ -377,6 +415,7 @@ function watchRead() {
 }
 
 function paintRead() {
+  if (op === RING.notifyAck && ackWaiter) { const w = ackWaiter; ackWaiter = null; w(v[1] ?? 255); return; }
   const r = S.read;
   if (!r) return;
   const secs = (performance.now() - r.startedAt) / 1000;
@@ -388,6 +427,7 @@ function paintRead() {
 }
 
 function finishRead(reason) {
+  if (op === RING.notifyAck && ackWaiter) { const w = ackWaiter; ackWaiter = null; w(v[1] ?? 255); return; }
   const r = S.read;
   if (!r) return;
   S.read = null;
@@ -431,10 +471,91 @@ function renderStretches() {
     const a = document.createElement('a');
     a.href = url; a.textContent = 'download';
     a.download = `omi-pendant-${s.start || 'unknown'}.ogg`;
-    li.append(head, audioEl, a);
+    const tb = document.createElement('button');
+    tb.textContent = 'transcribe'; tb.style.marginLeft = '12px';
+    tb.addEventListener('click', () => transcribeBlob(new Blob([buildOggOpus(frames)], { type: 'audio/ogg' }), when));
+    li.append(head, audioEl, a, tb);
     box.append(li);
   }
 }
 $('gap').addEventListener('change', renderStretches);
+
+// ---------- transcribe with Chrome (test) ----------
+// The clip is decoded and played into a MediaStream; that stream's audio track is handed to
+// SpeechRecognition.start(track). No microphone is requested by this page, so if Chrome
+// asks for the microphone it has ignored the track. Nothing falls back silently.
+const STT = { run: null };
+function sttState(t) { $('stt-state').textContent = t; log(`chrome words: ${t}`); }
+async function transcribeBlob(blob, label) {
+  const Rec = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if (!Rec) { sttState('this browser has no speech recognizer'); return; }
+  if (STT.run) await stopTranscribe('replaced by a new clip');
+  const lang = $('stt-lang').value;
+  $('stt-words').textContent = '';
+  sttState(`decoding ${label}…`);
+  let ctx, buffer;
+  try {
+    ctx = new AudioContext();
+    buffer = await ctx.decodeAudioData(await blob.arrayBuffer());
+  } catch (e) { sttState(`could not decode the clip: ${e.message || e}`); try { ctx?.close(); } catch {} return; }
+  const dest = ctx.createMediaStreamDestination();
+  const src = ctx.createBufferSource();
+  src.buffer = buffer;
+  src.connect(dest);
+  if ($('stt-hear').checked) src.connect(ctx.destination);
+  const track = dest.stream.getAudioTracks()[0];
+  const run = { ctx, src, track, finals: [], interim: '', ended: false, label, lang, starts: 0, startedAt: 0, duration: buffer.duration };
+  STT.run = run;
+  $('stt-stop').disabled = false;
+  const paint = () => { $('stt-words').textContent = run.finals.join(' ') + (run.interim ? ` ${run.interim}…` : ''); };
+  const startRec = () => {
+    const r = new Rec();
+    r.lang = lang; r.continuous = true; r.interimResults = true;
+    r.onresult = (e) => {
+      run.interim = '';
+      for (let i = e.resultIndex; i < e.results.length; i++) {
+        const t = e.results[i][0].transcript.trim();
+        if (e.results[i].isFinal) { if (t) run.finals.push(t); } else run.interim += t;
+      }
+      paint();
+    };
+    r.onerror = (e) => { log(`chrome words: error ${e.error}${e.message ? ' ' + e.message : ''}`); if (e.error !== 'no-speech') run.lastError = e.error; };
+    // Chrome stops after silence; start again while the clip is still playing.
+    r.onend = () => {
+      if (STT.run !== run) return;
+      if (!run.ended && !run.lastError) { try { startRec(); } catch (e) { finishTranscribe(run, `could not start again: ${e.message || e}`); } return; }
+      finishTranscribe(run, run.lastError ? `stopped: ${run.lastError}` : 'done');
+    };
+    run.rec = r;
+    run.starts++;
+    r.start(track); // throws if this Chrome does not take an audio track
+  };
+  try { startRec(); }
+  catch (e) { finishTranscribe(run, `Chrome refused the audio track: ${e.name || ''} ${e.message || e}`); return; }
+  src.onended = () => { run.ended = true; setTimeout(() => { try { run.rec?.stop(); } catch {} }, 1500); };
+  src.start();
+  run.startedAt = performance.now();
+  sttState(`listening to ${label} (${fmtDur(buffer.duration)}, ${lang}); real time, so this takes as long as the clip`);
+}
+function finishTranscribe(run, why) {
+  if (STT.run !== run) return;
+  STT.run = null;
+  $('stt-stop').disabled = true;
+  try { run.src.stop(); } catch {}
+  try { run.ctx.close(); } catch {}
+  const words = run.finals.join(' ');
+  if (!words && why === 'done') why = 'done, but no words came back (silence, wrong language, or Chrome ignored the clip)';
+  sttState(`${run.label}: ${why} · ${words.length} characters · recognizer started ${run.starts}×`);
+  $('stt-words').textContent = words;
+}
+async function stopTranscribe(why) {
+  const run = STT.run;
+  if (!run) return;
+  run.ended = true;
+  try { run.rec?.stop(); } catch {}
+  finishTranscribe(run, why);
+}
+$('stt-stop').addEventListener('click', () => stopTranscribe('stopped by you'));
+$('stt-file').addEventListener('change', (e) => { const f = e.target.files[0]; if (f) transcribeBlob(f, f.name); e.target.value = ''; });
 
 setLiveState('off');
