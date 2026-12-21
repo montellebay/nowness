@@ -25,35 +25,38 @@
       <button id="sync-stop" hidden>Stop</button>
       <progress id="sync-bar" max="1" hidden></progress>
     </section>
-    <p id="support" class="muted" hidden>This browser can't talk to the pendant. Use Chrome on Android or on a Mac. Recordings already here still work.</p>
-    <p id="empty" class="muted">No recordings yet. Tap Sync to copy what is on the pendant.</p>
+    <p id="support" class="muted" hidden>This browser can't talk to the pendant. Use Chrome on Android or on a Mac. Audio already here still works.</p>
+    <p id="empty" class="muted">No audio yet. Tap Sync to copy what is on the pendant.</p>
     <div id="recordings"></div>
   </div>
 
   <div id="view-rec" hidden>
-    <button id="back" class="quiet">‹ Recordings</button>
+    <button id="back" class="quiet">‹ Audio</button>
     <h1 id="r-title"></h1>
     <p id="r-sub" class="muted"></p>
-    <canvas id="wave" role="slider" tabindex="0" aria-label="Position in the recording"></canvas>
+    <canvas id="wave" role="slider" tabindex="0" aria-label="Position in the audio"></canvas>
     <div class="row">
       <button id="play" class="primary">Play</button>
       <span id="r-time" class="muted"></span>
     </div>
     <audio id="audio" preload="auto"></audio>
 
+    <details id="r-transcription">
+      <summary>Transcription</summary>
+      <div class="row">
+        <label>Language <select id="r-language"></select></label>
+        <label>Model <select id="r-model"></select></label>
+        <button id="r-transcribe"></button>
+      </div>
+    </details>
+    <details id="r-editing">
+      <summary>Audio editing</summary>
+      <div class="row"><button id="r-save">Save a copy</button><button id="r-delete" class="danger">Delete audio</button></div>
+    </details>
+
     <h2>Words</h2>
     <div id="r-job" hidden><p id="r-job-text"></p><progress id="r-job-bar" max="1"></progress><button id="r-job-stop">Stop</button></div>
     <div id="r-words"></div>
-    <div class="row" id="r-again">
-      <label>Language <select id="r-language"></select></label>
-      <label>Model <select id="r-model"></select></label>
-      <button id="r-transcribe"></button>
-    </div>
-
-    <details id="r-more">
-      <summary>More</summary>
-      <div class="row"><button id="r-save">Save audio</button><button id="r-delete" class="danger">Delete recording</button></div>
-    </details>
   </div>
 
   <div id="view-settings" hidden>
@@ -64,7 +67,7 @@
         <label>Default spoken language <select id="language"></select></label>
         <label>Default model <select id="model"></select></label>
       </div>
-      <p class="muted">New recordings are transcribed by themselves, on this device. The model downloads the first time. A recording's own page can use a different language or model.</p>
+      <p class="muted">New audio is transcribed by itself, on this device. The model downloads the first time. Each audio clip's page can use a different language or model.</p>
     </section>
     <section>
       <h2>Pendant</h2>
@@ -95,7 +98,7 @@
   </div>
 </main>
 <nav aria-label="Screens">
-  <a href="#" data-tab="list">Recordings</a>
+  <a href="#" data-tab="list">Audio</a>
   <a href="#settings" data-tab="settings">Settings</a>
 </nav>
 <script type="module" src="app.js"></script>

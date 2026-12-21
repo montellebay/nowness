@@ -17,7 +17,12 @@ button:disabled { opacity: .45; }
 :focus-visible { outline: 3px solid #7fb39a; outline-offset: 2px; }
 label { display: grid; gap: 4px; font-size: .9rem; color: var(--muted); }
 label select { color: var(--ink); font-size: 1rem; }
-summary { min-height: 44px; display: flex; align-items: center; cursor: pointer; color: var(--muted); margin-top: 16px; }
+summary { min-height: 44px; display: flex; align-items: center; cursor: pointer; }
+details { border-bottom: 1px solid var(--line); }
+#r-transcription { border-top: 1px solid var(--line); margin-top: 16px; }
+summary::before { content: '›'; width: 20px; color: var(--muted); }
+details[open] > summary::before { content: '⌄'; }
+details .row { margin: 0 0 12px; }
 progress { width: 100%; accent-color: var(--green); }
 .row { display: flex; flex-wrap: wrap; gap: 8px; align-items: end; margin: 8px 0; }
 .muted { color: var(--muted); font-size: .9rem; }

@@ -125,22 +125,30 @@ export function encodeAdvanceId(ringKey, newReadSeq) {
   return new Uint8Array(dv.buffer);
 }
 
+// Clip start marker, written by the Nowness firmware builds from 3.0.26+nw2 (transport.c clip_marker): an entry laid
+// out as an Opus packet no decoder accepts (code 3 with a frame count of 0), then "NW", type 1, version 0.
+// It sits right before the first audio frame recorded after power-on or after stopped -> recording.
+export const CLIP_MARKER = Uint8Array.of(0x03, 0x00, 0x4e, 0x57, 0x01, 0x00);
+export const isClipMarker = (entry) => entry.length === CLIP_MARKER.length && CLIP_MARKER.every((x, i) => entry[i] === x);
+
 // One 444-byte record: 4-byte big-endian timestamp, then [size][frame]... with zero padding.
+// `markers` lists, for each clip start marker, the index in `frames` of the audio frame it stands before.
 export function parseRecord(record) {
   const b = u8(record);
   const raw = ((b[0] << 24) | (b[1] << 16) | (b[2] << 8) | b[3]) >>> 0;
   const uptime = (raw & RING.uptimeFlag) !== 0;
-  const frames = [];
+  const frames = [], markers = [];
   let off = RING.timestampBytes;
   const end = RING.recordSize;
   while (off < end - 1) {
     const size = b[off];
     if (size === 0) { off += 1; continue; }
     if (off + 1 + size >= end) break; // firmware overflow rule: frame continues in the next record
-    frames.push(b.slice(off + 1, off + 1 + size));
+    const entry = b.slice(off + 1, off + 1 + size);
+    if (isClipMarker(entry)) markers.push(frames.length); else frames.push(entry);
     off += size + 1;
   }
-  return { timestamp: uptime ? 0 : raw, uptime, uptimeSeconds: uptime ? raw & 0x7fffffff : 0, frames };
+  return { timestamp: uptime ? 0 : raw, uptime, uptimeSeconds: uptime ? raw & 0x7fffffff : 0, frames, markers };
 }
 
 // Splits a byte stream into fixed 444-byte records. Leftover bytes wait for the next chunk.

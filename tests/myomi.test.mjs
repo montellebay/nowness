@@ -1,29 +1,47 @@
-// Sync rules of MyOmi, against a small stand-in for the pendant's storage.
+// Sync and clip rules of MyOmi, against a small stand-in for the pendant's storage.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { plan, syncNow, BATCH } from '../myomi/sync.js';
-import { encodeAdvanceId, parseInfo } from '../omi-lab/protocol.js';
+import { readFileSync } from 'node:fs';
+import { plan, syncNow, BATCH, marksClips, pieceFrames, recordsOf } from '../myomi/sync.js';
+import { CLIP_MARKER, encodeAdvanceId, parseInfo, parseRecord } from '../omi-lab/protocol.js';
 
-const record = (seq) => {
+// A record from a list of entries: a number n = one 20 ms audio frame tagged n, 'M' = a clip start marker.
+const record = (seq, entries = [seq & 255]) => {
   const r = new Uint8Array(444);
   new DataView(r.buffer).setUint32(0, 1766000000 + seq, false);
-  r[4] = 3; r.set([0xb8, seq & 255, 1], 5); // one 20 ms Opus frame
+  let o = 4;
+  for (const e of entries) {
+    const bytes = e === 'M' ? CLIP_MARKER : Uint8Array.of(0xb8, e, 1);
+    r[o] = bytes.length; r.set(bytes, o + 1); o += 1 + bytes.length;
+  }
   return r;
 };
 const fakePendant = (o) => ({
-  ringKey: 'a'.repeat(16), readSeq: 0, writeSeq: 0, failAt: null, ...o,
+  ringKey: 'a'.repeat(16), readSeq: 0, writeSeq: 0, failAt: null, shape: {}, ...o,
   async info() { return { ringKey: this.ringKey, readSeq: this.readSeq, writeSeq: this.writeSeq }; },
   async read(start, n) {
     if (this.failAt !== null && start + n > this.failAt) throw new Error('the pendant disconnected');
     const out = new Uint8Array(n * 444);
-    for (let i = 0; i < n; i++) out.set(record(start + i), i * 444);
+    for (let i = 0; i < n; i++) out.set(record(start + i, this.shape[start + i]), i * 444);
     return out;
   },
 });
 const fakeStore = () => ({
   marks: new Map(), recs: new Map(), batches: [],
   async getSynced(k) { return this.marks.get(k) ?? null; },
-  async saveBatch(rec, start, data) { this.batches.push([start, data.length / 444]); this.recs.set(rec.id, rec); this.marks.set(rec.ringKey, start + data.length / 444); },
+  async clipEndingAt(k, seq) { return [...this.recs.values()].find((r) => { const l = r.pieces.at(-1); return l.ringKey === k && l.to.seq === seq && l.to.frame === 0; }) ?? null; },
+  async saveBatch({ ringKey, startSeq, data, recs, upTo, fresh }) {
+    this.batches.push([startSeq, data.length / 444]);
+    for (const r of recs) this.recs.set(r.id, r);
+    this.marks.set(ringKey, { ringKey, upTo, fresh });
+  },
+});
+let ids = 0;
+const run = (pendant, store, more = {}) => syncNow({ pendant, store, newId: () => `c${++ids}`, ...more });
+const tags = (pendant, rec) => rec.pieces.flatMap((p) => {
+  const [from, to] = [p.from.seq, p.to.frame > 0 ? p.to.seq + 1 : p.to.seq];
+  const recs = []; for (let s = from; s < to; s++) recs.push(parseRecord(record(s, pendant.shape[s])));
+  return pieceFrames(p, recs, from).map((f) => f[1]);
 });
 
 test('plan: first sync, later sync, overwritten audio', () => {
@@ -33,44 +51,94 @@ test('plan: first sync, later sync, overwritten audio', () => {
   assert.deepEqual(plan({ readSeq: 40, writeSeq: 60 }, 30), { from: 40, to: 60, count: 20, lost: 10, saved: 0 });
 });
 
-test('a sync copies everything once; the next one takes only what is new', async () => {
+test('which firmware marks clip starts', () => {
+  assert.deepEqual(['3.0.26', '3.0.26+nw1', '3.0.26+nw2', '3.0.27+nw10', ''].map(marksClips), [false, false, true, true, false]);
+});
+
+test('without markers: each sync is one clip, and only new audio is taken', async () => {
   const pendant = fakePendant({ writeSeq: BATCH * 2 + 5 }), store = fakeStore();
-  const a = await syncNow({ pendant, store });
+  const a = await run(pendant, store);
   assert.deepEqual(store.batches, [[0, BATCH], [BATCH, BATCH], [BATCH * 2, 5]]);
-  assert.equal(a.recording.endSeq, BATCH * 2 + 5);
-  assert.equal(a.recording.startTs, 1766000000);
-  assert.ok(Math.abs(a.recording.seconds - (BATCH * 2 + 5) * 0.02) < 1e-6);
-  assert.equal((await syncNow({ pendant, store })).recording, null);
+  assert.equal(a.recordings.length, 1);
+  assert.deepEqual(a.recordings[0].pieces, [{ ringKey: pendant.ringKey, from: { seq: 0, frame: 0 }, to: { seq: BATCH * 2 + 5, frame: 0 } }]);
+  assert.equal(a.recordings[0].startTs, 1766000000);
+  assert.equal(a.recordings[0].frames, BATCH * 2 + 5);
+  assert.ok(Math.abs(a.recordings[0].seconds - (BATCH * 2 + 5) * 0.02) < 1e-6);
+  assert.deepEqual((await run(pendant, store)).recordings, []);
   pendant.writeSeq += 7;
-  const b = await syncNow({ pendant, store });
-  assert.equal(b.recording.startSeq, a.recording.endSeq);
+  const b = await run(pendant, store);
+  assert.equal(b.recordings[0].pieces[0].from.seq, BATCH * 2 + 5);
   assert.equal(store.recs.size, 2);
+});
+
+test('markers start clips exactly at their frame, also mid-record and across saved batches', async () => {
+  const shape = { 0: ['M', 1, 2], 1: [3, 'M', 4, 5], 2: [6], [BATCH]: [7, 'M', 8], [BATCH + 1]: [9] };
+  const pendant = fakePendant({ writeSeq: BATCH + 2, shape }), store = fakeStore();
+  const r = await run(pendant, store, { firmware: '3.0.26+nw2' });
+  const clips = [...store.recs.values()];
+  assert.equal(clips.length, 3);
+  assert.deepEqual(tags(pendant, clips[0]), [1, 2, 3]);
+  assert.deepEqual(tags(pendant, clips[1]).slice(0, 3), [4, 5, 6]);
+  assert.equal(tags(pendant, clips[1]).at(-1), 7);
+  assert.equal(clips[1].frames, 3 + (BATCH - 3) + 1);
+  assert.deepEqual(tags(pendant, clips[2]), [8, 9]);
+  assert.equal(r.recordings.length, 3);
+});
+
+test('audio that follows on without a marker joins the clip of the last sync; a marker at the very end is remembered', async () => {
+  const shape = { 0: ['M', 1], 1: [2], 2: [3], 3: [4, 'M'], 4: [5] };
+  const pendant = fakePendant({ writeSeq: 2, shape }), store = fakeStore();
+  const fw = { firmware: '3.0.26+nw2' };
+  const [first] = (await run(pendant, store, fw)).recordings;
+  pendant.writeSeq = 3;
+  const [joined] = (await run(pendant, store, fw)).recordings;
+  assert.equal(joined.id, first.id); assert.equal(joined.stale, true);
+  assert.deepEqual(tags(pendant, joined), [1, 2, 3]);
+  pendant.writeSeq = 4;                     // ends with a marker and nothing after it
+  await run(pendant, store, fw);
+  assert.deepEqual(tags(pendant, store.recs.get(first.id)), [1, 2, 3, 4]);
+  assert.equal(store.marks.get(pendant.ringKey).fresh, true);
+  pendant.writeSeq = 5;
+  const [next] = (await run(pendant, store, fw)).recordings;
+  assert.notEqual(next.id, first.id);
+  assert.deepEqual(tags(pendant, next), [5]);
+  // The same follow-on audio on firmware without markers is its own clip.
+  const old = fakePendant({ writeSeq: 2 }), store2 = fakeStore();
+  await run(old, store2); old.writeSeq = 3; await run(old, store2);
+  assert.equal(store2.recs.size, 2);
 });
 
 test('a dropped connection keeps the saved part and resumes right after it', async () => {
   const pendant = fakePendant({ writeSeq: BATCH * 2, failAt: BATCH + 1 }), store = fakeStore();
-  await assert.rejects(syncNow({ pendant, store }), /disconnected/);
-  assert.equal([...store.recs.values()][0].endSeq, BATCH);
+  await assert.rejects(run(pendant, store), /disconnected/);
+  assert.equal([...store.recs.values()][0].pieces[0].to.seq, BATCH);
   pendant.failAt = null;
-  assert.equal((await syncNow({ pendant, store })).recording.startSeq, BATCH);
+  assert.equal((await run(pendant, store)).recordings[0].pieces[0].from.seq, BATCH);
 });
 
 test('a save that fails its check does not move the mark', async () => {
   const pendant = fakePendant({ writeSeq: 5 }), store = fakeStore();
   store.saveBatch = async () => { throw new Error('did not read back'); };
-  await assert.rejects(syncNow({ pendant, store }), /read back/);
+  await assert.rejects(run(pendant, store), /read back/);
   assert.equal(await store.getSynced(pendant.ringKey), null);
 });
 
 test('stop keeps whole saved parts; a cleared pendant starts fresh; impossible positions are refused', async () => {
   const pendant = fakePendant({ writeSeq: BATCH * 3 }), store = fakeStore();
   let n = 0;
-  const r = await syncNow({ pendant, store, shouldStop: () => n++ === 1 });
-  assert.equal(r.stopped, true); assert.equal(r.recording.endSeq, BATCH);
+  const r = await run(pendant, store, { shouldStop: () => n++ === 1 });
+  assert.equal(r.stopped, true); assert.equal(r.recordings[0].pieces[0].to.seq, BATCH);
   pendant.writeSeq = 3;
-  await assert.rejects(syncNow({ pendant, store }), /less audio/);
+  await assert.rejects(run(pendant, store), /less audio/);
   pendant.ringKey = 'b'.repeat(16);
-  assert.equal((await syncNow({ pendant, store })).recording.startSeq, 0);
+  assert.equal((await run(pendant, store)).recordings[0].pieces[0].from.seq, 0);
+});
+
+test('the marker is not audio: it never reaches the frames', () => {
+  const r = parseRecord(record(0, [1, 'M', 2, 'M']));
+  assert.deepEqual(r.frames.map((f) => f[1]), [1, 2]);
+  assert.deepEqual(r.markers, [1, 2]);
+  assert.equal(recordsOf(record(0))[0].markers.length, 0);
 });
 
 test('the storage name survives the round trip exactly (64 bits)', () => {
@@ -84,7 +152,6 @@ test('the storage name survives the round trip exactly (64 bits)', () => {
 });
 
 test('the version in the page matches version.json; the waveform takes the loudest sample of each stretch', async () => {
-  const { readFileSync } = await import('node:fs');
   const inPage = /const VERSION = '([^']+)'/.exec(readFileSync(new URL('../myomi/app.js', import.meta.url), 'utf8'))[1];
   assert.equal(JSON.parse(readFileSync(new URL('../myomi/version.json', import.meta.url), 'utf8')).version, inPage);
   const { peaksOf } = await import('../myomi/transcribe.js');

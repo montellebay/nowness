@@ -1,9 +1,10 @@
 import { Pendant } from './pendant.js';
 import * as store from './store.js';
 import { plan, syncNow } from './sync.js';
+import { RING } from '../omi-lab/protocol.js';
 import { MODELS, LANGUAGES, audioFile, decode, peaksOf, transcribe, stopTranscribing } from './transcribe.js';
 
-const VERSION = '2026.12.21.4'; // the same as version.json
+const VERSION = '2026.12.21.5'; // the same as version.json
 const $ = (id) => document.getElementById(id);
 const fmtDur = (s) => { s = Math.round(s); const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60); return h ? `${h} h ${m} min` : m ? `${m} min ${s % 60} s` : `${s} s`; };
 const fmtClock = (s) => { s = Math.floor(s); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
@@ -12,7 +13,7 @@ const fmtTime = (d) => d.toLocaleTimeString([], { hour: 'numeric', minute: '2-di
 const fmtDay = (d) => d.toLocaleDateString([], { weekday: 'long', month: 'long', day: 'numeric' });
 const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
 const whenOf = (rec) => new Date(rec.startTs ? rec.startTs * 1000 : rec.syncedAt);
-const titleOf = (rec) => (rec.startTs ? fmtTime(whenOf(rec)) : `Synced ${fmtTime(whenOf(rec))} (recording time unknown)`);
+const titleOf = (rec) => (rec.startTs ? fmtTime(whenOf(rec)) : `Synced ${fmtTime(whenOf(rec))} (time of recording unknown)`);
 
 let messageTimer;
 function say(text) {
@@ -83,18 +84,18 @@ function onGone() {
 
 async function readInfo(info) {
   S.info = info || await pendant.info();
-  S.plan = plan(S.info, await store.getSynced(S.info.ringKey));
+  S.plan = plan(S.info, (await store.getSynced(S.info.ringKey))?.upTo ?? null);
   paintPendant();
 }
 
 // Seconds of audio per record, measured on what this device has synced. Records vary a little, hence "about".
 function perRecord() {
-  const n = S.recs.reduce((a, r) => a + r.endSeq - r.startSeq, 0);
+  const n = S.recs.reduce((a, r) => a + r.records, 0);
   return n ? S.recs.reduce((a, r) => a + r.seconds, 0) / n : null;
 }
 function amount(records) {
   const s = perRecord();
-  return s ? `about ${fmtDur(records * s)}` : fmtBytes(records * 444);
+  return s ? `about ${fmtDur(records * s)}` : fmtBytes(records * RING.recordSize);
 }
 const capital = (t) => t[0].toUpperCase() + t.slice(1);
 
@@ -102,7 +103,8 @@ function paintPendant() {
   const on = pendant.connected, { info, plan: p } = S;
   // Home line
   $('p-title').textContent = S.busy === 'sync' ? 'Syncing…' : on ? 'Pendant connected' : 'Pendant';
-  const last = S.recs.length ? `Last synced ${fmtDay(new Date(S.recs[0].syncedAt))}, ${fmtTime(new Date(S.recs[0].syncedAt))}` : 'Not synced on this device yet';
+  const at = Math.max(0, ...S.recs.map((r) => r.syncedAt));
+  const last = at ? `Last synced ${fmtDay(new Date(at))}, ${fmtTime(new Date(at))}` : 'Not synced on this device yet';
   $('p-note').textContent = S.pendantNote || (on && p
     ? [S.recording === null ? '' : S.recording ? 'Recording' : 'Stopped', p.count ? `${amount(p.count)} waiting` : 'nothing waiting', `battery ${pendant.battery}%`].filter(Boolean).join(' · ')
     : last);
@@ -139,8 +141,12 @@ $('sync').addEventListener('click', () => busy('sync', async () => {
     // A lock, so two open windows never sync at once.
     await navigator.locks.request('myomi-sync', { ifAvailable: true }, async (lock) => {
       if (!lock) throw new Error('another window is already syncing');
-      const r = await syncNow({ pendant, store, shouldStop: () => S.stopSync, onProgress: (n, all) => { $('sync-bar').value = n / all; } });
-      say(!r.recording ? 'Nothing new on the pendant.' : `${r.stopped ? 'Stopped. Saved' : 'Synced'} ${fmtDur(r.recording.seconds)} of audio.`);
+      const before = new Map(S.recs.map((x) => [x.id, x.seconds]));
+      const r = await syncNow({ pendant, store, firmware: pendant.firmware, shouldStop: () => S.stopSync, onProgress: (n, all) => { $('sync-bar').value = n / all; } });
+      const added = r.recordings.reduce((a, x) => a + x.seconds - (before.get(x.id) || 0), 0);
+      const fresh = r.recordings.filter((x) => !before.has(x.id)).length;
+      say(!r.recordings.length ? 'Nothing new on the pendant.'
+        : `${r.stopped ? 'Stopped. Saved' : 'Synced'} ${fmtDur(added)} of audio: ${[fresh ? `${fresh} new clip${fresh === 1 ? '' : 's'}` : '', fresh < r.recordings.length ? 'the rest continues the last one' : ''].filter(Boolean).join(', ')}.`);
     });
   } finally {
     $('sync-bar').hidden = true;
@@ -201,7 +207,7 @@ for (const id of ['language', 'model']) {
 }
 
 // A recording waits for its first transcript unless that was stopped or removed by hand.
-const wants = (rec) => !rec.transcripts.length && rec.todo !== false;
+const wants = (rec) => (!rec.transcripts.length || rec.stale) && rec.todo !== false;
 function pumpJobs() {
   if (S.job) return;
   const next = [...S.recs].reverse().find((r) => wants(r) && !r.failed); // oldest first
@@ -216,7 +222,7 @@ async function runTranscribe(rec, model, language) {
   const files = new Map();
   let note = '';
   try {
-    const out = await transcribe(await store.recordingData(rec), { model, language, onEvent: (e) => {
+    const out = await transcribe(await store.recordingFrames(rec), { model, language, onEvent: (e) => {
       if (e.type === 'decoded') {
         if (S.job !== job) throw new Error('stopped'); // stopped before the model started
         keepPeaks(rec, e.peaks);
@@ -230,7 +236,7 @@ async function runTranscribe(rec, model, language) {
       }
     } });
     if (S.job !== job) return;
-    await store.saveTranscript({ id: crypto.randomUUID(), recId: rec.id, model, language, madeAt: Date.now(), ...out });
+    await store.saveTranscript({ id: crypto.randomUUID(), recId: rec.id, model, language, madeAt: Date.now(), frames: rec.frames, ...out });
   } catch (e) { note = `Transcription failed: ${e.message}`; }
   if (S.job !== job) return; // stopped by the person
   S.job = null; freeScreen();
@@ -246,12 +252,12 @@ async function stopJob() {
   pumpJobs();
 }
 $('r-job-stop').addEventListener('click', stopJob);
-$('r-transcribe').addEventListener('click', () => { const rec = current(); if (rec) runTranscribe(rec, $('r-model').value, $('r-language').value); });
+$('r-transcribe').addEventListener('click', () => { const rec = current(); if (rec) { $('r-transcription').open = false; runTranscribe(rec, $('r-model').value, $('r-language').value); } });
 
 function stateOf(rec) {
   if (S.job?.id === rec.id) return 'Transcribing…';
   if (rec.failed) return 'Transcription failed';
-  if (wants(rec)) return 'Waiting to transcribe';
+  if (wants(rec)) return rec.transcripts.length ? 'More audio added, waiting to transcribe' : 'Waiting to transcribe';
   return '';
 }
 function paintJobs() { renderList(); paintRecording(); }
@@ -259,7 +265,7 @@ function paintJobs() { renderList(); paintRecording(); }
 // ---------- recordings list ----------
 async function refresh() {
   const failed = new Set(S.recs.filter((r) => r.failed).map((r) => r.id));
-  S.recs = await store.listRecordings();
+  S.recs = (await store.listRecordings()).sort((a, b) => whenOf(b) - whenOf(a));
   for (const r of S.recs) if (failed.has(r.id)) r.failed = true;
   if (S.open && !current()) location.hash = '';
   paintJobs(); paintPendant(); paintDevice();
@@ -295,25 +301,25 @@ async function openRecording(id) {
   const rec = current();
   if (!rec) { location.hash = ''; return; }
   $('r-language').value = $('language').value; $('r-model').value = $('model').value;
-  $('r-more').open = false;
+  $('r-transcription').open = false; $('r-editing').open = false;
   paintRecording(); drawWave();
   try {
-    const parts = await store.recordingData(rec);
+    const frames = await store.recordingFrames(rec);
     if (S.open !== page) return;
-    page.url = URL.createObjectURL(audioFile(parts));
+    page.url = URL.createObjectURL(audioFile(frames));
     audio.src = page.url;
-    if (rec.peaks && rec.peaksFor === rec.endSeq) page.peaks = rec.peaks;
+    if (rec.peaks && rec.peaksFor === rec.frames) page.peaks = rec.peaks;
     else if (S.job?.id !== id) { // the transcription of this recording makes the waveform on its way
-      const peaks = peaksOf(await decode(parts));
+      const peaks = peaksOf(await decode(frames));
       await keepPeaks(rec, peaks);
     }
     if (S.open === page) drawWave();
-  } catch (e) { say(`Could not open the recording: ${e.message}`); }
+  } catch (e) { say(`Could not open the audio: ${e.message}`); }
 }
 async function keepPeaks(rec, peaks) {
-  rec.peaks = peaks; rec.peaksFor = rec.endSeq;
+  rec.peaks = peaks; rec.peaksFor = rec.frames;
   if (S.open?.id === rec.id) { S.open.peaks = peaks; drawWave(); }
-  await store.patchRecording(rec.id, { peaks, peaksFor: rec.endSeq }).catch(() => {});
+  await store.patchRecording(rec.id, { peaks, peaksFor: rec.frames }).catch(() => {});
 }
 
 function paintRecording() {
@@ -327,7 +333,7 @@ function paintRecording() {
     $('r-job-text').textContent = S.job.status;
     if (S.job.progress === null) $('r-job-bar').removeAttribute('value'); else $('r-job-bar').value = S.job.progress;
   }
-  const state = mine ? '' : S.job && wants(rec) ? 'Waiting for another recording to finish.' : rec.failed ? 'The last try failed.' : !rec.transcripts.length ? 'No words yet.' : '';
+  const state = mine ? '' : S.job && wants(rec) ? 'Waiting for another clip to finish.' : rec.failed ? 'The last try failed.' : !rec.transcripts.length ? 'No words yet.' : '';
   $('r-words').replaceChildren(...(state ? [el('p', { className: 'muted', textContent: state })] : []), ...rec.transcripts.map((t) => {
     const copy = el('button', { textContent: 'Copy', onclick: async () => { try { await navigator.clipboard.writeText(t.text); copy.textContent = 'Copied'; } catch { say('The browser did not allow copying.'); } } });
     return el('div', {},
@@ -339,9 +345,9 @@ function paintRecording() {
         await refresh();
       })));
   }));
-  $('r-again').hidden = mine;
   $('r-transcribe').textContent = rec.transcripts.length ? 'Transcribe again' : 'Transcribe';
   $('r-transcribe').disabled = !!S.job;
+  $('r-language').disabled = $('r-model').disabled = !!S.job;
   paintTime();
 }
 
@@ -411,7 +417,7 @@ function twoTap(label, run, b = el('button', { className: 'danger' })) {
   };
   return b;
 }
-twoTap('Delete recording', async () => {
+twoTap('Delete audio', async () => {
   const rec = current(); if (!rec) return;
   if (S.job?.id === rec.id) { S.job = null; stopTranscribing(); freeScreen(); }
   await store.deleteRecording(rec.id);
@@ -424,7 +430,7 @@ twoTap('Delete recording', async () => {
 async function paintDevice() {
   const bytes = S.recs.reduce((a, r) => a + r.bytes, 0);
   const kept = await navigator.storage?.persisted?.().catch(() => false);
-  $('device-storage').textContent = `${S.recs.length} recording${S.recs.length === 1 ? '' : 's'}, ${fmtBytes(bytes)}, kept only on this device. `
+  $('device-storage').textContent = `${S.recs.length} audio clip${S.recs.length === 1 ? '' : 's'}, ${fmtBytes(bytes)}, kept only on this device. `
     + (kept ? 'The browser keeps them until you delete them or clear this site\'s data.' : 'The browser has not promised to keep them if the device runs low on space, so save out what matters.');
 }
 
@@ -453,4 +459,4 @@ $('refresh').addEventListener('click', async () => {
 });
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') checkVersion(); });
 
-refresh().then(() => { route(); pumpJobs(); checkVersion(); }).catch((e) => say(`Could not open the saved recordings: ${e.message}`));
+refresh().then(() => { route(); pumpJobs(); checkVersion(); }).catch((e) => say(`Could not open the saved audio: ${e.message}`));
