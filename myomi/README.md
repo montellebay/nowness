@@ -10,6 +10,11 @@ https://nowness.montellebay.com/myomi/
   as synced. Syncing removes nothing from the pendant.
 - **One clip** (`#rec/<id>`): waveform (tap or drag to move), play, the words, transcribe again with another language or
   model, save audio, delete.
+- **Editing** (`edit.js`): split at the playing position, drag to remove a part, and combine clips chosen with Select on the
+  list (always oldest first). Cuts land between 20 ms frames. Only the clip's pieces change, never the audio. Words follow one
+  rule: a phrase belongs where it begins (so a phrase cut in the middle keeps all its words). Words join only when they come from
+  the same model and language; otherwise the new clip is transcribed again. Undo works through several edits, until a clip the
+  edit made is deleted or a sync adds audio to it. Edits and Sync share a lock.
 - **Transcription**: Whisper base or small on the device, language always given (no auto detect). New recordings are transcribed
   by themselves, one at a time, in the default language; stopping or removing the words turns that off for the recording.
 - **Settings**: defaults, the pendant (switch recording, "Remove synced audio" = ADVANCE_ID 0x15 only up to what this device
@@ -23,4 +28,5 @@ Known limits: page open and screen on; Nowness's service worker deletes other ca
 Whisper model downloads again after a Nowness update.
 
 Storage: `batches` hold the audio exactly as it came off the pendant and are never rewritten; a clip is a list of pieces that
-point into them (see `sync.js`, `store.js`). Deleting a clip frees a batch only when no other clip reads it.
+point into them (see `sync.js`, `store.js`). `edits` keep
+the clips an edit replaced, for undo. Deleting a clip frees a batch only when no other clip or undo needs it.

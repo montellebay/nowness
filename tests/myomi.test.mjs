@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { plan, syncNow, BATCH, marksClips, pieceFrames, recordsOf } from '../myomi/sync.js';
+import { plan, syncNow, BATCH, marksClips, pieceEntries, recordsOf } from '../myomi/sync.js';
 import { CLIP_MARKER, encodeAdvanceId, parseInfo, parseRecord } from '../omi-lab/protocol.js';
 
 // A record from a list of entries: a number n = one 20 ms audio frame tagged n, 'M' = a clip start marker.
@@ -41,7 +41,7 @@ const run = (pendant, store, more = {}) => syncNow({ pendant, store, newId: () =
 const tags = (pendant, rec) => rec.pieces.flatMap((p) => {
   const [from, to] = [p.from.seq, p.to.frame > 0 ? p.to.seq + 1 : p.to.seq];
   const recs = []; for (let s = from; s < to; s++) recs.push(parseRecord(record(s, pendant.shape[s])));
-  return pieceFrames(p, recs, from).map((f) => f[1]);
+  return pieceEntries(p, recs, from).map((e) => e.data[1]);
 });
 
 test('plan: first sync, later sync, overwritten audio', () => {
@@ -156,4 +156,74 @@ test('the version in the page matches version.json; the waveform takes the loude
   assert.equal(JSON.parse(readFileSync(new URL('../myomi/version.json', import.meta.url), 'utf8')).version, inPage);
   const { peaksOf } = await import('../myomi/transcribe.js');
   assert.deepEqual([...peaksOf(Float32Array.from([0, 0.5, -1, 0.25, 0, 0, 0.1, -0.2]), 4)], [128, 255, 0, 51]);
+});
+
+// ---------- editing ----------
+const { split, remove, combine, frameAt } = await import('../myomi/edit.js');
+const K = 'a'.repeat(16);
+// Ten frames (0.2 s) over three records: 0-3, 4-6, 7-9.
+const shape10 = { 0: [0, 1, 2, 3], 1: [4, 5, 6], 2: [7, 8, 9] };
+const entriesOf = (rec, shape) => rec.pieces.flatMap((p, piece) => {
+  const from = p.from.seq, to = p.to.frame > 0 ? p.to.seq + 1 : p.to.seq, recs = [];
+  for (let s = from; s < to; s++) recs.push(parseRecord(record(s, shape[s])));
+  return pieceEntries(p, recs, from).map((e) => ({ ...e, piece }));
+});
+const words = (...c) => ({ model: 'm', language: 'english', madeAt: 1, took: 1, text: c.map((x) => x[0]).join('').trim(), chunks: c.map(([text, a, b]) => ({ text, timestamp: [a, b] })) });
+const whole = (o = {}) => ({ pieces: [{ ringKey: K, from: { seq: 0, frame: 0 }, to: { seq: 3, frame: 0 } }], transcripts: [words([' one', 0, 0.06], [' two', 0.06, 0.12], [' three', 0.12, null])], ...o });
+const hears = (clip, shape = shape10) => entriesOf(clip, shape).map((e) => e.data[1]);
+const near = (a, b) => assert.ok(Math.abs(a - b) < 1e-9, `${a} is not ${b}`);
+
+test('split: exact to the frame, keeps outer edges, a phrase goes where it begins', () => {
+  const rec = whole(), entries = entriesOf(rec, shape10);
+  assert.equal(frameAt(entries, 0.1), 5);
+  assert.equal(frameAt(entries, 0.101), 6);
+  const [a, b] = split(entries, rec, 0.1);
+  assert.deepEqual(hears(a.clip), [0, 1, 2, 3, 4]); assert.deepEqual(hears(b.clip), [5, 6, 7, 8, 9]);
+  assert.deepEqual(b.clip.pieces[0].to, { seq: 3, frame: 0 });      // so the next sync can still carry it on
+  assert.equal(a.transcripts[0].text, 'one two'); assert.equal(b.transcripts[0].text, 'three');
+  near(a.transcripts[0].chunks[1].timestamp[1], 0.1); near(b.transcripts[0].chunks[0].timestamp[0], 0.02);
+  assert.equal(a.clip.frames + b.clip.frames, 10); near(a.clip.seconds, 0.1);
+  assert.throws(() => split(entries, rec, 0), /inside/); assert.throws(() => split(entries, rec, 0.2), /inside/);
+});
+
+test('remove: middle, start and end; words inside go and later ones move up', () => {
+  const rec = whole(), entries = entriesOf(rec, shape10);
+  const mid = remove(entries, rec, 0.04, 0.1);
+  assert.deepEqual(hears(mid.clip), [0, 1, 5, 6, 7, 8, 9]); assert.equal(mid.clip.pieces.length, 2);
+  assert.equal(mid.transcripts[0].text, 'one three'); near(mid.transcripts[0].chunks[1].timestamp[0], 0.06);
+  assert.deepEqual(hears(remove(entries, rec, 0, 0.04).clip), [2, 3, 4, 5, 6, 7, 8, 9]);
+  assert.deepEqual(hears(remove(entries, rec, 0.16, 9).clip), [0, 1, 2, 3, 4, 5, 6, 7]);
+  assert.throws(() => remove(entries, rec, 0, 9), /whole clip/); assert.throws(() => remove(entries, rec, 0.05, 0.05), /select/);
+  // Editing an edited clip still lands exactly.
+  const again = { ...mid.clip, transcripts: [] };
+  assert.deepEqual(hears(remove(entriesOf(again, shape10), again, 0.02, 0.06).clip), [0, 6, 7, 8, 9]);
+});
+
+test('combine: a split put back together hears the same; words join only from one model and language', () => {
+  const rec = whole(), entries = entriesOf(rec, shape10);
+  const parts = split(entries, rec, 0.1).map(({ clip, transcripts }) => ({ rec: { ...clip, transcripts }, entries: entriesOf(clip, shape10) }));
+  const back = combine(parts);
+  assert.deepEqual(hears(back.clip), [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]);
+  assert.equal(back.transcripts[0].text, 'one two\n\nthree'); near(back.transcripts[0].chunks[2].timestamp[0], 0.12);
+  parts[1].rec.transcripts[0].language = 'chinese';
+  assert.deepEqual(combine(parts).transcripts, []);
+});
+
+test('words without times are not divided by guesswork', () => {
+  const rec = whole({ transcripts: [{ ...words(), text: 'no times' }] });
+  assert.deepEqual(split(entriesOf(rec, shape10), rec, 0.1).map((x) => x.transcripts), [[], []]);
+});
+
+test('undo: an edit stays usable through later edits, and goes once any clip it made is deleted', async () => {
+  const { usableEdits } = await import('../myomi/store.js');
+  const rec = (id, edit) => ({ id, edit });
+  const edits = [
+    { id: 'e1', made: ['a', 'b'], was: [{ rec: rec('orig') }] },          // split
+    { id: 'e2', made: ['a2'], was: [{ rec: rec('a', 'e1') }] },           // then the first half trimmed
+  ];
+  const ids = (recs) => [...usableEdits(recs, edits).keys()];
+  assert.deepEqual(ids([rec('a2', 'e2'), rec('b', 'e1')]), ['e1', 'e2']);
+  assert.deepEqual(ids([rec('a2', 'e2')]), ['e2']);                       // b deleted
+  assert.deepEqual(ids([rec('b', 'e1')]), []);                            // a2 deleted
+  assert.deepEqual(ids([rec('a2', null), rec('b', 'e1')]), []);           // a sync added audio to a2
 });

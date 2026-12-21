@@ -14,8 +14,9 @@ export async function decode(frames) {
   return (await new OfflineAudioContext(1, 1, 16000).decodeAudioData(await audioFile(frames).arrayBuffer())).getChannelData(0);
 }
 
-// The waveform: the loudest sample in each of `n` equal stretches, 0..255.
-export function peaksOf(samples, n = 1000) {
+// The waveform: the loudest sample in each of `n` equal stretches, 0..255. 20 a second, so it can be zoomed.
+export const peakCount = (seconds) => Math.max(1000, Math.ceil(seconds * 20));
+export function peaksOf(samples, n) {
   const out = new Uint8Array(n);
   const per = samples.length / n;
   for (let i = 0; i < n; i++) {
@@ -28,10 +29,10 @@ export function peaksOf(samples, n = 1000) {
   return out;
 }
 
-export async function transcribe(frames, { model, language, onEvent }) {
+export async function transcribe(frames, { model, language, peaks, onEvent }) {
   if (!MODELS[model] || !LANGUAGES[language]) throw new Error('pick a model and a language first');
   const samples = await decode(frames);
-  onEvent?.({ type: 'decoded', peaks: peaksOf(samples) }); // before the samples move to the worker
+  onEvent?.({ type: 'decoded', peaks: peaksOf(samples, peaks) }); // before the samples move to the worker
   const out = await whisperRun(model, samples, language, onEvent);
   return { text: (out.text || '').trim(), chunks: out.chunks, took: out.seconds };
 }

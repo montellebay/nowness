@@ -30,14 +30,15 @@ export function recordsOf(data) {
   return out;
 }
 
-// The audio frames of one piece, given the parsed records that cover it (`first` = seq of records[0]).
-export function pieceFrames(piece, records, first) {
+// The audio frames of one piece with where each came from, given the parsed records that cover it (`first` = seq of records[0]).
+export function pieceEntries(piece, records, first) {
   const out = [];
   const last = piece.to.frame > 0 ? piece.to.seq : piece.to.seq - 1;
   for (let seq = piece.from.seq; seq <= last; seq++) {
     const r = records[seq - first];
     if (!r) throw new Error('part of this recording is missing on this device');
-    out.push(...r.frames.slice(seq === piece.from.seq ? piece.from.frame : 0, seq === piece.to.seq ? piece.to.frame : undefined));
+    const end = seq === piece.to.seq ? piece.to.frame : r.frames.length;
+    for (let f = seq === piece.from.seq ? piece.from.frame : 0; f < end; f++) out.push({ data: r.frames[f], seq, frame: f, timestamp: r.timestamp });
   }
   return out;
 }
@@ -58,7 +59,7 @@ export async function syncNow({ pendant, store, firmware = '', onProgress, shoul
   let cur = null;
   if (marksClips(firmware) && mark && !mark.fresh && p.from === mark.upTo) {
     const prev = await store.clipEndingAt(ringKey, p.from);
-    if (prev) cur = { ...prev, pieces: prev.pieces.map((x) => ({ ...x })), stale: true, syncedAt: now() };
+    if (prev) cur = { ...prev, pieces: prev.pieces.map((x) => ({ ...x })), stale: true, edit: null, syncedAt: now() }; // an earlier edit can no longer be undone: that would lose the new audio
   }
   cur ||= fresh(p.from, 0);
   let pendingStart = false; // a marker was the last thing seen: the next audio opens a new clip

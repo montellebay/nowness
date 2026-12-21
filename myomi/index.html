@@ -15,7 +15,7 @@
   <p id="message" role="status" hidden></p>
 
   <div id="view-list">
-    <h1>MyOmi</h1>
+    <div class="top"><h1>MyOmi</h1><button id="select" class="quiet" hidden>Select</button></div>
     <section class="pendant-line" aria-label="Pendant">
       <div>
         <b id="p-title">Pendant</b>
@@ -38,6 +38,8 @@
     <div class="row">
       <button id="play" class="primary">Play</button>
       <span id="r-time" class="muted"></span>
+      <span id="zoomed" hidden><button id="earlier" aria-label="Earlier">‹</button> <button id="later" aria-label="Later">›</button></span>
+      <button id="zoom">Zoom in</button>
     </div>
     <audio id="audio" preload="auto"></audio>
 
@@ -51,6 +53,11 @@
     </details>
     <details id="r-editing">
       <summary>Audio editing</summary>
+      <div id="edit-main" class="row"><button id="e-split">Split here</button><button id="e-select">Remove a part</button><button id="e-undo" hidden></button></div>
+      <div id="edit-part" hidden>
+        <p id="e-range"></p>
+        <div class="row"><button id="e-play">Play this part</button><button id="e-remove" class="danger">Remove it</button><button id="e-cancel">Cancel</button></div>
+      </div>
       <div class="row"><button id="r-save">Save a copy</button><button id="r-delete" class="danger">Delete audio</button></div>
     </details>
 
@@ -97,6 +104,9 @@
     <p id="version-line" class="muted"><span id="version"></span> · <button id="refresh" class="quiet">refresh</button></p>
   </div>
 </main>
+<div id="pickbar" hidden>
+  <span id="pick-note"></span><button id="pick-cancel">Cancel</button><button id="combine" class="primary">Combine</button>
+</div>
 <nav aria-label="Screens">
   <a href="#" data-tab="list">Audio</a>
   <a href="#settings" data-tab="settings">Settings</a>

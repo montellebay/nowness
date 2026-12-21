@@ -3,25 +3,30 @@
 //               { ringKey, startSeq, count, data }
 //   recordings  clips: { id, pieces, startTs, endTs, seconds, bytes, frames, records, syncedAt,
 //               stale (audio was added after its words were made), todo (false = do not transcribe by itself),
+//               edit (id of the edit that made it, if any),
 //               peaks + peaksFor (waveform of its first `peaksFor` frames) }. pieces: see sync.js.
 //   transcripts { id, recId, model, language, text, chunks, madeAt, took }
+//   edits       for undo: { id, kind, made: [clip ids], was: [{ rec, transcripts }] }
 //   synced      per pendant storage: { ringKey, upTo, fresh } = everything before upTo has been saved here;
 //               fresh = a clip start marker was the last thing before upTo
-import { pieceFrames, recordsOf } from './sync.js';
+import { pieceEntries, recordsOf } from './sync.js';
 
 const NAME = 'myomi';
 let opening;
 function db() {
   opening ||= new Promise((resolve, reject) => {
-    const r = indexedDB.open(NAME, 1);
-    r.onupgradeneeded = () => {
+    const r = indexedDB.open(NAME, 2);
+    r.onupgradeneeded = (e) => {
       const d = r.result;
+      if (e.oldVersion < 2) d.createObjectStore('edits', { keyPath: 'id' });
+      if (e.oldVersion >= 1) return;
       d.createObjectStore('recordings', { keyPath: 'id' });
       d.createObjectStore('batches', { keyPath: ['ringKey', 'startSeq'] }).createIndex('recId', 'recId');
       d.createObjectStore('transcripts', { keyPath: 'id' }).createIndex('recId', 'recId');
       d.createObjectStore('synced', { keyPath: 'ringKey' });
     };
-    r.onsuccess = () => resolve(r.result);
+    r.onblocked = () => reject(new Error('MyOmi is open in another window. Close that one, then open this again'));
+    r.onsuccess = () => { r.result.onversionchange = () => r.result.close(); resolve(r.result); }; // lets a newer version in
     r.onerror = () => reject(r.error);
   });
   return opening;
@@ -70,9 +75,11 @@ export async function saveBatch({ ringKey, startSeq, data, recs, upTo, fresh }) 
   });
 }
 
-export const listRecordings = () => tx(['recordings', 'transcripts'], 'readonly', async (s) => {
-  const [recs, trs] = await Promise.all([ask(s('recordings').getAll()), ask(s('transcripts').getAll())]);
-  return recs.map((r) => ({ ...shaped(r), transcripts: trs.filter((t) => t.recId === r.id).sort((a, b) => b.madeAt - a.madeAt) }));
+// `undo` = the kind of edit that can be undone from this clip, if any.
+export const listRecordings = () => tx(['recordings', 'transcripts', 'edits'], 'readonly', async (s) => {
+  const [recs, trs, edits] = await Promise.all(['recordings', 'transcripts', 'edits'].map((n) => ask(s(n).getAll())));
+  const undo = new Map(edits.filter((e) => undoable(e, recs)).map((e) => [e.id, e.kind]));
+  return recs.map((r) => ({ ...shaped(r), undo: undo.get(r.edit) ?? null, transcripts: trs.filter((t) => t.recId === r.id).sort((a, b) => b.madeAt - a.madeAt) }));
 });
 
 async function batchesFor(s, piece) {
@@ -81,10 +88,10 @@ async function batchesFor(s, piece) {
   return all.filter((b) => b.startSeq + b.count > from);
 }
 
-// The audio frames of a clip, in order.
-export const recordingFrames = (rec) => tx(['batches'], 'readonly', async (s) => {
+// The audio of a clip frame by frame, in order: { data, seq, frame, timestamp, piece }.
+export const clipEntries = (rec) => tx(['batches'], 'readonly', async (s) => {
   const out = [];
-  for (const piece of rec.pieces) {
+  for (const [n, piece] of rec.pieces.entries()) {
     const [from, to] = span(piece);
     const records = [];
     let at = from;
@@ -95,7 +102,7 @@ export const recordingFrames = (rec) => tx(['batches'], 'readonly', async (s) =>
       at = Math.min(to, b.startSeq + b.count);
     }
     if (at !== to) throw new Error('part of this recording is missing on this device');
-    out.push(...pieceFrames(piece, records, from));
+    for (const e of pieceEntries(piece, records, from)) out.push({ ...e, piece: n });
   }
   return out;
 });
@@ -106,20 +113,89 @@ export const patchRecording = (id, patch) => tx(['recordings'], 'readwrite', asy
   await ask(s('recordings').put({ ...rec, ...patch }));
 });
 
-// Deletes a clip, its words, and every saved batch that no other clip still reads.
-export const deleteRecording = (id) => tx(['recordings', 'batches', 'transcripts'], 'readwrite', async (s) => {
+async function dropClip(s, id) {
+  s('recordings').delete(id);
+  for (const k of await ask(s('transcripts').index('recId').getAllKeys(id))) s('transcripts').delete(k);
+}
+
+// Which edits can still be undone: every clip one made must exist, either now or after undoing another edit that can be.
+export function usableEdits(recs, edits) {
+  const usable = new Map(edits.map((e) => [e.id, e]));
+  for (let before = -1; before !== usable.size;) {
+    before = usable.size;
+    const at = new Map(); // clip id -> the edit it came from
+    const add = (r) => at.set(r.id, r.edit);
+    recs.forEach(add);
+    const seen = new Set(), next = recs.map((r) => r.edit);
+    while (next.length) {
+      const e = usable.get(next.pop());
+      if (!e || seen.has(e.id)) continue;
+      seen.add(e.id);
+      for (const w of e.was) { add(w.rec); next.push(w.rec.edit); }
+    }
+    for (const [id, e] of usable) if (!seen.has(id) || !e.made.every((m) => at.get(m) === id)) usable.delete(id);
+  }
+  return usable;
+}
+
+// Deletes a clip and its words, the edits that can no longer be undone without it, and every saved batch that neither
+// a clip nor an undo still needs.
+export const deleteRecording = (id) => tx(['recordings', 'batches', 'transcripts', 'edits'], 'readwrite', async (s) => {
   const all = (await ask(s('recordings').getAll())).map(shaped);
   const gone = all.find((r) => r.id === id);
   if (!gone) return;
-  const kept = all.filter((r) => r.id !== id).flatMap((r) => r.pieces);
-  for (const piece of gone.pieces) {
+  const kept = all.filter((r) => r.id !== id);
+  const edits = await ask(s('edits').getAll());
+  const usable = usableEdits(kept, edits);
+  const piecesOf = (list) => list.flatMap((e) => e.was.flatMap((w) => shaped(w.rec).pieces));
+  const dropped = edits.filter((e) => !usable.has(e.id));
+  const needed = [...kept.flatMap((r) => r.pieces), ...piecesOf([...usable.values()])];
+  for (const piece of [...gone.pieces, ...piecesOf(dropped)]) {
     for (const b of await batchesFor(s, piece)) {
-      const used = kept.some((k) => { const [from, to] = span(k); return k.ringKey === b.ringKey && from < b.startSeq + b.count && to > b.startSeq; });
+      const used = needed.some((k) => { const [from, to] = span(k); return k.ringKey === b.ringKey && from < b.startSeq + b.count && to > b.startSeq; });
       if (!used) s('batches').delete([b.ringKey, b.startSeq]);
     }
   }
-  s('recordings').delete(id);
-  for (const k of await ask(s('transcripts').index('recId').getAllKeys(id))) s('transcripts').delete(k);
+  for (const e of dropped) s('edits').delete(e.id);
+  await dropClip(s, id);
+});
+
+// Puts new clips in place of old ones, all or nothing, and keeps the old ones (with their words) for undo.
+// olds: the clips as the page knows them; news: [{ clip, transcripts }]. Returns the new ids.
+export const replaceClips = (kind, olds, news) => tx(['recordings', 'transcripts', 'edits'], 'readwrite', async (s) => {
+  const was = [];
+  for (const o of olds) {
+    const rec = await ask(s('recordings').get(o.id));
+    if (!rec || JSON.stringify(shaped(rec).pieces) !== JSON.stringify(o.pieces)) throw new Error('the audio changed meanwhile; open it again');
+    was.push({ rec, transcripts: await ask(s('transcripts').index('recId').getAll(o.id)) });
+  }
+  const made = news.map(() => crypto.randomUUID()), edit = crypto.randomUUID();
+  await ask(s('edits').put({ id: edit, kind, made, was }));
+  for (const o of olds) await dropClip(s, o.id);
+  const syncedAt = Math.max(...was.map((w) => w.rec.syncedAt));
+  const todo = was.every((w) => w.rec.todo === false) ? false : undefined;
+  for (const [i, { clip, transcripts }] of news.entries()) {
+    const stale = transcripts.length > 0 && was.some((w) => w.rec.stale);
+    await ask(s('recordings').put({ ...clip, id: made[i], syncedAt, stale, todo, edit }));
+    for (const t of transcripts) await ask(s('transcripts').put({ ...t, id: crypto.randomUUID(), recId: made[i] }));
+  }
+  return made;
+});
+
+// Undoes the edit that made this clip. Only while every clip the edit made is still as the edit left it.
+const undoable = (e, recs) => !!e && e.made.every((id) => recs.some((r) => r.id === id && r.edit === e.id));
+export const undoEdit = (id) => tx(['recordings', 'transcripts', 'edits'], 'readwrite', async (s) => {
+  const recs = await ask(s('recordings').getAll());
+  const editId = recs.find((r) => r.id === id)?.edit;
+  const edit = editId && await ask(s('edits').get(editId));
+  if (!undoable(edit, recs)) throw new Error('this edit can no longer be undone');
+  for (const m of edit.made) await dropClip(s, m);
+  for (const w of edit.was) {
+    await ask(s('recordings').put(w.rec));
+    for (const t of w.transcripts) await ask(s('transcripts').put(t));
+  }
+  s('edits').delete(edit.id);
+  return edit.was.map((w) => w.rec.id);
 });
 
 export const saveTranscript = (t) => tx(['recordings', 'transcripts'], 'readwrite', async (s) => {

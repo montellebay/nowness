@@ -2,9 +2,10 @@ import { Pendant } from './pendant.js';
 import * as store from './store.js';
 import { plan, syncNow } from './sync.js';
 import { RING } from '../omi-lab/protocol.js';
-import { MODELS, LANGUAGES, audioFile, decode, peaksOf, transcribe, stopTranscribing } from './transcribe.js';
+import { byTime, combine, remove, split } from './edit.js';
+import { MODELS, LANGUAGES, audioFile, decode, peakCount, peaksOf, transcribe, stopTranscribing } from './transcribe.js';
 
-const VERSION = '2026.12.21.5'; // the same as version.json
+const VERSION = '2026.12.21.6'; // the same as version.json
 const $ = (id) => document.getElementById(id);
 const fmtDur = (s) => { s = Math.round(s); const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60); return h ? `${h} h ${m} min` : m ? `${m} min ${s % 60} s` : `${s} s`; };
 const fmtClock = (s) => { s = Math.floor(s); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
@@ -26,7 +27,8 @@ const S = {
   recs: [], info: null, plan: null, recording: null,
   busy: '', stopSync: false, kept: false, confirm: null, poll: null, pendantNote: '',
   job: null,   // the one transcription running: { id, model, language, status, progress }
-  open: null,  // the recording page: { id, url, peaks }
+  open: null,  // the clip page: { id, url, peaks, zoom (first second shown, or null for all), part ({ from, to } being chosen, or null), until (stop playing here) }
+  picked: null, // ids chosen on the list to combine, or null
 };
 const pendant = new Pendant({ onDisconnect: onGone, onBattery: paintPendant });
 
@@ -41,11 +43,13 @@ function route() {
   const h = location.hash.slice(1);
   const id = h.startsWith('rec/') ? h.slice(4) : null;
   const view = id ? 'rec' : h === 'settings' ? 'settings' : 'list';
+  if (view !== 'list') S.picked = null;
   for (const v of ['list', 'rec', 'settings']) $(`view-${v}`).hidden = v !== view;
   for (const a of document.querySelectorAll('nav a')) a.toggleAttribute('aria-current', a.dataset.tab === (view === 'settings' ? 'settings' : 'list'));
   if (S.open && S.open.id !== id) closeRecording();
   if (id && S.open?.id !== id) openRecording(id);
   if (view === 'settings') paintDevice();
+  if (view === 'list') renderList(); else $('pickbar').hidden = true;
   scrollTo(0, 0);
 }
 addEventListener('hashchange', route);
@@ -207,6 +211,7 @@ for (const id of ['language', 'model']) {
 }
 
 // A recording waits for its first transcript unless that was stopped or removed by hand.
+const framesOf = async (rec) => (await store.clipEntries(rec)).map((e) => e.data);
 const wants = (rec) => (!rec.transcripts.length || rec.stale) && rec.todo !== false;
 function pumpJobs() {
   if (S.job) return;
@@ -222,7 +227,7 @@ async function runTranscribe(rec, model, language) {
   const files = new Map();
   let note = '';
   try {
-    const out = await transcribe(await store.recordingFrames(rec), { model, language, onEvent: (e) => {
+    const out = await transcribe(await framesOf(rec), { model, language, peaks: peakCount(rec.seconds), onEvent: (e) => {
       if (e.type === 'decoded') {
         if (S.job !== job) throw new Error('stopped'); // stopped before the model started
         keepPeaks(rec, e.peaks);
@@ -263,31 +268,126 @@ function stateOf(rec) {
 function paintJobs() { renderList(); paintRecording(); }
 
 // ---------- recordings list ----------
-async function refresh() {
+// `moved` = the clip to show in place of the open one, which an edit replaced.
+async function refresh(moved) {
   const failed = new Set(S.recs.filter((r) => r.failed).map((r) => r.id));
-  S.recs = (await store.listRecordings()).sort((a, b) => whenOf(b) - whenOf(a));
+  S.recs = (await store.listRecordings()).sort((a, b) => byTime(b, a));
   for (const r of S.recs) if (failed.has(r.id)) r.failed = true;
-  if (S.open && !current()) location.hash = '';
+  if (moved) { history.replaceState(null, '', `#rec/${moved}`); route(); } else if (S.open && !current()) location.hash = '';
   paintJobs(); paintPendant(); paintDevice();
 }
 
 function renderList() {
   $('empty').hidden = S.recs.length > 0;
+  if (S.picked) S.picked = S.picked.filter((id) => S.recs.some((r) => r.id === id));
+  paintPick();
   const out = [];
   let day = '';
   for (const rec of S.recs) {
     const d = fmtDay(whenOf(rec));
     if (d !== day) { day = d; out.push(el('h3', { textContent: d })); }
     const words = rec.transcripts[0]?.text;
-    out.push(el('a', { href: `#rec/${rec.id}` },
+    const picked = !!S.picked?.includes(rec.id);
+    const pick = S.picked ? { className: picked ? 'picked' : '', onclick: (e) => { e.preventDefault(); togglePick(rec.id); } } : {};
+    const item = el('a', { href: `#rec/${rec.id}`, ...pick },
       el('b', { textContent: titleOf(rec) }),
       el('div', { className: 'muted', textContent: [fmtDur(rec.seconds), stateOf(rec)].filter(Boolean).join(' · ') }),
-      ...(words ? [el('div', { className: 'words', textContent: words })] : [])));
+      ...(words ? [el('div', { className: 'words', textContent: words })] : []));
+    if (S.picked) { item.role = 'checkbox'; item.ariaChecked = String(picked); }
+    out.push(item);
   }
   $('recordings').replaceChildren(...out);
 }
 
-// ---------- one recording ----------
+// Select: choose clips to combine. They are always joined oldest first.
+function togglePick(id) {
+  S.picked = S.picked.includes(id) ? S.picked.filter((x) => x !== id) : [...S.picked, id];
+  renderList();
+  $('recordings').querySelector(`a[href="#rec/${id}"]`)?.focus();
+}
+function paintPick() {
+  const on = !!S.picked;
+  $('pickbar').hidden = !on || $('view-list').hidden; document.querySelector('nav').hidden = !$('pickbar').hidden;
+  $('select').hidden = on || S.recs.length < 2;
+  if (!on) return;
+  const n = S.picked.length;
+  $('pick-note').textContent = n < 2 ? 'Choose clips to join' : `${n} clips, joined oldest first`;
+  $('combine').disabled = n < 2;
+}
+$('select').addEventListener('click', () => { S.picked = []; renderList(); });
+$('pick-cancel').addEventListener('click', () => { S.picked = null; renderList(); });
+$('combine').addEventListener('click', () => editing(async () => {
+  const recs = S.recs.filter((r) => S.picked?.includes(r.id)).sort(byTime);
+  if (recs.length < 2) return;
+  const parts = [];
+  for (const rec of recs) parts.push({ rec, entries: await store.clipEntries(rec) });
+  await swap('combine', recs, [combine(parts)]);
+  say(`Joined ${recs.length} clips into one. To take it back, use Undo under Audio editing.`);
+}));
+
+// ---------- editing: the synced audio itself never changes, clips only point at other stretches of it ----------
+let editBusy = false;
+async function editing(fn) {
+  if (editBusy) return;
+  editBusy = true; paintEditing();
+  try {
+    // The same lock as Sync: a sync may be adding audio to the clip being edited.
+    await navigator.locks.request('myomi-sync', { ifAvailable: true }, async (lock) => {
+      if (!lock) throw new Error('wait for the sync to finish');
+      await fn();
+    });
+  } catch (e) { say(`Nothing was changed: ${e.message}`); } finally { editBusy = false; paintEditing(); pumpJobs(); }
+}
+function dropJob(ids) { if (S.job && ids.includes(S.job.id)) { S.job = null; stopTranscribing(); freeScreen(); } }
+async function swap(kind, recs, news) {
+  const ids = recs.map((r) => r.id);
+  dropJob(ids); // whatever it was making belongs to the old clip
+  await moveTo((await store.replaceClips(kind, recs, news))[0]);
+}
+// Shows the clip that now stands in the old one's place.
+async function moveTo(id) {
+  const from = S.open;
+  S.picked = null;
+  await refresh(from ? id : null);
+  if (from) $('r-editing').open = true; else location.hash = `rec/${id}`;
+}
+const UNDO = { split: 'Undo split', remove: 'Undo removal', combine: 'Undo combine' };
+function paintEditing() {
+  const rec = current(); if (!rec) return;
+  const part = S.open.part, off = editBusy || !S.open.url;
+  $('edit-main').hidden = !!part; $('edit-part').hidden = !part;
+  $('e-undo').hidden = !rec.undo; $('e-undo').textContent = UNDO[rec.undo] || '';
+  for (const id of ['e-split', 'e-select', 'e-undo', 'e-cancel']) $(id).disabled = off;
+  const long = part ? part.to - part.from : 0;
+  $('e-play').disabled = $('e-remove').disabled = off || !long;
+  if (part) $('e-range').textContent = long ? `${fmtFine(part.from)} to ${fmtFine(part.to)} (${long.toFixed(1)} s). Drag an edge to adjust.` : 'Drag across the waveform to choose what to remove.';
+}
+const fmtFine = (s) => `${Math.floor(s / 60)}:${(Math.floor(s * 10) % 600 / 10).toFixed(1).padStart(4, '0')}`;
+$('e-split').addEventListener('click', () => editing(async () => {
+  const rec = current(), at = audio.currentTime;
+  audio.pause();
+  await swap('split', [rec], split(await store.clipEntries(rec), rec, at));
+  say('Split into two clips. This is the first one.');
+}));
+$('e-select').addEventListener('click', () => { audio.pause(); S.open.part = { from: 0, to: 0 }; paintEditing(); drawWave(); $('wave').scrollIntoView({ block: 'nearest' }); });
+$('e-cancel').addEventListener('click', () => { S.open.part = null; S.open.until = null; paintEditing(); drawWave(); });
+$('e-play').addEventListener('click', () => { const { from, to } = S.open.part; seek(from); S.open.until = to; audio.play().catch((e) => say(`Could not play: ${e.message}`)); });
+$('e-remove').addEventListener('click', () => editing(async () => {
+  const rec = current(), { from, to } = S.open.part;
+  audio.pause();
+  await swap('remove', [rec], [remove(await store.clipEntries(rec), rec, from, to)]);
+  say(`Removed ${(to - from).toFixed(1)} s. Undo brings it back.`);
+}));
+$('e-undo').addEventListener('click', () => editing(async () => {
+  const rec = current();
+  audio.pause();
+  dropJob(S.recs.filter((r) => r.edit === rec.edit).map((r) => r.id));
+  await moveTo((await store.undoEdit(rec.id))[0]);
+  say('Undone.');
+}));
+$('r-editing').addEventListener('toggle', () => { if (!$('r-editing').open && S.open?.part) $('e-cancel').click(); });
+
+// ---------- one clip ----------
 const current = () => S.recs.find((r) => r.id === S.open?.id);
 const audio = $('audio');
 
@@ -297,23 +397,24 @@ function closeRecording() {
   S.open = null;
 }
 async function openRecording(id) {
-  const page = S.open = { id, url: null, peaks: null };
+  const page = S.open = { id, url: null, peaks: null, zoom: null, part: null, until: null };
   const rec = current();
   if (!rec) { location.hash = ''; return; }
   $('r-language').value = $('language').value; $('r-model').value = $('model').value;
   $('r-transcription').open = false; $('r-editing').open = false;
-  paintRecording(); drawWave();
+  setZoom(null); paintRecording();
   try {
-    const frames = await store.recordingFrames(rec);
+    const frames = await framesOf(rec);
     if (S.open !== page) return;
     page.url = URL.createObjectURL(audioFile(frames));
     audio.src = page.url;
-    if (rec.peaks && rec.peaksFor === rec.frames) page.peaks = rec.peaks;
+    paintEditing();
+    if (rec.peaks?.length === peakCount(rec.seconds) && rec.peaksFor === rec.frames) page.peaks = rec.peaks;
     else if (S.job?.id !== id) { // the transcription of this recording makes the waveform on its way
-      const peaks = peaksOf(await decode(frames));
+      const peaks = peaksOf(await decode(frames), peakCount(rec.seconds));
       await keepPeaks(rec, peaks);
     }
-    if (S.open === page) drawWave();
+    if (S.open === page) { drawWave(); paintEditing(); }
   } catch (e) { say(`Could not open the audio: ${e.message}`); }
 }
 async function keepPeaks(rec, peaks) {
@@ -348,34 +449,44 @@ function paintRecording() {
   $('r-transcribe').textContent = rec.transcripts.length ? 'Transcribe again' : 'Transcribe';
   $('r-transcribe').disabled = !!S.job;
   $('r-language').disabled = $('r-model').disabled = !!S.job;
-  paintTime();
+  $('zoom').hidden = rec.seconds <= ZOOM;
+  paintTime(); paintEditing();
 }
 
-// Waveform: drawn from the saved peaks; the played part is darker. Tap or drag to move.
+// Waveform: drawn from the saved peaks; the played part is darker. Tap or drag to move, or to choose a part.
+const ZOOM = 30; // seconds across when zoomed in
+function view() { // [first second shown, seconds across]
+  const all = current()?.seconds || 0, z = S.open?.zoom ?? null;
+  return z === null ? [0, all] : [Math.max(0, Math.min(all - ZOOM, z)), ZOOM];
+}
 function drawWave() {
   const c = $('wave'), rec = current();
   if (!rec || !c.clientWidth) return;
   const ratio = devicePixelRatio || 1, w = c.clientWidth, h = c.clientHeight;
-  if (c.width !== w * ratio) { c.width = w * ratio; c.height = h * ratio; }
+  if (c.width !== Math.round(w * ratio)) { c.width = Math.round(w * ratio); c.height = Math.round(h * ratio); }
   const g = c.getContext('2d');
   g.setTransform(ratio, 0, 0, ratio, 0, 0);
   g.clearRect(0, 0, w, h);
-  const at = rec.seconds ? Math.min(1, audio.currentTime / rec.seconds) : 0;
-  const peaks = S.open?.peaks;
+  const [first, across] = view(), x = (t) => ((t - first) / across) * w;
+  const { peaks, part } = S.open;
+  if (part && part.to > part.from) { g.fillStyle = '#f3dcd8'; g.fillRect(x(part.from), 0, x(part.to) - x(part.from), h); }
   if (!peaks) {
     g.fillStyle = '#6d756f'; g.font = '14px system-ui'; g.textAlign = 'center';
     g.fillText('Drawing the waveform…', w / 2, h / 2 + 5);
   } else {
-    const bars = Math.floor(w / 3);
+    const bars = Math.floor(w / 3), per = peaks.length / rec.seconds;
     for (let i = 0; i < bars; i++) {
+      const t = first + (i / bars) * across;
       let max = 0;
-      for (let j = Math.floor(i * peaks.length / bars), end = Math.max(j + 1, Math.floor((i + 1) * peaks.length / bars)); j < end; j++) max = Math.max(max, peaks[j]);
+      for (let j = Math.floor(t * per), end = Math.max(j + 1, Math.floor((t + across / bars) * per)); j < end && j < peaks.length; j++) max = Math.max(max, peaks[j]);
       const bar = Math.max(2, (max / 255) * (h - 16));
-      g.fillStyle = i / bars < at ? '#26302b' : '#b4bbb3';
+      g.fillStyle = part && t >= part.from && t < part.to ? '#a5342a' : t < audio.currentTime ? '#26302b' : '#b4bbb3';
       g.fillRect(i * 3, (h - bar) / 2, 2, bar);
     }
   }
-  g.fillStyle = '#2e8b57'; g.fillRect(Math.min(w - 2, at * w), 0, 2, h);
+  if (part && part.to > part.from) { g.fillStyle = '#a5342a'; for (const t of [part.from, part.to]) g.fillRect(Math.min(w - 3, Math.max(0, x(t) - 1)), 0, 3, h); }
+  const at = x(audio.currentTime);
+  if (at >= 0 && at <= w) { g.fillStyle = '#2e8b57'; g.fillRect(Math.min(w - 2, at), 0, 2, h); }
   c.setAttribute('aria-valuemin', 0); c.setAttribute('aria-valuemax', Math.round(rec.seconds));
   c.setAttribute('aria-valuenow', Math.round(audio.currentTime)); c.setAttribute('aria-valuetext', fmtClock(audio.currentTime));
 }
@@ -386,20 +497,58 @@ function paintTime() {
 }
 function seek(seconds) {
   const rec = current(); if (!rec || !S.open?.url) return;
+  S.open.until = null;
   audio.currentTime = Math.max(0, Math.min(rec.seconds, seconds));
-  paintTime(); drawWave();
+  follow(); paintTime(); drawWave();
 }
-let dragging = false;
-const seekAt = (e) => { const r = $('wave').getBoundingClientRect(); seek(((e.clientX - r.left) / r.width) * (current()?.seconds || 0)); };
-$('wave').addEventListener('pointerdown', (e) => { dragging = true; $('wave').setPointerCapture(e.pointerId); seekAt(e); });
-$('wave').addEventListener('pointermove', (e) => { if (dragging) seekAt(e); });
-for (const n of ['pointerup', 'pointercancel']) $('wave').addEventListener(n, () => { dragging = false; });
+// Zoomed in, the view moves on when the playing position leaves it.
+function follow() {
+  const [first, across] = view(), t = audio.currentTime;
+  if (S.open?.zoom != null && !drag && (t < first || t > first + across)) S.open.zoom = Math.max(0, t - 1);
+}
+function setZoom(start) {
+  S.open.zoom = start;
+  if (start !== null) S.open.zoom = view()[0];
+  $('zoom').textContent = start === null ? 'Zoom in' : 'Zoom out'; $('zoomed').hidden = start === null;
+  drawWave();
+}
+$('zoom').addEventListener('click', () => setZoom(S.open.zoom === null ? audio.currentTime - ZOOM / 2 : null));
+$('earlier').addEventListener('click', () => setZoom(view()[0] - ZOOM / 2));
+$('later').addEventListener('click', () => setZoom(view()[0] + ZOOM / 2));
+
+let drag = null; // null, 'seek', or the fixed end (in seconds) of the part being chosen
+const secondsAt = (e) => {
+  const r = $('wave').getBoundingClientRect(), [first, across] = view();
+  return Math.max(0, Math.min(current()?.seconds || 0, first + ((e.clientX - r.left) / r.width) * across));
+};
+function dragTo(e) {
+  const t = secondsAt(e);
+  if (drag === 'seek') { seek(t); return; }
+  S.open.part = { from: Math.min(drag, t), to: Math.max(drag, t) };
+  paintEditing(); drawWave();
+}
+$('wave').addEventListener('pointerdown', (e) => {
+  if (!current() || editBusy) return;
+  $('wave').setPointerCapture(e.pointerId);
+  const p = S.open.part;
+  if (!p) { drag = 'seek'; dragTo(e); return; }
+  // Close to an edge: move that edge. Anywhere else: start a new part.
+  const t = secondsAt(e), near = (24 / $('wave').clientWidth) * view()[1];
+  const toFrom = Math.abs(t - p.from), toTo = Math.abs(t - p.to);
+  drag = p.to > p.from && Math.min(toFrom, toTo) <= near ? (toFrom < toTo ? p.to : p.from) : t;
+  if (drag === t) dragTo(e);
+});
+$('wave').addEventListener('pointermove', (e) => { if (drag !== null && current()) dragTo(e); });
+for (const n of ['pointerup', 'pointercancel']) $('wave').addEventListener(n, () => { drag = null; });
 $('wave').addEventListener('keydown', (e) => {
   if (e.key === 'ArrowLeft') seek(audio.currentTime - 5); else if (e.key === 'ArrowRight') seek(audio.currentTime + 5); else return;
   e.preventDefault();
 });
 $('play').addEventListener('click', () => { if (!S.open?.url) return; if (audio.paused) audio.play().catch((e) => say(`Could not play: ${e.message}`)); else audio.pause(); });
-for (const n of ['play', 'pause', 'ended', 'timeupdate']) audio.addEventListener(n, () => { paintTime(); drawWave(); });
+for (const n of ['play', 'pause', 'ended', 'timeupdate']) audio.addEventListener(n, () => {
+  if (S.open?.until != null && audio.currentTime >= S.open.until) { S.open.until = null; audio.pause(); }
+  follow(); paintTime(); drawWave();
+});
 addEventListener('resize', drawWave);
 
 $('r-save').addEventListener('click', () => {
@@ -419,7 +568,7 @@ function twoTap(label, run, b = el('button', { className: 'danger' })) {
 }
 twoTap('Delete audio', async () => {
   const rec = current(); if (!rec) return;
-  if (S.job?.id === rec.id) { S.job = null; stopTranscribing(); freeScreen(); }
+  dropJob([rec.id]);
   await store.deleteRecording(rec.id);
   location.hash = '';
   await refresh();
