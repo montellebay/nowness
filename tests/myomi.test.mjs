@@ -82,3 +82,11 @@ test('the storage name survives the round trip exactly (64 bits)', () => {
   assert.equal(cmd.length, 17); assert.equal(cmd[0], 0x15);
   assert.deepEqual([...cmd.slice(1, 9)], id); assert.deepEqual([...cmd.slice(9)], [0, 0, 0, 0, 0, 0, 1, 2]);
 });
+
+test('the version in the page matches version.json; the waveform takes the loudest sample of each stretch', async () => {
+  const { readFileSync } = await import('node:fs');
+  const inPage = /const VERSION = '([^']+)'/.exec(readFileSync(new URL('../myomi/app.js', import.meta.url), 'utf8'))[1];
+  assert.equal(JSON.parse(readFileSync(new URL('../myomi/version.json', import.meta.url), 'utf8')).version, inPage);
+  const { peaksOf } = await import('../myomi/transcribe.js');
+  assert.deepEqual([...peaksOf(Float32Array.from([0, 0.5, -1, 0.25, 0, 0, 0.1, -0.2]), 4)], [128, 255, 0, 51]);
+});

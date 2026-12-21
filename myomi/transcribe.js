@@ -10,11 +10,29 @@ export const stopTranscribing = whisperStop;
 
 export const audioFile = (parts) => new Blob([buildOggOpus(parts.flatMap(recordsOf).flatMap((r) => r.frames))], { type: 'audio/ogg' });
 
+// Decoded straight to the 16 kHz Whisper needs, so long recordings take a third of the memory.
+export async function decode(parts) {
+  return (await new OfflineAudioContext(1, 1, 16000).decodeAudioData(await audioFile(parts).arrayBuffer())).getChannelData(0);
+}
+
+// The waveform: the loudest sample in each of `n` equal stretches, 0..255.
+export function peaksOf(samples, n = 1000) {
+  const out = new Uint8Array(n);
+  const per = samples.length / n;
+  for (let i = 0; i < n; i++) {
+    let max = 0;
+    for (let j = Math.floor(i * per), end = Math.min(samples.length, Math.floor((i + 1) * per)); j < end; j++) {
+      const v = Math.abs(samples[j]); if (v > max) max = v;
+    }
+    out[i] = Math.min(255, Math.round(max * 255));
+  }
+  return out;
+}
+
 export async function transcribe(parts, { model, language, onEvent }) {
   if (!MODELS[model] || !LANGUAGES[language]) throw new Error('pick a model and a language first');
-  // Decoded straight to the 16 kHz Whisper needs, so long recordings take a third of the memory.
-  const audio = await new OfflineAudioContext(1, 1, 16000).decodeAudioData(await audioFile(parts).arrayBuffer());
-  onEvent?.({ type: 'decoded' });
-  const out = await whisperRun(model, audio.getChannelData(0), language, onEvent);
+  const samples = await decode(parts);
+  onEvent?.({ type: 'decoded', peaks: peaksOf(samples) }); // before the samples move to the worker
+  const out = await whisperRun(model, samples, language, onEvent);
   return { text: (out.text || '').trim(), chunks: out.chunks, took: out.seconds };
 }

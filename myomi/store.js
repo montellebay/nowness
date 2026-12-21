@@ -1,5 +1,6 @@
 // Everything MyOmi keeps on this device (IndexedDB "myomi", separate from Nowness).
-//   recordings  one per sync: { id, ringKey, startSeq, endSeq, startTs, endTs, seconds, bytes, syncedAt }
+//   recordings  one per sync: { id, ringKey, startSeq, endSeq, startTs, endTs, seconds, bytes, syncedAt,
+//               todo (false = do not transcribe by itself), peaks + peaksFor (waveform of the audio up to that endSeq) }
 //   batches     raw pendant records, key [ringKey, startSeq]: { ringKey, startSeq, count, recId, data }
 //   transcripts { id, recId, model, language, text, chunks, madeAt, took }
 //   synced      per pendant storage: { ringKey, upTo } = everything before upTo has been saved here
@@ -47,7 +48,7 @@ export async function saveBatch(rec, startSeq, data) {
   await tx(['batches', 'recordings', 'synced'], 'readwrite', async (s) => {
     const back = await ask(s('batches').get([rec.ringKey, startSeq]));
     if (!back || back.recId !== rec.id || !same(back.data, data)) throw new Error('the saved audio did not read back the same');
-    await ask(s('recordings').put(rec));
+    await ask(s('recordings').put({ ...(await ask(s('recordings').get(rec.id))), ...rec })); // keeps what was noted on it meanwhile
     await ask(s('synced').put({ ringKey: rec.ringKey, upTo: startSeq + count }));
   });
 }
@@ -69,6 +70,12 @@ export const recordingData = (rec) => tx(['batches'], 'readonly', async (s) => {
   }
   if (at !== rec.endSeq) throw new Error('part of this recording is missing on this device');
   return parts;
+});
+
+export const patchRecording = (id, patch) => tx(['recordings'], 'readwrite', async (s) => {
+  const rec = await ask(s('recordings').get(id));
+  if (!rec) throw new Error('the recording was deleted meanwhile');
+  await ask(s('recordings').put({ ...rec, ...patch }));
 });
 
 export const deleteRecording = (id) => tx(['recordings', 'batches', 'transcripts'], 'readwrite', async (s) => {
