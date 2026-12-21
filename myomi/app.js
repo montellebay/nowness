@@ -3,7 +3,7 @@ import * as store from './store.js';
 import { plan, syncNow } from './sync.js';
 import { MODELS, LANGUAGES, audioFile, transcribe, stopTranscribing } from './transcribe.js';
 
-const VERSION = '2026.12.21.2';
+const VERSION = '2026.12.21.3';
 const $ = (id) => document.getElementById(id);
 const fmtDur = (s) => { s = Math.round(s); const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60); return h ? `${h} h ${m} min` : m ? `${m} min ${s % 60} s` : `${s} s`; };
 const fmtBytes = (b) => (b >= 1048576 ? `${(b / 1048576).toFixed(1)} MB` : `${Math.ceil(b / 1024)} KB`);
