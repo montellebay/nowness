@@ -4,7 +4,7 @@ import {
   groupStretches,
 } from './protocol.js';
 
-const VERSION = '2026.12.21.2';
+const VERSION = '2026.12.21.3';
 const $ = (id) => document.getElementById(id);
 const fmtTime = (d) => d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
 const fmtDur = (s) => { s = Math.round(s); const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), x = s % 60; return h ? `${h}h ${m}m ${x}s` : m ? `${m}m ${x}s` : `${x}s`; };
