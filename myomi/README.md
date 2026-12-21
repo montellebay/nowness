@@ -1,7 +1,7 @@
-# Omi app
+# MyOmi
 
-Hoshun's own app for the Omi pendant, separate from Nowness (own page, own IndexedDB `omi-app`). Chrome on Android or Mac:
-https://nowness.montellebay.com/omi/
+A personal app for one Omi pendant, not a shared product. Separate from Nowness (own page, own IndexedDB `myomi`). Chrome on Android or Mac:
+https://nowness.montellebay.com/myomi/
 
 - **Pendant**: connects over Web Bluetooth, sets the pendant's clock, shows and switches recording / stopped (green / purple).
 - **Sync now** copies what is waiting in pendant storage. One sync makes one recording; the app does not guess where a
@@ -12,7 +12,7 @@ https://nowness.montellebay.com/omi/
   with its model and language until removed.
 
 It never subscribes to live audio: the pendant stores nothing while an app does.
-`protocol.js`, `whisper.js` and `whisper-worker.js` are shared from `../omi-lab/`. Tests: `node --test tests/omi-app.test.mjs`.
+`protocol.js`, `whisper.js` and `whisper-worker.js` are shared from `../omi-lab/`. Tests: `node --test tests/myomi.test.mjs`.
 
 Known limits: page open and screen on; Nowness's service worker deletes other caches when Nowness updates, so the
 Whisper model downloads again after a Nowness update.

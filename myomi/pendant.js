@@ -1,4 +1,4 @@
-// Bluetooth side of the Omi app: connect, clock, recording state, storage. It never listens to live audio,
+// Bluetooth side of MyOmi: connect, clock, recording state, storage. It never listens to live audio,
 // because the pendant stores nothing while an app does (firmware 3.0.26 transport.c). No page elements here.
 import {
   UUID, RING, storageProtocol, parseInfo, parseReadBegin, parseDone, encodeRead, encodeAdvanceId, RecordAssembler,

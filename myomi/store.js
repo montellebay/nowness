@@ -1,9 +1,9 @@
-// Everything the Omi app keeps on this device (IndexedDB "omi-app", separate from Nowness).
+// Everything MyOmi keeps on this device (IndexedDB "myomi", separate from Nowness).
 //   recordings  one per sync: { id, ringKey, startSeq, endSeq, startTs, endTs, seconds, bytes, syncedAt }
 //   batches     raw pendant records, key [ringKey, startSeq]: { ringKey, startSeq, count, recId, data }
 //   transcripts { id, recId, model, language, text, chunks, madeAt, took }
 //   synced      per pendant storage: { ringKey, upTo } = everything before upTo has been saved here
-const NAME = 'omi-app';
+const NAME = 'myomi';
 let opening;
 function db() {
   opening ||= new Promise((resolve, reject) => {

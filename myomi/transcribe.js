@@ -1,5 +1,5 @@
 // Whisper on this device. The language is always given: left to detect it, Whisper answered Chinese audio with
-// only the word "Chinese" (Hoshun's test, 2026-12-21).
+// only the word "Chinese" (tested 2026-12-21).
 import { buildOggOpus } from '../omi-lab/protocol.js';
 import { whisperRun, whisperStop } from '../omi-lab/whisper.js';
 import { recordsOf } from './sync.js';

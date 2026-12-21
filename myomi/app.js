@@ -3,7 +3,7 @@ import * as store from './store.js';
 import { plan, syncNow } from './sync.js';
 import { MODELS, LANGUAGES, audioFile, transcribe, stopTranscribing } from './transcribe.js';
 
-const VERSION = '2026.12.21.1';
+const VERSION = '2026.12.21.2';
 const $ = (id) => document.getElementById(id);
 const fmtDur = (s) => { s = Math.round(s); const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60); return h ? `${h} h ${m} min` : m ? `${m} min ${s % 60} s` : `${s} s`; };
 const fmtBytes = (b) => (b >= 1048576 ? `${(b / 1048576).toFixed(1)} MB` : `${Math.ceil(b / 1024)} KB`);
@@ -125,7 +125,7 @@ $('sync').addEventListener('click', () => busy('sync', async () => {
   say('Syncing. Keep this page open.');
   try {
     // A lock, so two open tabs never sync at once.
-    await navigator.locks.request('omi-sync', { ifAvailable: true }, async (lock) => {
+    await navigator.locks.request('myomi-sync', { ifAvailable: true }, async (lock) => {
       if (!lock) throw new Error('another tab is already syncing');
       const r = await syncNow({ pendant, store, shouldStop: () => S.stopSync, onProgress: (n, all) => { $('sync-bar').value = n / all; } });
       say(!r.recording ? 'Nothing new to sync.' : `${r.stopped ? 'Stopped. Saved' : 'Synced'} ${fmtDur(r.recording.seconds)} of audio. It is still on the pendant too.`);
@@ -165,9 +165,9 @@ $('clear').addEventListener('click', () => busy('check', async () => {
 
 // ---------- transcription ----------
 for (const id of ['language', 'model']) {
-  const kept = localStorage.getItem(`omi.${id}`);
+  const kept = localStorage.getItem(`myomi.${id}`);
   if ([...$(id).options].some((o) => o.value === kept)) $(id).value = kept;
-  $(id).addEventListener('change', () => { localStorage.setItem(`omi.${id}`, $(id).value); renderRecordings(); });
+  $(id).addEventListener('change', () => { localStorage.setItem(`myomi.${id}`, $(id).value); renderRecordings(); });
 }
 
 async function runTranscribe(rec) {
@@ -215,7 +215,7 @@ async function withAudio(rec, use) {
     use(opened.get(rec.id).url);
   } catch (e) { say(`Could not open the recording: ${e.message}`); }
 }
-const nameOf = (rec) => `omi-${new Date(rec.startTs ? rec.startTs * 1000 : rec.syncedAt).toISOString().slice(0, 19).replace(/:/g, '-')}`;
+const nameOf = (rec) => `myomi-${new Date(rec.startTs ? rec.startTs * 1000 : rec.syncedAt).toISOString().slice(0, 19).replace(/:/g, '-')}`;
 
 const items = new Map(); // recording id -> its <li>, reused so a playing recording is not cut off
 function renderRecordings() {

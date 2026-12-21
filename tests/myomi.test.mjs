@@ -1,7 +1,7 @@
-// Sync rules of the Omi app, against a small stand-in for the pendant's storage.
+// Sync rules of MyOmi, against a small stand-in for the pendant's storage.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { plan, syncNow, BATCH } from '../omi/sync.js';
+import { plan, syncNow, BATCH } from '../myomi/sync.js';
 import { encodeAdvanceId, parseInfo } from '../omi-lab/protocol.js';
 
 const record = (seq) => {
