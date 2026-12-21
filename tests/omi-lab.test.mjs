@@ -108,7 +108,7 @@ test('status, info, read-begin, done and read command bytes', () => {
 
   const i = new Uint8Array(41); const iv = new DataView(i.buffer);
   i[0] = 2; iv.setBigUint64(1, 100n); iv.setBigUint64(9, 350n); iv.setUint32(17, 20000); iv.setBigUint64(21, 3n); iv.setUint16(29, 444); i[31] = 0x0f; iv.setBigUint64(33, 77n);
-  assert.deepEqual(parseInfo(i), { readSeq: 100, writeSeq: 350, capacityPackets: 20000, droppedPackets: 3, packetSize: 444, caps: 15, ringId: 77 });
+  assert.deepEqual(parseInfo(i), { readSeq: 100, writeSeq: 350, capacityPackets: 20000, droppedPackets: 3, packetSize: 444, caps: 15, ringId: 77, ringKey: '000000000000004d' });
   assert.equal(parseInfo(i.subarray(0, 31)).ringId, null);
 
   const b = new Uint8Array(13); const bv = new DataView(b.buffer); b[0] = 5; bv.setBigUint64(1, 100n); bv.setUint32(9, 250);

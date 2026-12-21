@@ -1,0 +1,36 @@
+:root { --ink: #26302b; --muted: #6d756f; --line: #dfe3dc; --bg: #f3f5f0; --green: #2e8b57; --purple: #7d4fb0; --danger: #a5342a; }
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body { margin: 0; font: 16px/1.5 system-ui, sans-serif; color: var(--ink); background: var(--bg); }
+main { max-width: 640px; margin: 0 auto; padding: 16px 16px 48px; }
+header { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+h1 { font-size: 1.5rem; margin: 8px 0; }
+h2 { font-size: 1.1rem; margin: 0 0 8px; }
+p { margin: 8px 0; overflow-wrap: anywhere; }
+section { background: #fff; border: 1px solid var(--line); border-radius: 12px; padding: 16px; margin: 12px 0; }
+button, select { font: inherit; color: inherit; min-height: 44px; padding: 8px 14px; border-radius: 10px; border: 1px solid #b4bbb3; background: #fff; max-width: 100%; }
+button.primary { background: var(--ink); border-color: var(--ink); color: #fff; }
+button.danger { color: var(--danger); border-color: currentColor; }
+button.quiet { border-color: transparent; padding-left: 0; color: var(--muted); text-decoration: underline; }
+button:disabled { opacity: .45; }
+button:focus-visible, select:focus-visible, summary:focus-visible { outline: 3px solid #7fb39a; outline-offset: 2px; }
+label { display: grid; gap: 4px; font-size: .9rem; color: var(--muted); }
+label select { color: var(--ink); font-size: 1rem; }
+summary { min-height: 44px; display: flex; align-items: center; cursor: pointer; color: var(--muted); }
+details button { margin: 4px 4px 4px 0; }
+progress, audio { width: 100%; margin: 8px 0; }
+progress { accent-color: var(--green); }
+.row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.row + .row { margin-top: 8px; }
+.muted { color: var(--muted); font-size: .9rem; }
+.big { font-size: 1.25rem; margin-top: 16px; }
+.state { display: inline-flex; align-items: center; gap: 8px; margin-right: auto; }
+.state i { width: 14px; height: 14px; border-radius: 50%; background: var(--purple); }
+.state i.on { background: var(--green); }
+.confirm { border: 1px solid var(--danger); border-radius: 10px; padding: 8px 14px 14px; margin-top: 8px; }
+#recordings { list-style: none; margin: 0; padding: 0; }
+#recordings > li { border-top: 1px solid var(--line); padding: 14px 0; }
+#recordings > li:first-child { border-top: 0; padding-top: 0; }
+.transcript { background: var(--bg); border-radius: 10px; padding: 10px 14px; margin: 8px 0; }
+.transcript .words { white-space: pre-wrap; margin: 4px 0 8px; }
+#recordings > li > div + div { margin-top: 8px; }

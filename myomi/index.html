@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>MyOmi</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main>
+  <header><h1>MyOmi</h1><span id="link" class="muted">not connected</span></header>
+
+  <section aria-label="Pendant">
+    <p id="support" hidden>This browser can't talk to the pendant. Use Chrome on Android or on a Mac. Recordings already here still work.</p>
+    <button id="connect" class="primary">Connect the pendant</button>
+    <div id="pendant" hidden>
+      <div class="row">
+        <span class="state"><i id="light"></i><b id="rec-state"></b></span>
+        <button id="rec-toggle"></button>
+      </div>
+      <p id="waiting" class="big"></p>
+      <p id="waiting-note" class="muted"></p>
+      <progress id="sync-bar" max="1" hidden></progress>
+      <div class="row">
+        <button id="sync" class="primary">Sync now</button>
+        <button id="sync-stop" hidden>Stop</button>
+        <button id="check">Check again</button>
+      </div>
+      <details>
+        <summary>Pendant storage</summary>
+        <p id="storage" class="muted"></p>
+        <button id="free">Remove synced audio from the pendant</button>
+        <button id="clear" class="danger">Delete everything on the pendant</button>
+        <div id="confirm" class="confirm" hidden>
+          <p id="confirm-text"></p>
+          <div class="row"><button id="confirm-yes" class="danger">Yes, delete</button><button id="confirm-no">Cancel</button></div>
+        </div>
+      </details>
+      <p id="about" class="muted"></p>
+      <button id="disconnect" class="quiet">Disconnect</button>
+    </div>
+    <p id="message" role="status"></p>
+  </section>
+
+  <section aria-label="Transcription">
+    <h2>Transcription</h2>
+    <div class="row">
+      <label>Spoken language
+        <select id="language"><option value="english">English</option><option value="chinese">Chinese</option></select></label>
+      <label>Model
+        <select id="model"><option value="onnx-community/whisper-base">Whisper base (faster)</option><option value="onnx-community/whisper-small">Whisper small (better, slower)</option></select></label>
+    </div>
+    <p class="muted">Runs on this device; the audio is not sent anywhere. The model downloads the first time. Keep this page open while it works.</p>
+  </section>
+
+  <section aria-label="Recordings">
+    <h2>Recordings</h2>
+    <p id="empty" class="muted">Nothing synced to this device yet.</p>
+    <ul id="recordings"></ul>
+    <p id="device-storage" class="muted"></p>
+  </section>
+  <footer id="version" class="muted"></footer>
+</main>
+<script type="module" src="app.js"></script>
+</body>
+</html>
