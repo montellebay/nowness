@@ -41,7 +41,7 @@ export const RING = {
   recordSize: 444,
   timestampBytes: 4,
   notifyAck: 0x01, notifyInfo: 0x02, notifyData: 0x03, notifyDone: 0x04, notifyReadBegin: 0x05,
-  cmdInfo: 0x10, cmdRead: 0x11, cmdStop: 0x03,
+  cmdInfo: 0x10, cmdRead: 0x11, cmdStop: 0x03, cmdClear: 0x13,
   uptimeFlag: 0x80000000,
 };
 

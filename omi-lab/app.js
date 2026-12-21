@@ -4,7 +4,7 @@ import {
   groupStretches,
 } from './protocol.js';
 
-const VERSION = '2026.12.21.1';
+const VERSION = '2026.12.21.2';
 const $ = (id) => document.getElementById(id);
 const fmtTime = (d) => d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
 const fmtDur = (s) => { s = Math.round(s); const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), x = s % 60; return h ? `${h}h ${m}m ${x}s` : m ? `${m}m ${x}s` : `${x}s`; };
@@ -291,11 +291,13 @@ function renderSessions() {
 
 // ---------- storage ----------
 let infoWaiter = null;
+let ackWaiter = null;
 function onStorageNotify(e) {
   const v = new Uint8Array(e.target.value.buffer.slice(e.target.value.byteOffset, e.target.value.byteOffset + e.target.value.byteLength));
   if (!v.length) return;
   const op = v[0];
   if (op === RING.notifyInfo) { const info = parseInfo(v); if (info && infoWaiter) { infoWaiter(info); infoWaiter = null; } return; }
+  if (op === RING.notifyAck && ackWaiter) { const w = ackWaiter; ackWaiter = null; w(v[1] ?? 255); return; }
   const r = S.read;
   if (!r) return;
   r.lastAt = performance.now();
@@ -341,6 +343,39 @@ async function refreshStorage() {
   $('st-clock').textContent = st ? (st.rtcValid ? 'set' : 'not set (times show as unknown)') : '—';
   $('st-note').textContent = `checked ${fmtTime(new Date())}`;
 }
+// Clear: one CLEAR (0x13) command; the pendant answers with an ACK (0 = done). Asks first, in the page.
+function hideClearConfirm() { $('clear-confirm').hidden = true; $('clear-ask').disabled = false; }
+$('clear-ask').addEventListener('click', async () => {
+  if (S.read) { $('clear-note').textContent = 'stop the sync speed test first'; return; }
+  try { await refreshStorage(); } catch (e) { log(`storage: ${e.message}`); }
+  const inf = S.info;
+  if (!inf) { $('clear-note').textContent = 'no storage info from the pendant'; return; }
+  const unread = inf.writeSeq - inf.readSeq;
+  const est = S.secondsPerRecord ? `, about ${fmtDur(unread * S.secondsPerRecord)} of audio` : '';
+  $('clear-what').textContent = unread > 0
+    ? `Delete ${unread} records (${fmtBytes(unread * RING.recordSize)}${est}) from the pendant?`
+    : 'Nothing is waiting to sync. Clear anyway?';
+  $('clear-ask').disabled = true;
+  $('clear-confirm').hidden = false;
+});
+$('clear-no').addEventListener('click', hideClearConfirm);
+$('clear-yes').addEventListener('click', async () => {
+  hideClearConfirm();
+  if (S.read || !S.chars.storageData) { $('clear-note').textContent = 'not connected'; return; }
+  $('clear-ask').disabled = true;
+  $('clear-note').textContent = 'clearing…';
+  const status = await new Promise((res) => {
+    ackWaiter = res;
+    setTimeout(() => { if (ackWaiter === res) { ackWaiter = null; res(null); } }, 20000);
+    S.chars.storageData.writeValue(new Uint8Array([RING.cmdClear])).catch((e) => { if (ackWaiter === res) { ackWaiter = null; res(`write failed: ${e.message}`); } });
+  });
+  const msg = status === 0 ? 'cleared' : status === null ? 'no answer from the pendant within 20 s (check again to see)' : typeof status === 'string' ? status : `the pendant refused (status ${status})`;
+  log(`clear storage: ${msg}`);
+  $('clear-note').textContent = `${msg} · ${fmtTime(new Date())}`;
+  $('clear-ask').disabled = false;
+  try { await refreshStorage(); } catch (e) { log(`storage: ${e.message}`); }
+});
+
 $('st-refresh').addEventListener('click', () => refreshStorage().catch((e) => log(`storage: ${e.message}`)));
 
 $('read-start').addEventListener('click', async () => {
@@ -377,6 +412,7 @@ function watchRead() {
 }
 
 function paintRead() {
+  if (op === RING.notifyAck && ackWaiter) { const w = ackWaiter; ackWaiter = null; w(v[1] ?? 255); return; }
   const r = S.read;
   if (!r) return;
   const secs = (performance.now() - r.startedAt) / 1000;
@@ -388,6 +424,7 @@ function paintRead() {
 }
 
 function finishRead(reason) {
+  if (op === RING.notifyAck && ackWaiter) { const w = ackWaiter; ackWaiter = null; w(v[1] ?? 255); return; }
   const r = S.read;
   if (!r) return;
   S.read = null;

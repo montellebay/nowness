@@ -38,8 +38,8 @@
   <h1>Omi lab</h1>
   <div class="muted" id="version"></div>
   <p class="note">A test bench for the Omi pendant, separate from Nowness. It records what the pendant streams, shows its button taps,
-    and looks at the audio waiting in the pendant's own storage. <b>It only reads the storage</b>: it never deletes or marks anything,
-    so the Omi app still syncs everything later.</p>
+    and looks at the audio waiting in the pendant's own storage. <b>It only reads the storage</b>, so the Omi app still syncs
+    everything later, unless you use "Clear pendant storage" in section 3, which deletes it.</p>
 
   <section id="support" class="warn" hidden>
     This browser can't use Bluetooth. Open this page in <b>Chrome on Android</b>.
@@ -119,6 +119,16 @@
       <label>new stretch after a gap of <input type="number" id="gap" value="30" min="1" style="width:5.5em"> seconds</label>
     </div>
     <ul class="list" id="read-results"></ul>
+
+    <h2 style="margin-top:16px">Clear pendant storage</h2>
+    <p class="note">Deletes all audio waiting on the pendant, without syncing it anywhere. It cannot be undone, and the
+      Omi app will never get that audio.</p>
+    <div class="row"><button id="clear-ask">Clear pendant storage…</button></div>
+    <div id="clear-confirm" class="warn" hidden style="border:1px solid #f4d03f;border-radius:10px;padding:10px">
+      <div id="clear-what"></div>
+      <div class="row"><button id="clear-yes" class="primary">Yes, delete it</button> <button id="clear-no">Cancel</button></div>
+    </div>
+    <div class="muted" id="clear-note"></div>
   </section>
 
   <section>
