@@ -132,24 +132,31 @@
   </section>
 
   <section id="stt">
-    <h2>4 · Transcribe with Chrome (test)</h2>
-    <p class="note">Plays a clip into Chrome's own speech recognizer (the one Nowness uses) instead of the microphone,
-      in real time, and shows the words. Pick a file you downloaded earlier, or tap "transcribe" on a clip above.
-      <b>If Chrome asks for the microphone, tap Block</b>: that means it ignored the clip and tried to listen to the room,
-      which is the answer to this test.</p>
+    <h2>4 · Transcribe a clip (test)</h2>
+    <p class="note">Tries speech-to-text engines on pendant clips. Pick a file you downloaded earlier, or tap "transcribe" on a clip above.
+      <b>Whisper</b> runs entirely on this phone: free, private, no account. The first use downloads the model once (the browser keeps it);
+      after that it works offline. <b>Chrome</b> is kept for reference only: on Android it listens to the microphone, not the clip.</p>
+    <div class="row">
+      <label>engine <select id="stt-engine">
+        <option value="onnx-community/whisper-base">Whisper base (about 80 MB download)</option>
+        <option value="onnx-community/whisper-small">Whisper small (about 250 MB download)</option>
+        <option value="chrome">Chrome recognizer (microphone only)</option>
+      </select></label>
+    </div>
     <div class="row">
       <label>language <select id="stt-lang">
+        <option value="auto">detect (Whisper only)</option>
         <option value="en-US">English</option>
         <option value="zh-TW">中文 (Taiwan)</option>
         <option value="zh-CN">中文 (Mainland)</option>
-        <option value="cmn-Hant-TW">中文 (cmn-Hant-TW)</option>
       </select></label>
-      <label class="opt" style="display:inline"><input type="checkbox" id="stt-hear"> play it aloud too</label>
+      <label class="opt" style="display:inline"><input type="checkbox" id="stt-hear"> play it aloud too (Chrome only)</label>
     </div>
     <div class="row">
       <input type="file" id="stt-file" accept="audio/*,.ogg,.wav">
       <button id="stt-stop" disabled>Stop</button>
     </div>
+    <progress id="stt-progress" value="0" max="1" hidden></progress>
     <div id="stt-state" class="muted">idle</div>
     <div id="stt-words" style="white-space:pre-wrap;margin-top:8px"></div>
   </section>
