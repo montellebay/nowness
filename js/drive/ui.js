@@ -8,6 +8,7 @@ import { googleDrive, AuthError } from './drive.js';
 // A drive client on a pass that is fresh now. Throws auth.SignedOut when the person must sign in again.
 const driveNow = async () => { await auth.pass(); return googleDrive(auth.token); };
 import * as auth from './auth.js';
+import { openSheet } from '../sheets.js';
 
 const $ = id => document.getElementById(id);
 const EVERY = 3 * 60e3;
@@ -127,7 +128,7 @@ async function openFree() {
   await syncNow();   // so Drive and this phone agree before anything is counted
   cardsNow = new Map((await db.allCards()).map(c => [c.id, c]));
   $('fuWhich').value = 'unmarked';
-  $('freeup').showModal();
+  openSheet($('freeup'));
   await countFree();
 }
 async function goFree() {
