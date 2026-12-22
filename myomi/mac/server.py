@@ -24,7 +24,7 @@ import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
 
-PORT = 8765
+PORT = 8766
 ORIGIN = 'https://nowness.montellebay.com'
 MODEL = 'large-v3'
 LANGUAGES = ('en', 'zh')
