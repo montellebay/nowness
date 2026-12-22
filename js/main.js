@@ -1,7 +1,7 @@
 import { TEMPLATES, DEFAULT_VIBE, getTemplate, applyTemplate, say, thumb } from './templates.js';
 import { Listening, liveWordsSupported } from './session.js';
 import { takePhoto, byTimeTaken } from './camera.js';
-import { prepare, isVideo, PHOTO_SIDE, VIDEO_SECONDS, VIDEO_BYTES } from './media.js';
+import { prepare, isVideo, PHOTO_SIDE, VIDEO_SECONDS, VIDEO_BYTES, shareParts, audioLength } from './media.js';
 import { extOf, picKind } from './format.js';
 import * as db from './db.js';
 import { VERSION } from './version.js';
@@ -307,7 +307,9 @@ function renderWords() {
     const id = x.r?.id || '';
     const mine = fixing != null && fixing === id;
     const words = flowHTML(x.items, ph)
-      || (mine ? '<p></p>' : `<p class="empty" contenteditable="false">no words were caught. your voice is kept: play it, or edit the transcription to write them.</p>`);
+      || (mine ? '<p></p>' : x.r?.from === 'shared'
+        ? `<p class="empty" contenteditable="false">shared in${x.r.name ? ' as ' + esc(x.r.name) : ''}, without words. play it, or edit the transcription to write them.</p>`
+        : `<p class="empty" contenteditable="false">no words were caught. your voice is kept: play it, or edit the transcription to write them.</p>`);
     const player = x.r ? `<div class="player mini" data-clip="${esc(id)}">
         <button class="play" data-play="${esc(id)}" aria-label="Play this clip"><span></span></button>
         <div class="track"><input type="range" min="0" max="1000" value="0" data-scrub="${esc(id)}" aria-label="Position in this clip"></div>
@@ -1111,7 +1113,8 @@ const makerHooks = {
 };
 
 // ---------- shared into Nowness ----------
-// Photos and videos shared from another app wait in a small inbox that sw.js fills. Each share starts a new card.
+// What is shared from another app (photos, videos, audio such as an Omi recording, text such as an Omi transcript) waits in
+// a small inbox that sw.js fills. Each share becomes a new card; the rules for what goes where are in js/media.js (shareParts).
 const INBOX_DB = 'nowness-share';   // also named in sw.js
 function takeInbox() {
   return new Promise(resolve => {
@@ -1128,11 +1131,38 @@ function takeInbox() {
   });
 }
 async function fromShare() {
-  const files = await takeInbox();
-  if (!files.length) return;
+  const shares = await takeInbox();
+  if (!shares.length) return;
   if (listening) await finish();
-  if (!isEmpty(card)) { flushSave(); await keep(); setCard(db.newCard()); }   // the open card is kept as it is, not saved
-  await loosePhotos(await byTimeTaken(files));
+  const left = [];
+  for (const share of shares) {
+    const { at, pictures, audio, textFiles, words } = shareParts(share);
+    if (!isEmpty(card)) { flushSave(); await keep(); setCard(db.newCard()); }   // the open card is kept as it is, not saved
+    const c = card;
+    if (pictures.length) {
+      const { ready, refused } = await prepare(await byTimeTaken(pictures));
+      for (const m of ready) c.photos.push({ ...(await storePhoto(m)), seq: nextSeq() });
+      left.push(...refused);
+    }
+    for (const f of audio) {
+      const name = f.name ? `"${f.name}"` : 'a recording';
+      const duration = await audioLength(f);
+      if (!duration) { left.push(`${name} cannot be played on this phone`); continue; }
+      const id = db.uid();
+      await db.putAudio(id, f);
+      c.recordings.push({ id, seq: nextSeq(), mime: f.type, startedAt: null, sharedAt: at, duration, marks: [], lang: null, from: 'shared', name: f.name || '' });
+    }
+    for (const f of textFiles) {
+      let text = '';
+      try { text = await f.text(); } catch { left.push(`${f.name ? `"${f.name}"` : 'a text file'} could not be read`); continue; }
+      if (text.trim()) (c.writings ||= []).push({ id: db.uid(), seq: nextSeq(), at, text, from: 'shared' });
+    }
+    for (const text of words) (c.writings ||= []).push({ id: db.uid(), seq: nextSeq(), at, text, from: 'shared' });
+    await keep(c);
+  }
+  render();
+  if (card.recordings.length) loadRec(card.recordings.length - 1);
+  showNote(left.length ? `left out: ${left.join('; ')}.` : '', 12000);
 }
 
 // ---------- views ----------
