@@ -88,6 +88,7 @@ export function asTemplate(m) {
   return {
     id: m.id, custom: true, name: m.name || 'my vibe', blurb: m.blurb || '',
     images: cover ? { cover, card, thumb } : null,
+    swatch: [m.colors.top, m.colors.bottom],   // its small picture in the list when it has no cover
     colors: m.colors, lightCover: !!m.lightCover,
     font: { href: fs.href, display: fs.display, upright: fs.upright, scale: fs.scale, words: fs.words, kai: fs.kai },
     title: d => say(m.words.title, d), call: d => say(m.words.call, d),
