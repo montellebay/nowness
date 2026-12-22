@@ -5,9 +5,10 @@ import { RING } from '../omi-lab/protocol.js';
 import { byTime, combine, remove, split } from './edit.js';
 import { handOver, phrasesOf, waiting } from './nowness.js';
 import { inScript, loadTraditional, shownText } from './script.js';
-import { MODELS, LANGUAGES, audioFile, decode, findSilences, peakCount, peaksOf, transcribe, stopTranscribing } from './transcribe.js';
+import { macAddress, macStatus, setMacAddress } from './mac.js';
+import { MAC, MODELS, LANGUAGES, audioFile, decode, findSilences, peakCount, peaksOf, transcribe, stopTranscribing } from './transcribe.js';
 
-const VERSION = '2026.12.21.9'; // the same as version.json
+const VERSION = '2026.12.21.10'; // the same as version.json
 const $ = (id) => document.getElementById(id);
 const fmtDur = (s) => { s = Math.round(s); const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60); return h ? `${h} h ${m} min` : m ? `${m} min ${s % 60} s` : `${s} s`; };
 const fmtClock = (s) => { s = Math.floor(s); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
@@ -32,6 +33,7 @@ const S = {
   job: null,   // the one transcription running: { id, model, language, status, progress }
   open: null,  // the clip page: { id, url, peaks, zoom (first second shown, or null for all), part ({ from, to } being chosen, or null), until (stop playing here) }
   waiting: new Set(), // clips handed to Nowness that it has not taken in yet
+  queue: [],   // clips asked for by hand, done before any others: { id, model, language }
   picked: null, // ids chosen on the list to combine, or null
 };
 const pendant = new Pendant({ onDisconnect: onGone, onBattery: paintPendant });
@@ -208,6 +210,25 @@ const options = (sel, map) => { for (const [v, t] of Object.entries(map)) sel.ap
 options($('language'), LANGUAGES); options($('r-language'), LANGUAGES);
 options($('model'), { 'onnx-community/whisper-base': 'Whisper base (faster)', 'onnx-community/whisper-small': 'Whisper small (better, slower)' });
 options($('r-model'), MODELS);
+// The Mac is offered once its address is set.
+function offerMac() {
+  const off = !macAddress(), o = $('r-model').querySelector(`option[value="${MAC}"]`);
+  o.hidden = o.disabled = off;
+  if (off && $('r-model').value === MAC) $('r-model').value = $('model').value;
+}
+$('mac-address').value = macAddress();
+$('mac-save').addEventListener('click', async () => {
+  const show = (t) => { $('mac-state').textContent = t; };
+  try {
+    $('mac-address').value = setMacAddress($('mac-address').value);
+    offerMac(); paintPick();
+    if (!macAddress()) { show('Not set up.'); return; }
+    show('Checking…');
+    await macStatus();
+    show('Connected. Pick "Whisper large (my Mac)" on a clip, or Select several.');
+  } catch (e) { show(`Not connected: ${e.message}`); }
+});
+offerMac();
 for (const id of ['language', 'model', 'script']) {
   const kept = localStorage.getItem(`myomi.${id}`);
   if ([...$(id).options].some((o) => o.value === kept)) $(id).value = kept;
@@ -228,6 +249,10 @@ const framesOf = async (rec) => (await store.clipEntries(rec)).map((e) => e.data
 const wants = (rec) => (!rec.transcripts.length || rec.stale) && rec.todo !== false;
 function pumpJobs() {
   if (S.job) return;
+  while (S.queue.length) {
+    const { id, model, language } = S.queue.shift(), rec = S.recs.find((r) => r.id === id);
+    if (rec) { runTranscribe(rec, model, language); return; }
+  }
   const next = [...S.recs].reverse().find((r) => wants(r) && !r.failed); // oldest first
   if (next) runTranscribe(next, $('model').value, $('language').value);
 }
@@ -247,7 +272,8 @@ async function runTranscribe(rec, model, language) {
         show('Looking for speech…');
       }
       if (e.type === 'silences' && S.job === job) keepSilences(rec, e.silences);
-      if (e.type === 'part') { part = e.of > 1 ? ` (part ${e.n} of ${e.of})` : ''; show(`Loading ${MODELS[model]}…`); }
+      if (e.type === 'part') { part = e.of > 1 ? ` (part ${e.n} of ${e.of})` : ''; show(model === MAC ? 'Reaching your Mac…' : `Loading ${MODELS[model]}…`); }
+      if (e.type === 'sending') show(`Sending to your Mac${part}…`);
       if (e.type === 'loaded') show(`Transcribing as ${LANGUAGES[language]}${part}…`);
       if (e.type === 'progress' && e.total) {
         files.set(e.file, [e.loaded, e.total]);
@@ -257,7 +283,14 @@ async function runTranscribe(rec, model, language) {
     } });
     if (S.job !== job) return;
     await store.saveTranscript({ id: crypto.randomUUID(), recId: rec.id, model, language, madeAt: Date.now(), frames: rec.frames, ...out });
-  } catch (e) { note = `Transcription failed: ${e.message}`; }
+  } catch (e) {
+    note = `Transcription failed: ${e.message}`;
+    if (e.unreachable && S.job === job) { // the others would fail the same way
+      const left = S.queue.filter((q) => q.model === MAC).length;
+      S.queue = S.queue.filter((q) => q.model !== MAC);
+      if (left) note += ` The other ${left} chosen clip${left === 1 ? ' was' : 's were'} not sent.`;
+    }
+  }
   if (S.job !== job) return; // stopped by the person
   S.job = null; freeScreen();
   await refresh();
@@ -276,6 +309,7 @@ $('r-transcribe').addEventListener('click', () => { const rec = current(); if (r
 
 function stateOf(rec) {
   if (S.job?.id === rec.id) return 'Transcribing…';
+  if (S.queue.some((q) => q.id === rec.id)) return 'Waiting for your Mac';
   if (rec.failed) return 'Transcription failed';
   if (wants(rec)) return rec.transcripts.length ? 'More audio added, waiting to transcribe' : 'Waiting to transcribe';
   return '';
@@ -398,11 +432,19 @@ function paintPick() {
   $('select').hidden = on || S.recs.length < 2;
   if (!on) return;
   const n = S.picked.length;
-  $('pick-note').textContent = n < 2 ? 'Choose clips to join' : `${n} clips, joined oldest first`;
+  $('pick-note').textContent = !n ? 'Choose clips' : [`${n} clip${n === 1 ? '' : 's'}.`, n > 1 && 'Combine joins them oldest first.', macAddress() && `Your Mac will take them as ${LANGUAGES[$('language').value]}.`].filter(Boolean).join(' ');
   $('combine').disabled = n < 2;
+  $('pick-mac').hidden = !macAddress(); $('pick-mac').disabled = !n;
 }
 $('select').addEventListener('click', () => { S.picked = []; renderList(); });
 $('pick-cancel').addEventListener('click', () => { S.picked = null; renderList(); });
+$('pick-mac').addEventListener('click', () => {
+  const ids = S.recs.filter((r) => S.picked.includes(r.id)).sort(byTime).map((r) => r.id);
+  S.queue = [...S.queue.filter((q) => !ids.includes(q.id)), ...ids.map((id) => ({ id, model: MAC, language: $('language').value }))];
+  for (const r of S.recs) if (ids.includes(r.id)) r.failed = false;
+  S.picked = null;
+  paintJobs(); pumpJobs();
+});
 $('combine').addEventListener('click', () => editing(async () => {
   const recs = S.recs.filter((r) => S.picked?.includes(r.id)).sort(byTime);
   if (recs.length < 2) return;

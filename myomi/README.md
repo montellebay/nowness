@@ -21,6 +21,8 @@ https://nowness.montellebay.com/myomi/
   by itself. Whisper makes words up in long silences, so it only gets the stretches between them, one at a time.
 - **Transcription**: Whisper base or small on the device, language always given (no auto detect). New recordings are transcribed
   by themselves, one at a time, in the default language; stopping or removing the words turns that off for the recording.
+- **Your Mac** (`mac.js`, `mac/server.py`): Whisper large-v3 (faster-whisper) on the owner's Mac, reached over Tailscale. Used only
+  when picked: as a clip's model, or for several clips from Select. Setup and rules: `mac/README.md`.
 - **Chinese script** (`script.js`): Chinese words are shown and copied in Traditional characters by default (opencc-js 1.4.2,
   `vendor/`, `cn` -> `tw`: characters only, vocabulary untouched). The saved words stay as Whisper wrote them.
 - **Send to Nowness** (`nowness.js`): puts the clip, its recorded time and (if wanted) its newest words, as shown, into Nowness's
