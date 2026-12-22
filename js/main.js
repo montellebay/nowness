@@ -1,5 +1,5 @@
 import { TEMPLATES, DEFAULT_VIBE, getTemplate, applyTemplate, say, thumb } from './templates.js';
-import { Listening, liveWordsSupported } from './session.js';
+import { Listening, liveWordsSupported, releaseMic } from './session.js';
 import { takePhoto, byTimeTaken } from './camera.js';
 import { prepare, isVideo, PHOTO_SIDE, VIDEO_SECONDS, VIDEO_BYTES, shareParts, audioLength, isClip, clipParts } from './media.js';
 import { extOf, picKind } from './format.js';
@@ -456,7 +456,11 @@ $('talkBtn').onclick = () => {
   if (stopping || listening) return log(`talk touched but ignored: ${stopping ? 'still putting the last talk away' : 'already talking'}`);
   endTyping(); begin();
 };
-document.addEventListener('visibilitychange', () => { if (listening || stopping) log(`app ${document.visibilityState}`); });
+document.addEventListener('visibilitychange', () => {
+  if (listening || stopping) log(`app ${document.visibilityState}`);
+  // Away from the app and not talking: let the microphone go, so the phone no longer shows it in use.
+  else if (document.hidden && !starting) releaseMic();
+});
 $('stopBtn').onclick = () => stopping || !listening ? null : finish();
 
 // ---------- photos ----------
