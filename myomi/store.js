@@ -2,9 +2,9 @@
 //   batches     the audio exactly as it came off the pendant, never rewritten. Key [ringKey, startSeq]:
 //               { ringKey, startSeq, count, data }
 //   recordings  clips: { id, pieces, startTs, endTs, seconds, bytes, frames, records, syncedAt,
-//               stale (audio was added after its words were made), todo (false = do not transcribe by itself),
+//               title (optional, typed by hand), stale (audio was added after its words were made), todo (false = do not transcribe by itself),
 //               sent (handed to Nowness: { id, frames }; see nowness.js), edit (id of the edit that made it, if any),
-//               peaks + peaksFor (waveform of its first `peaksFor` frames) }. pieces: see sync.js.
+//               peaks + peaksFor (waveform of its first `peaksFor` frames), silences + silencesFor (the same, see silence.js) }. pieces: see sync.js.
 //   transcripts { id, recId, model, language, text, chunks, madeAt, took }
 //   edits       for undo: { id, kind, made: [clip ids], was: [{ rec, transcripts }] }
 //   synced      per pendant storage: { ringKey, upTo, fresh } = everything before upTo has been saved here;
@@ -169,6 +169,7 @@ export const replaceClips = (kind, olds, news) => tx(['recordings', 'transcripts
     if (!rec || JSON.stringify(shaped(rec).pieces) !== JSON.stringify(o.pieces)) throw new Error('the audio changed meanwhile; open it again');
     was.push({ rec, transcripts: await ask(s('transcripts').index('recId').getAll(o.id)) });
   }
+  const title = was.find((w) => w.rec.title)?.rec.title; // both halves of a split keep it; a combined clip takes the first
   const made = news.map(() => crypto.randomUUID()), edit = crypto.randomUUID();
   await ask(s('edits').put({ id: edit, kind, made, was }));
   for (const o of olds) await dropClip(s, o.id);
@@ -176,7 +177,7 @@ export const replaceClips = (kind, olds, news) => tx(['recordings', 'transcripts
   const todo = was.every((w) => w.rec.todo === false) ? false : undefined;
   for (const [i, { clip, transcripts }] of news.entries()) {
     const stale = transcripts.length > 0 && was.some((w) => w.rec.stale);
-    await ask(s('recordings').put({ ...clip, id: made[i], syncedAt, stale, todo, edit }));
+    await ask(s('recordings').put({ ...clip, id: made[i], syncedAt, title, stale, todo, edit }));
     for (const t of transcripts) await ask(s('transcripts').put({ ...t, id: crypto.randomUUID(), recId: made[i] }));
   }
   return made;

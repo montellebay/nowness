@@ -3,7 +3,7 @@
 A personal app for one Omi pendant, not a shared product. Separate from Nowness (own page, own IndexedDB `myomi`). Chrome on Android or Mac:
 https://nowness.montellebay.com/myomi/
 
-- **Audio** (home): the list, and a pendant line with **Sync**: connect, set the clock, copy what is waiting, disconnect.
+- **Audio** (home): the list by day (days fold, remembered), each clip with a ⋯ for title, Send to Nowness and delete, and a pendant line with **Sync**: connect, set the clock, copy what is waiting, disconnect.
   With firmware 3.0.26+nw2 or later, clips start at the start markers the pendant writes (power-on, and each stopped ->
   recording), and audio that follows on without a marker joins the clip the last sync ended with. With older firmware each
   sync is one clip. The app never guesses where a clip starts. Each part is saved, read back and compared before it counts
@@ -11,10 +11,14 @@ https://nowness.montellebay.com/myomi/
 - **One clip** (`#rec/<id>`): waveform (tap or drag to move), play, the words, transcribe again with another language or
   model, save audio, delete.
 - **Editing** (`edit.js`): split at the playing position, drag to remove a part, and combine clips chosen with Select on the
-  list (always oldest first). Cuts land between 20 ms frames. Only the clip's pieces change, never the audio. Words follow one
-  rule: a phrase belongs where it begins (so a phrase cut in the middle keeps all its words). Words join only when they come from
+  list (always oldest first). Cuts land between 20 ms frames. Only the clip's pieces change, never the audio. Words follow fixed
+  rules: a phrase belongs to the clip it begins in, and goes only when all its audio is removed (one cut in the middle keeps all
+  its words). Words join only when they come from
   the same model and language; otherwise the new clip is transcribed again. Undo works through several edits, until a clip the
   edit made is deleted or a sync adds audio to it. Edits and Sync share a lock.
+- **Long silences** (`silence.js`, `speech-worker.js`): a small speech detector (Silero VAD) runs on the device. 5 s or more without
+  speech, noise included, is tinted on the waveform; one tap removes them all but 1 s beside speech, with undo. Nothing is removed
+  by itself. Whisper makes words up in long silences, so it only gets the stretches between them, one at a time.
 - **Transcription**: Whisper base or small on the device, language always given (no auto detect). New recordings are transcribed
   by themselves, one at a time, in the default language; stopping or removing the words turns that off for the recording.
 - **Chinese script** (`script.js`): Chinese words are shown and copied in Traditional characters by default (opencc-js 1.4.2,

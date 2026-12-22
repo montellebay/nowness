@@ -6,7 +6,6 @@ main { max-width: 640px; margin: 0 auto; padding: 16px 16px 96px; }
 h1 { font-size: 1.5rem; margin: 8px 0 12px; }
 h2 { font-size: 1.05rem; margin: 24px 0 8px; }
 section h2 { margin-top: 0; }
-h3 { font-size: .85rem; font-weight: 600; color: var(--muted); margin: 24px 0 4px; }
 p { margin: 8px 0; overflow-wrap: anywhere; }
 section { background: #fff; border: 1px solid var(--line); border-radius: 12px; padding: 16px; margin: 12px 0; }
 button, select { font: inherit; color: inherit; min-height: 44px; padding: 8px 14px; border-radius: 10px; border: 1px solid #b4bbb3; background: #fff; max-width: 100%; }
@@ -36,8 +35,18 @@ progress { width: 100%; accent-color: var(--green); }
 .pendant-line > div { flex: 1; min-width: 0; }
 .pendant-line progress { flex-basis: 100%; }
 
-#recordings a { display: block; color: inherit; text-decoration: none; background: #fff; border: 1px solid var(--line); border-radius: 12px; padding: 12px 16px; margin: 8px 0; }
-#recordings a.picked { border-color: var(--green); box-shadow: inset 0 0 0 2px var(--green); }
+#recordings .clip { position: relative; background: #fff; border: 1px solid var(--line); border-radius: 12px; margin: 8px 0; }
+#recordings .clip > a { display: block; color: inherit; text-decoration: none; padding: 12px 16px; border-radius: 12px; }
+#recordings .clip b { display: block; margin-right: 40px; overflow-wrap: anywhere; }
+#recordings .more { position: absolute; top: 0; right: 0; width: 48px; border: 0; background: none; font-size: 1.3rem; color: var(--muted); }
+#recordings .panel { border-top: 1px solid var(--line); padding: 12px 16px; }
+#recordings .sent { color: var(--green); font-size: .9rem; }
+#recordings .day { display: flex; align-items: center; width: 100%; margin-top: 12px; padding: 0; border: 0; background: none; color: var(--muted); font-size: .85rem; font-weight: 600; text-align: left; }
+#recordings .day::before { content: '›'; width: 18px; font-size: 1rem; }
+#recordings .day[aria-expanded=true]::before { content: '⌄'; }
+input[type=text] { font: inherit; color: var(--ink); width: 100%; min-height: 44px; padding: 8px 12px; border: 1px solid #b4bbb3; border-radius: 10px; background: #fff; }
+#r-title { font-size: 1.5rem; font-weight: 700; padding: 4px 0; border-color: transparent transparent var(--line); border-radius: 0; background: none; }
+#recordings .clip.picked { border-color: var(--green); box-shadow: inset 0 0 0 2px var(--green); }
 #recordings .words { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; margin-top: 4px; }
 
 #wave { display: block; width: 100%; height: 96px; background: #fff; border: 1px solid var(--line); border-radius: 12px; touch-action: none; cursor: pointer; }
