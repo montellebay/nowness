@@ -61,6 +61,13 @@
       <div class="row"><button id="r-save">Save a copy</button><button id="r-delete" class="danger">Delete audio</button></div>
     </details>
 
+    <details id="r-nowness">
+      <summary>Send to Nowness</summary>
+      <p id="n-status" class="muted"></p>
+      <label id="n-with"><input type="checkbox" id="n-words" checked> <span id="n-words-text"></span></label>
+      <div class="row"><button id="n-send"></button><a id="n-open" class="button" href="../#shared" target="_blank" hidden>Open Nowness</a></div>
+    </details>
+
     <h2>Words</h2>
     <div id="r-job" hidden><p id="r-job-text"></p><progress id="r-job-bar" max="1"></progress><button id="r-job-stop">Stop</button></div>
     <div id="r-words"></div>

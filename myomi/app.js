@@ -3,10 +3,11 @@ import * as store from './store.js';
 import { plan, syncNow } from './sync.js';
 import { RING } from '../omi-lab/protocol.js';
 import { byTime, combine, remove, split } from './edit.js';
-import { loadTraditional, shownText } from './script.js';
+import { handOver, phrasesOf, waiting } from './nowness.js';
+import { inScript, loadTraditional, shownText } from './script.js';
 import { MODELS, LANGUAGES, audioFile, decode, peakCount, peaksOf, transcribe, stopTranscribing } from './transcribe.js';
 
-const VERSION = '2026.12.21.7'; // the same as version.json
+const VERSION = '2026.12.21.8'; // the same as version.json
 const $ = (id) => document.getElementById(id);
 const fmtDur = (s) => { s = Math.round(s); const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60); return h ? `${h} h ${m} min` : m ? `${m} min ${s % 60} s` : `${s} s`; };
 const fmtClock = (s) => { s = Math.floor(s); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
@@ -29,6 +30,7 @@ const S = {
   busy: '', stopSync: false, kept: false, confirm: null, poll: null, pendantNote: '',
   job: null,   // the one transcription running: { id, model, language, status, progress }
   open: null,  // the clip page: { id, url, peaks, zoom (first second shown, or null for all), part ({ from, to } being chosen, or null), until (stop playing here) }
+  waiting: new Set(), // clips handed to Nowness that it has not taken in yet
   picked: null, // ids chosen on the list to combine, or null
 };
 const pendant = new Pendant({ onDisconnect: onGone, onBattery: paintPendant });
@@ -273,7 +275,13 @@ function stateOf(rec) {
   if (S.job?.id === rec.id) return 'Transcribing…';
   if (rec.failed) return 'Transcription failed';
   if (wants(rec)) return rec.transcripts.length ? 'More audio added, waiting to transcribe' : 'Waiting to transcribe';
-  return '';
+  return sentOf(rec);
+}
+// Where a clip handed to Nowness is: { sent: { id, frames } } is kept on the clip.
+function sentOf(rec) {
+  if (!rec.sent) return '';
+  if (S.waiting.has(rec.sent.id)) return 'Waiting for Nowness to open';
+  return rec.sent.frames === rec.frames ? 'Card made in Nowness' : 'Card made in Nowness, before more audio was added';
 }
 function paintJobs() { renderList(); paintRecording(); }
 
@@ -284,6 +292,7 @@ async function refresh(moved) {
   S.recs = (await store.listRecordings()).sort((a, b) => byTime(b, a));
   for (const r of S.recs) if (failed.has(r.id)) r.failed = true;
   await readyScript();
+  await readWaiting();
   if (moved) { history.replaceState(null, '', `#rec/${moved}`); route(); } else if (S.open && !current()) location.hash = '';
   paintJobs(); paintPendant(); paintDevice();
 }
@@ -412,14 +421,15 @@ async function openRecording(id) {
   const rec = current();
   if (!rec) { location.hash = ''; return; }
   $('r-language').value = $('language').value; $('r-model').value = $('model').value;
-  $('r-transcription').open = false; $('r-editing').open = false;
+  $('r-transcription').open = false; $('r-editing').open = false; $('r-nowness').open = false; $('n-words').checked = true;
   setZoom(null); paintRecording();
   try {
     const frames = await framesOf(rec);
     if (S.open !== page) return;
-    page.url = URL.createObjectURL(audioFile(frames));
+    page.file = audioFile(frames);
+    page.url = URL.createObjectURL(page.file);
     audio.src = page.url;
-    paintEditing();
+    paintEditing(); paintNowness();
     if (rec.peaks?.length === peakCount(rec.seconds) && rec.peaksFor === rec.frames) page.peaks = rec.peaks;
     else if (S.job?.id !== id) { // the transcription of this recording makes the waveform on its way
       const peaks = peaksOf(await decode(frames), peakCount(rec.seconds));
@@ -461,7 +471,7 @@ function paintRecording() {
   $('r-transcribe').disabled = !!S.job;
   $('r-language').disabled = $('r-model').disabled = !!S.job;
   $('zoom').hidden = rec.seconds <= ZOOM;
-  paintTime(); paintEditing();
+  paintTime(); paintEditing(); paintNowness();
 }
 
 // Waveform: drawn from the saved peaks; the played part is darker. Tap or drag to move, or to choose a part.
@@ -562,9 +572,43 @@ for (const n of ['play', 'pause', 'ended', 'timeupdate']) audio.addEventListener
 });
 addEventListener('resize', drawWave);
 
+// Send to Nowness: the clip becomes a new card there, with or without its words. The clip stays here too.
+async function readWaiting() { try { S.waiting = await waiting(); } catch { S.waiting = new Set(); } }
+let sending = false;
+function paintNowness() {
+  const rec = current(); if (!rec) return;
+  const words = rec.transcripts[0], sent = sentOf(rec), wait = !!rec.sent && S.waiting.has(rec.sent.id);
+  $('n-status').textContent = sent ? `${sent}.` : 'Makes a new card there with this audio. It stays here too.';
+  $('n-with').hidden = wait; $('n-words').disabled = !words?.text;
+  $('n-words-text').textContent = !words?.text ? 'With the words (none yet)' : rec.stale ? 'With the words (the newest audio is not transcribed yet)' : 'With the words';
+  $('n-send').hidden = wait; $('n-open').hidden = !wait;
+  $('n-send').textContent = rec.sent ? 'Send again as another card' : 'Send to Nowness';
+  $('n-send').disabled = sending || !S.open.file;
+}
+$('n-send').addEventListener('click', async () => {
+  const rec = current(), file = S.open?.file;
+  if (sending || !rec || !file) return;
+  sending = true; paintNowness();
+  try {
+    const t = $('n-words').checked ? rec.transcripts[0] : null;
+    const id = await handOver({
+      file: new File([file], fileName(rec), { type: file.type }),
+      startedAt: rec.startTs ? rec.startTs * 1000 : null,
+      phrases: t ? phrasesOf(t, (x) => inScript(x, t.language, traditional()), traditional()) : [],
+    });
+    await store.patchRecording(rec.id, { sent: { id, frames: rec.frames } });
+    window.open('../#shared', '_blank'); // if the browser does not allow it, the page offers Open Nowness
+  } catch (e) { say(`Could not send it: ${e.message}`); } finally { sending = false; await refresh(); }
+});
+for (const [target, name] of [[document, 'visibilitychange'], [window, 'focus']]) target.addEventListener(name, async () => {
+  if (document.visibilityState !== 'visible' || !S.waiting.size) return;
+  await readWaiting(); paintJobs();
+});
+
+const fileName = (rec) => `myomi-${new Date(whenOf(rec) - whenOf(rec).getTimezoneOffset() * 60000).toISOString().slice(0, 16).replace(/[:T]/g, '-')}.ogg`;
 $('r-save').addEventListener('click', () => {
   const rec = current(); if (!rec || !S.open?.url) return;
-  el('a', { href: S.open.url, download: `myomi-${new Date(whenOf(rec) - whenOf(rec).getTimezoneOffset() * 60000).toISOString().slice(0, 16).replace(/[:T]/g, '-')}.ogg` }).click();
+  el('a', { href: S.open.url, download: fileName(rec) }).click();
 });
 // Deleting takes two taps on the same button.
 function twoTap(label, run, b = el('button', { className: 'danger' })) {

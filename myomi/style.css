@@ -10,6 +10,9 @@ h3 { font-size: .85rem; font-weight: 600; color: var(--muted); margin: 24px 0 4p
 p { margin: 8px 0; overflow-wrap: anywhere; }
 section { background: #fff; border: 1px solid var(--line); border-radius: 12px; padding: 16px; margin: 12px 0; }
 button, select { font: inherit; color: inherit; min-height: 44px; padding: 8px 14px; border-radius: 10px; border: 1px solid #b4bbb3; background: #fff; max-width: 100%; }
+a.button { display: inline-flex; align-items: center; color: inherit; text-decoration: none; min-height: 44px; padding: 8px 14px; border-radius: 10px; border: 1px solid #b4bbb3; background: #fff; }
+#n-with { display: flex; align-items: center; gap: 8px; min-height: 44px; font-size: 1rem; color: var(--ink); }
+#n-words { width: 20px; height: 20px; accent-color: var(--green); }
 button.primary { background: var(--ink); border-color: var(--ink); color: #fff; }
 button.danger { color: var(--danger); border-color: currentColor; }
 button.quiet { border-color: transparent; background: none; padding-left: 0; padding-right: 0; color: var(--muted); text-decoration: underline; }

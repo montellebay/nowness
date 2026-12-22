@@ -238,3 +238,10 @@ test('Traditional Chinese: characters by context, vocabulary and saved words unt
   assert.equal(shownText({ ...t, id: '2', language: 'english' }, true), t.text);
   t.text = '头发'; assert.equal(shownText(t, true), '頭髮');
 });
+
+test('words for Nowness: one phrase each with its time, or all at once when they carry no times', async () => {
+  const { phrasesOf } = await import('../myomi/nowness.js');
+  const t = { language: 'chinese', text: 'a b', chunks: [{ text: ' a', timestamp: [0, 1] }, { text: '\n\nb', timestamp: [1.25, null] }, { text: ' ', timestamp: [2, 3] }] };
+  assert.deepEqual(phrasesOf(t, (x) => x.toUpperCase(), true), [{ t: 0, text: 'A', lang: 'zh-TW' }, { t: 1250, text: 'B', lang: 'zh-TW' }]);
+  assert.deepEqual(phrasesOf({ language: 'english', text: 'hi', chunks: [] }, (x) => x, true), [{ t: 0, text: 'hi', lang: 'en-US' }]);
+});

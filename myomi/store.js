@@ -3,7 +3,7 @@
 //               { ringKey, startSeq, count, data }
 //   recordings  clips: { id, pieces, startTs, endTs, seconds, bytes, frames, records, syncedAt,
 //               stale (audio was added after its words were made), todo (false = do not transcribe by itself),
-//               edit (id of the edit that made it, if any),
+//               sent (handed to Nowness: { id, frames }; see nowness.js), edit (id of the edit that made it, if any),
 //               peaks + peaksFor (waveform of its first `peaksFor` frames) }. pieces: see sync.js.
 //   transcripts { id, recId, model, language, text, chunks, madeAt, took }
 //   edits       for undo: { id, kind, made: [clip ids], was: [{ rec, transcripts }] }

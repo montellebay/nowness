@@ -19,6 +19,9 @@ https://nowness.montellebay.com/myomi/
   by themselves, one at a time, in the default language; stopping or removing the words turns that off for the recording.
 - **Chinese script** (`script.js`): Chinese words are shown and copied in Traditional characters by default (opencc-js 1.4.2,
   `vendor/`, `cn` -> `tw`: characters only, vocabulary untouched). The saved words stay as Whisper wrote them.
+- **Send to Nowness** (`nowness.js`): puts the clip, its recorded time and (if wanted) its newest words, as shown, into Nowness's
+  own inbox on this device, then opens Nowness, which makes the card. The clip stays here and says "Waiting for Nowness to open"
+  until Nowness has kept the card, then "Card made in Nowness".
 - **Settings**: defaults, the pendant (switch recording, "Remove synced audio" = ADVANCE_ID 0x15 only up to what this device
   saved, "Delete everything" = CLEAR 0x13; both confirmed), this device's storage, version and refresh.
 - **Version**: `VERSION` in `app.js` must equal `version.json` (a test checks it); bump both on every change.

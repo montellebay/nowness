@@ -1,7 +1,7 @@
 // Tests for how one share from another app is split into a card's parts. Run: node --test tests/
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { shareParts } from '../js/media.js';
+import { shareParts, isClip, clipParts } from '../js/media.js';
 
 const file = (name, type) => new File([new Uint8Array([1, 2, 3])], name, { type });
 
@@ -33,4 +33,15 @@ test('shared text, then the link only when the text does not hold it, title only
 test('an inbox entry from the older version (a bare file) still works', () => {
   const jpg = file('a.jpg', 'image/jpeg');
   assert.deepEqual(shareParts(jpg).pictures, [jpg]);
+});
+
+test('a MyOmi clip brings its time and words; an ordinary share is never taken for one', () => {
+  const ogg = file('myomi-2026-12-21-15-30.ogg', 'audio/ogg');
+  const share = { at: 9, files: [ogg], title: '', text: '', url: '', clip: { id: 'c1', startedAt: 5000, phrases: [{ t: 0, text: '你好', lang: 'zh-TW' }, { t: 1200, text: 'okay', lang: 'zh-TW' }] } };
+  assert.equal(isClip(share), true);
+  assert.equal(isClip({ at: 1, files: [ogg] }), false); assert.equal(isClip(ogg), false); assert.equal(isClip({ ...share, files: [] }), false);
+  const { recording, phrases } = clipParts(share, { rec: 'r', seq: 1, duration: 2000 });
+  assert.deepEqual([recording.id, recording.startedAt, recording.sharedAt, recording.duration, recording.lang], ['r', 5000, 9, 2000, 'zh-TW']);
+  assert.deepEqual(phrases[1], { rec: 'r', t: 1200, text: 'okay', lang: 'zh-TW', source: 'whisper' });
+  assert.equal(clipParts({ ...share, clip: { id: 'c', startedAt: null, phrases: [] } }, { rec: 'r', seq: 1, duration: 1 }).recording.lang, null);
 });
