@@ -186,17 +186,20 @@ test('split: exact to the frame, keeps outer edges, a phrase goes where it begin
   assert.throws(() => split(entries, rec, 0), /inside/); assert.throws(() => split(entries, rec, 0.2), /inside/);
 });
 
-test('remove: middle, start and end; words inside go and later ones move up', () => {
+test('remove: middle, start and end; a phrase goes only when all of it goes, later ones move up', () => {
   const rec = whole(), entries = entriesOf(rec, shape10);
-  const mid = remove(entries, rec, 0.04, 0.1);
+  const mid = remove(entries, rec, [[0.04, 0.1]]);
   assert.deepEqual(hears(mid.clip), [0, 1, 5, 6, 7, 8, 9]); assert.equal(mid.clip.pieces.length, 2);
-  assert.equal(mid.transcripts[0].text, 'one three'); near(mid.transcripts[0].chunks[1].timestamp[0], 0.06);
-  assert.deepEqual(hears(remove(entries, rec, 0, 0.04).clip), [2, 3, 4, 5, 6, 7, 8, 9]);
-  assert.deepEqual(hears(remove(entries, rec, 0.16, 9).clip), [0, 1, 2, 3, 4, 5, 6, 7]);
-  assert.throws(() => remove(entries, rec, 0, 9), /whole clip/); assert.throws(() => remove(entries, rec, 0.05, 0.05), /select/);
+  assert.equal(mid.transcripts[0].text, 'one two three'); near(mid.transcripts[0].chunks[1].timestamp[0], 0.04); near(mid.transcripts[0].chunks[2].timestamp[0], 0.06);
+  assert.equal(remove(entries, rec, [[0.04, 0.12]]).transcripts[0].text, 'one three'); // all of "two"
+  assert.equal(remove(entries, rec, [[0.11, 0.13]]).transcripts[0].text, 'one two three'); // the cut ends just after "three" begins
+  assert.equal(remove(entries, rec, [[0.1, 9]]).transcripts[0].text, 'one two');        // "three" lasts to the end
+  assert.deepEqual(hears(remove(entries, rec, [[0, 0.04]]).clip), [2, 3, 4, 5, 6, 7, 8, 9]);
+  assert.deepEqual(hears(remove(entries, rec, [[0.16, 9]]).clip), [0, 1, 2, 3, 4, 5, 6, 7]);
+  assert.throws(() => remove(entries, rec, [[0, 9]]), /whole clip/); assert.throws(() => remove(entries, rec, [[0.05, 0.05]]), /select/);
   // Editing an edited clip still lands exactly.
   const again = { ...mid.clip, transcripts: [] };
-  assert.deepEqual(hears(remove(entriesOf(again, shape10), again, 0.02, 0.06).clip), [0, 6, 7, 8, 9]);
+  assert.deepEqual(hears(remove(entriesOf(again, shape10), again, [[0.02, 0.06]]).clip), [0, 6, 7, 8, 9]);
 });
 
 test('combine: a split put back together hears the same; words join only from one model and language', () => {
@@ -237,4 +240,31 @@ test('Traditional Chinese: characters by context, vocabulary and saved words unt
   assert.equal(shownText(t, false), t.text);
   assert.equal(shownText({ ...t, id: '2', language: 'english' }, true), t.text);
   t.text = '头发'; assert.equal(shownText(t, true), '頭髮');
+});
+
+test('words for Nowness: one phrase each with its time, or all at once when they carry no times', async () => {
+  const { phrasesOf } = await import('../myomi/nowness.js');
+  const t = { language: 'chinese', text: 'a b', chunks: [{ text: ' a', timestamp: [0, 1] }, { text: '\n\nb', timestamp: [1.25, null] }, { text: ' ', timestamp: [2, 3] }] };
+  assert.deepEqual(phrasesOf(t, (x) => x.toUpperCase(), true), [{ t: 0, text: 'A', lang: 'zh-TW' }, { t: 1250, text: 'B', lang: 'zh-TW' }]);
+  assert.deepEqual(phrasesOf({ language: 'english', text: 'hi', chunks: [] }, (x) => x, true), [{ t: 0, text: 'hi', lang: 'en-US' }]);
+});
+
+test('remove: several parts at once, words after each move up', () => {
+  const rec = whole(), entries = entriesOf(rec, shape10);
+  const out = remove(entries, rec, [[0.02, 0.04], [0.08, 0.14]]);
+  assert.deepEqual(hears(out.clip), [0, 2, 3, 7, 8, 9]);
+  assert.equal(out.transcripts[0].text, 'one two three'); near(out.transcripts[0].chunks[1].timestamp[0], 0.04); near(out.transcripts[0].chunks[2].timestamp[0], 0.06);
+});
+
+test('long silences: 5 s or more without speech, 1 s kept beside speech, noise score alone does not count', async () => {
+  const { longSilences, between, WINDOW } = await import('../myomi/silence.js');
+  const talk = (total, ...speech) => Array.from({ length: Math.ceil(total / WINDOW) }, (_, i) => (speech.some(([a, b]) => i * WINDOW >= a && i * WINDOW < b) ? 0.9 : 0.29));
+  const close = (got, want) => { assert.equal(got.length, want.length); got.flat().forEach((x, i) => assert.ok(Math.abs(x - want.flat()[i]) < 0.04, `${got} vs ${want}`)); };
+  close(longSilences(talk(30, [0, 8], [18, 30]), 30), [[9, 17]]);
+  close(longSilences(talk(30, [0, 8], [12.9, 30]), 30), []);          // 4.9 s: not long
+  close(longSilences(talk(30, [6, 10], [12, 20]), 30), [[0, 5], [21, 30]]); // start and end
+  close(longSilences(talk(30), 30), [[0, 30]]);
+  assert.deepEqual(between([[9, 17]], 30), [[0, 9], [17, 30]]);
+  assert.deepEqual(between([[0, 30]], 30), []);
+  assert.deepEqual(between([], 30), [[0, 30]]);
 });

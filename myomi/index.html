@@ -32,7 +32,7 @@
 
   <div id="view-rec" hidden>
     <button id="back" class="quiet">‹ Audio</button>
-    <h1 id="r-title"></h1>
+    <input id="r-title" type="text" maxlength="120" placeholder="Add a title" aria-label="Title" enterkeyhint="done">
     <p id="r-sub" class="muted"></p>
     <canvas id="wave" role="slider" tabindex="0" aria-label="Position in the audio"></canvas>
     <div class="row">
@@ -53,12 +53,20 @@
     </details>
     <details id="r-editing">
       <summary>Audio editing</summary>
-      <div id="edit-main" class="row"><button id="e-split">Split here</button><button id="e-select">Remove a part</button><button id="e-undo" hidden></button></div>
+      <div id="edit-main" class="row"><button id="e-split">Split here</button><button id="e-select">Remove a part</button><button id="e-silences" hidden></button><button id="e-undo" hidden></button></div>
+      <p id="e-looking" class="muted" hidden></p>
       <div id="edit-part" hidden>
         <p id="e-range"></p>
         <div class="row"><button id="e-play">Play this part</button><button id="e-remove" class="danger">Remove it</button><button id="e-cancel">Cancel</button></div>
       </div>
       <div class="row"><button id="r-save">Save a copy</button><button id="r-delete" class="danger">Delete audio</button></div>
+    </details>
+
+    <details id="r-nowness">
+      <summary>Send to Nowness</summary>
+      <p id="n-status" class="muted"></p>
+      <label id="n-with"><input type="checkbox" id="n-words" checked> <span id="n-words-text"></span></label>
+      <div class="row"><button id="n-send"></button><a id="n-open" class="button" href="../#shared" target="_blank" hidden>Open Nowness</a></div>
     </details>
 
     <h2>Words</h2>

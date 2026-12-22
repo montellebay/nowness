@@ -2,10 +2,10 @@
 // only the word "Chinese" (tested 2026-12-21).
 import { buildOggOpus } from '../omi-lab/protocol.js';
 import { whisperRun, whisperStop } from '../omi-lab/whisper.js';
+import { between, longSilences } from './silence.js';
 
 export const MODELS = { 'onnx-community/whisper-base': 'Whisper base', 'onnx-community/whisper-small': 'Whisper small' };
 export const LANGUAGES = { english: 'English', chinese: 'Chinese' };
-export const stopTranscribing = whisperStop;
 
 export const audioFile = (frames) => new Blob([buildOggOpus(frames)], { type: 'audio/ogg' });
 
@@ -29,10 +29,37 @@ export function peaksOf(samples, n) {
   return out;
 }
 
-export async function transcribe(frames, { model, language, peaks, onEvent }) {
+// The long silences in decoded audio (see silence.js). Its own worker each time, so it never waits for Whisper.
+export function findSilences(samples, seconds, signal) {
+  return new Promise((resolve, reject) => {
+    const w = new Worker(new URL('./speech-worker.js', import.meta.url), { type: 'module' });
+    const end = (fn, v) => { w.terminate(); fn(v); };
+    signal?.addEventListener('abort', () => end(reject, new Error('stopped')), { once: true });
+    w.onmessage = ({ data }) => (data.scores ? end(resolve, longSilences(data.scores, seconds)) : end(reject, new Error(data.error)));
+    w.onerror = (e) => end(reject, new Error(e.message || 'the speech detector did not load'));
+    w.postMessage(samples);
+  });
+}
+
+// Whisper makes words up in long silences, so it only gets the audio between them, one stretch at a time.
+// `silences`: already known, or null to find them first.
+let running = null;
+export function stopTranscribing() { running?.abort(); whisperStop(); }
+export async function transcribe(frames, { model, language, seconds, silences, onEvent }) {
   if (!MODELS[model] || !LANGUAGES[language]) throw new Error('pick a model and a language first');
+  const { signal } = running = new AbortController();
   const samples = await decode(frames);
-  onEvent?.({ type: 'decoded', peaks: peaksOf(samples, peaks) }); // before the samples move to the worker
-  const out = await whisperRun(model, samples, language, onEvent);
-  return { text: (out.text || '').trim(), chunks: out.chunks, took: out.seconds };
+  onEvent?.({ type: 'decoded', peaks: peaksOf(samples, peakCount(seconds)) });
+  if (!silences) { silences = await findSilences(samples, seconds, signal); onEvent?.({ type: 'silences', silences }); }
+  const parts = between(silences, seconds);
+  const chunks = [];
+  let took = 0;
+  for (const [i, [from, to]] of parts.entries()) {
+    if (signal.aborted) throw new Error('stopped');
+    onEvent?.({ type: 'part', n: i + 1, of: parts.length });
+    const out = await whisperRun(model, samples.slice(Math.round(from * 16000), Math.round(to * 16000)), language, onEvent);
+    took += out.seconds;
+    for (const c of out.chunks) chunks.push({ text: c.text, timestamp: c.timestamp.map((t) => (Number.isFinite(t) ? Math.min(t + from, to) : null)) });
+  }
+  return { text: chunks.map((c) => c.text).join('').trim(), chunks, took };
 }

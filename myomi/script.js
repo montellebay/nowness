@@ -10,10 +10,12 @@ export function loadTraditional() {
   return loading;
 }
 
+export const inScript = (text, language, traditional) => (traditional && language === 'chinese' && convert ? convert(text) : text);
+
 const done = new Map(); // transcript id -> { text, shown }
 export function shownText(t, traditional) {
   if (!traditional || t.language !== 'chinese' || !convert) return t.text;
   let d = done.get(t.id);
-  if (d?.text !== t.text) done.set(t.id, d = { text: t.text, shown: convert(t.text) });
+  if (d?.text !== t.text) done.set(t.id, d = { text: t.text, shown: inScript(t.text, t.language, true) });
   return d.shown;
 }

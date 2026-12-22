@@ -2,7 +2,7 @@
 // audio a clip points at (pieces, see sync.js). The audio itself is never decoded, changed or copied.
 //
 // `entries` is a clip's audio frame by frame, in order: { data, seq, frame, timestamp, piece } (store.clipEntries).
-// Words move with the audio by one fixed rule: a phrase belongs where it begins.
+// Words move with the audio by fixed rules: a phrase belongs to the clip it begins in, and goes only when all its audio goes.
 import { opusPacketSamples48k } from '../omi-lab/protocol.js';
 
 // Oldest first. Clips cut from the same second are told apart by their place on the pendant.
@@ -53,11 +53,12 @@ export function wordsBetween(t, from, to, frames) {
     text: c.text, timestamp: [c.timestamp[0] - from, Number.isFinite(c.timestamp[1]) ? Math.min(c.timestamp[1], to) - from : null],
   })), frames);
 }
-// Words after cutting [from, to) seconds out: phrases that begin inside go, later ones move up.
+// Words after cutting [from, to) seconds out: phrases wholly inside go, later ones move up. A phrase only partly inside keeps
+// all its words. (`to` is Infinity for a cut that reaches the end; a phrase without an end time lasts to the end.)
 export function wordsWithout(t, from, to, frames) {
   if (!timed(t)) return null;
   const move = (x) => (x < from ? x : x < to ? from : x - (to - from));
-  return wordsOf(t, t.chunks.filter((c) => c.timestamp[0] < from || c.timestamp[0] >= to).map((c) => ({
+  return wordsOf(t, t.chunks.filter((c) => c.timestamp[0] < from || (Number.isFinite(c.timestamp[1]) ? c.timestamp[1] : Infinity) > to).map((c) => ({
     text: c.text, timestamp: [move(c.timestamp[0]), Number.isFinite(c.timestamp[1]) ? move(c.timestamp[1]) : null],
   })), frames);
 }
@@ -72,13 +73,18 @@ export function split(entries, rec, seconds) {
   });
 }
 
-export function remove(entries, rec, fromSeconds, toSeconds) {
-  const a = frameAt(entries, fromSeconds), b = frameAt(entries, toSeconds);
-  if (b <= a) throw new Error('select a part first');
-  if (a === 0 && b === entries.length) throw new Error('that is the whole clip; use Delete audio instead');
-  const from = lengthOf(entries.slice(0, a)), to = lengthOf(entries.slice(0, b));
-  const clip = clipFrom(entries, rec.pieces, [[0, a], [b, entries.length]].filter(([x, y]) => y > x));
-  return { clip, transcripts: rec.transcripts.map((t) => wordsWithout(t, from, to, clip.frames)).filter(Boolean) };
+// Cuts out one or more parts, [[from, to), ...] in seconds, in order.
+export function remove(entries, rec, parts) {
+  const cuts = parts.map(([from, to]) => [frameAt(entries, from), frameAt(entries, to)]).filter(([a, b]) => b > a);
+  if (!cuts.length) throw new Error('select a part first');
+  const kept = [];
+  let at = 0;
+  for (const [a, b] of cuts) { if (a > at) kept.push([at, a]); at = b; }
+  if (at < entries.length) kept.push([at, entries.length]);
+  if (!kept.length) throw new Error('that is the whole clip; use Delete audio instead');
+  const clip = clipFrom(entries, rec.pieces, kept);
+  const times = cuts.map((c) => c.map((n) => (n === entries.length ? Infinity : lengthOf(entries.slice(0, n))))).reverse(); // last first, so earlier times stay true
+  return { clip, transcripts: rec.transcripts.map((t) => times.reduce((w, [from, to]) => w && wordsWithout(w, from, to, clip.frames), t)).filter(Boolean) };
 }
 
 // Parts are joined in the order given. Words are joined only when every part's newest words come from the same model

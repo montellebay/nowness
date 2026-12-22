@@ -133,6 +133,17 @@ export function shareParts(share) {
   return { at: share?.at || Date.now(), pictures, audio, textFiles, words };
 }
 
+// A clip handed over by MyOmi (same site, see myomi/nowness.js) says more than a share can: when it was recorded and its words
+// with their times. Its entry is { at, files: [audio], clip: { id, startedAt, phrases: [{ t, text, lang }] } }; `id` becomes the
+// card's id, so taking the same entry twice cannot make two cards.
+export const isClip = share => typeof share?.clip?.id === 'string' && share.files?.length === 1 && isAudio(share.files[0]);
+export function clipParts({ at, files: [f], clip }, { rec, seq, duration }) {
+  return {
+    recording: { id: rec, seq, mime: f.type, startedAt: clip.startedAt || null, sharedAt: at, duration, marks: [], lang: clip.phrases[0]?.lang || null, from: 'shared', name: f.name || '' },
+    phrases: clip.phrases.map(p => ({ rec, t: p.t, text: p.text, lang: p.lang, source: 'whisper' })),
+  };
+}
+
 // An audio file's length in ms as this phone's player reads it, or null if it cannot read it.
 export function audioLength(blob) {
   return new Promise(resolve => {

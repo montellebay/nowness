@@ -1,7 +1,7 @@
 import { TEMPLATES, DEFAULT_VIBE, getTemplate, applyTemplate, say, thumb } from './templates.js';
 import { Listening, liveWordsSupported } from './session.js';
 import { takePhoto, byTimeTaken } from './camera.js';
-import { prepare, isVideo, PHOTO_SIDE, VIDEO_SECONDS, VIDEO_BYTES, shareParts, audioLength } from './media.js';
+import { prepare, isVideo, PHOTO_SIDE, VIDEO_SECONDS, VIDEO_BYTES, shareParts, audioLength, isClip, clipParts } from './media.js';
 import { extOf, picKind } from './format.js';
 import * as db from './db.js';
 import { VERSION } from './version.js';
@@ -1115,6 +1115,7 @@ const makerHooks = {
 // ---------- shared into Nowness ----------
 // What is shared from another app (photos, videos, audio such as an Omi recording, text such as an Omi transcript) waits in
 // a small inbox that sw.js fills. Each share becomes a new card; the rules for what goes where are in js/media.js (shareParts).
+// A clip from MyOmi leaves the inbox only once its card is kept: that is how MyOmi knows the card was made.
 const INBOX_DB = 'nowness-share';   // also named in sw.js
 function takeInbox() {
   return new Promise(resolve => {
@@ -1123,19 +1124,55 @@ function takeInbox() {
     open.onerror = () => resolve([]);
     open.onsuccess = () => {
       const t = open.result.transaction('inbox', 'readwrite'), s = t.objectStore('inbox');
-      let files = [];
-      s.getAll().onsuccess = e => { files = e.target.result || []; s.clear(); };
-      t.oncomplete = () => { open.result.close(); resolve(files); };
+      const shares = [];
+      s.openCursor().onsuccess = e => {
+        const c = e.target.result;
+        if (!c) return;
+        shares.push({ key: c.primaryKey, share: c.value });
+        if (!isClip(c.value)) c.delete();
+        c.continue();
+      };
+      t.oncomplete = () => { open.result.close(); resolve(shares); };
       t.onerror = () => { open.result.close(); resolve([]); };
     };
   });
+}
+function leaveInbox(key) {
+  return new Promise((resolve, reject) => {
+    const open = indexedDB.open(INBOX_DB, 1);
+    open.onerror = () => reject(open.error);
+    open.onsuccess = () => {
+      const t = open.result.transaction('inbox', 'readwrite');
+      t.objectStore('inbox').delete(key);
+      t.oncomplete = () => { open.result.close(); resolve(); };
+      t.onerror = () => { open.result.close(); reject(t.error); };
+    };
+  });
+}
+// Makes the card of a MyOmi clip. Returns why not, if it cannot.
+async function fromClip(key, share) {
+  const f = share.files[0];
+  if (!(await db.getCard(share.clip.id))) {
+    const duration = await audioLength(f);
+    if (!duration) return `${f.name ? `"${f.name}"` : 'a clip'} cannot be played on this phone`;
+    if (!isEmpty(card)) { flushSave(); await keep(); }   // the open card is kept as it is, not saved
+    setCard({ ...db.newCard(), id: share.clip.id });
+    const rec = db.uid();
+    await db.putAudio(rec, f);
+    const { recording, phrases } = clipParts(share, { rec, seq: nextSeq(), duration });
+    card.recordings.push(recording);
+    card.transcript.live.push(...phrases);
+    await keep(card);
+  }
+  await leaveInbox(key);
 }
 async function fromShare() {
   const shares = await takeInbox();
   if (!shares.length) return;
   if (listening) await finish();
   const left = [];
-  for (const share of shares) {
+  for (const { key, share } of shares) {
+    if (isClip(share)) { const why = await fromClip(key, share); if (why) left.push(why); continue; }
     const { at, pictures, audio, textFiles, words } = shareParts(share);
     if (!isEmpty(card)) { flushSave(); await keep(); setCard(db.newCard()); }   // the open card is kept as it is, not saved
     const c = card;

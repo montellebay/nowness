@@ -3,10 +3,11 @@ import * as store from './store.js';
 import { plan, syncNow } from './sync.js';
 import { RING } from '../omi-lab/protocol.js';
 import { byTime, combine, remove, split } from './edit.js';
-import { loadTraditional, shownText } from './script.js';
-import { MODELS, LANGUAGES, audioFile, decode, peakCount, peaksOf, transcribe, stopTranscribing } from './transcribe.js';
+import { handOver, phrasesOf, waiting } from './nowness.js';
+import { inScript, loadTraditional, shownText } from './script.js';
+import { MODELS, LANGUAGES, audioFile, decode, findSilences, peakCount, peaksOf, transcribe, stopTranscribing } from './transcribe.js';
 
-const VERSION = '2026.12.21.7'; // the same as version.json
+const VERSION = '2026.12.21.9'; // the same as version.json
 const $ = (id) => document.getElementById(id);
 const fmtDur = (s) => { s = Math.round(s); const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60); return h ? `${h} h ${m} min` : m ? `${m} min ${s % 60} s` : `${s} s`; };
 const fmtClock = (s) => { s = Math.floor(s); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
@@ -15,7 +16,8 @@ const fmtTime = (d) => d.toLocaleTimeString([], { hour: 'numeric', minute: '2-di
 const fmtDay = (d) => d.toLocaleDateString([], { weekday: 'long', month: 'long', day: 'numeric' });
 const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
 const whenOf = (rec) => new Date(rec.startTs ? rec.startTs * 1000 : rec.syncedAt);
-const titleOf = (rec) => (rec.startTs ? fmtTime(whenOf(rec)) : `Synced ${fmtTime(whenOf(rec))} (time of recording unknown)`);
+const titleOf = (rec) => rec.title || timeOf(rec);
+const timeOf = (rec) => (rec.startTs ? fmtTime(whenOf(rec)) : `Synced ${fmtTime(whenOf(rec))} (time of recording unknown)`);
 
 let messageTimer;
 function say(text) {
@@ -29,6 +31,7 @@ const S = {
   busy: '', stopSync: false, kept: false, confirm: null, poll: null, pendantNote: '',
   job: null,   // the one transcription running: { id, model, language, status, progress }
   open: null,  // the clip page: { id, url, peaks, zoom (first second shown, or null for all), part ({ from, to } being chosen, or null), until (stop playing here) }
+  waiting: new Set(), // clips handed to Nowness that it has not taken in yet
   picked: null, // ids chosen on the list to combine, or null
 };
 const pendant = new Pendant({ onDisconnect: onGone, onBattery: paintPendant });
@@ -235,15 +238,17 @@ async function runTranscribe(rec, model, language) {
   holdScreen(); paintJobs();
   const show = (t, progress = null) => { if (S.job !== job) return; job.status = t; job.progress = progress; paintJobs(); };
   const files = new Map();
-  let note = '';
+  let note = '', part = '';
   try {
-    const out = await transcribe(await framesOf(rec), { model, language, peaks: peakCount(rec.seconds), onEvent: (e) => {
+    const out = await transcribe(await framesOf(rec), { model, language, seconds: rec.seconds, silences: silencesOf(rec), onEvent: (e) => {
       if (e.type === 'decoded') {
         if (S.job !== job) throw new Error('stopped'); // stopped before the model started
         keepPeaks(rec, e.peaks);
-        show(`Loading ${MODELS[model]}…`);
+        show('Looking for speech…');
       }
-      if (e.type === 'loaded') show(`Transcribing as ${LANGUAGES[language]}…`);
+      if (e.type === 'silences' && S.job === job) keepSilences(rec, e.silences);
+      if (e.type === 'part') { part = e.of > 1 ? ` (part ${e.n} of ${e.of})` : ''; show(`Loading ${MODELS[model]}…`); }
+      if (e.type === 'loaded') show(`Transcribing as ${LANGUAGES[language]}${part}…`);
       if (e.type === 'progress' && e.total) {
         files.set(e.file, [e.loaded, e.total]);
         const [a, b] = [...files.values()].reduce(([x, y], [l, t]) => [x + l, y + t], [0, 0]);
@@ -275,6 +280,12 @@ function stateOf(rec) {
   if (wants(rec)) return rec.transcripts.length ? 'More audio added, waiting to transcribe' : 'Waiting to transcribe';
   return '';
 }
+// Where a clip handed to Nowness is: { sent: { id, frames } } is kept on the clip.
+function sentOf(rec) {
+  if (!rec.sent) return '';
+  if (S.waiting.has(rec.sent.id)) return 'Waiting for Nowness to open';
+  return rec.sent.frames === rec.frames ? 'Card made in Nowness' : 'Card made in Nowness, before more audio was added';
+}
 function paintJobs() { renderList(); paintRecording(); }
 
 // ---------- recordings list ----------
@@ -284,30 +295,95 @@ async function refresh(moved) {
   S.recs = (await store.listRecordings()).sort((a, b) => byTime(b, a));
   for (const r of S.recs) if (failed.has(r.id)) r.failed = true;
   await readyScript();
+  await readWaiting();
   if (moved) { history.replaceState(null, '', `#rec/${moved}`); route(); } else if (S.open && !current()) location.hash = '';
   paintJobs(); paintPendant(); paintDevice();
+}
+
+// Days fold; the folded ones are remembered on this device.
+const DAYS = 'myomi.foldedDays';
+const folded = new Set(JSON.parse(localStorage.getItem(DAYS) || '[]'));
+function foldDay(day) {
+  if (!folded.delete(day)) folded.add(day);
+  localStorage.setItem(DAYS, JSON.stringify([...folded].filter((d) => S.recs.some((r) => dayOf(r) === d))));
+  renderList();
+}
+const dayOf = (rec) => whenOf(rec).toLocaleDateString('en-CA'); // 2026-12-21, by this device's clock
+
+const cards = new Map(); // clip id -> { el, head, sig, panel }: kept, so a repaint never disturbs a title being typed
+function clipCard(rec) {
+  let c = cards.get(rec.id);
+  if (!c) {
+    const more = el('button', { className: 'more', textContent: '⋯', ariaLabel: 'Title, send, delete', ariaExpanded: 'false' });
+    c = { el: el('div', { className: 'clip' }), head: el('a'), sig: '', more, panel: null };
+    more.onclick = () => {
+      if (c.panel) { c.panel.remove(); c.panel = null; } else { c.panel = clipPanel(rec.id); c.el.append(c.panel); }
+      more.ariaExpanded = String(!!c.panel);
+      renderList();
+    };
+    c.el.append(c.head, more);
+    cards.set(rec.id, c);
+  }
+  const picked = !!S.picked?.includes(rec.id), sent = sentOf(rec), state = stateOf(rec), words = rec.transcripts[0] && wordsIn(rec.transcripts[0]);
+  const sig = JSON.stringify([titleOf(rec), rec.seconds, sent, state, words, !!S.picked, picked]);
+  if (sig !== c.sig) {
+    c.sig = sig;
+    const head = el('a', { href: `#rec/${rec.id}` },
+      el('b', { textContent: titleOf(rec) }),
+      el('div', { className: 'muted', textContent: [rec.title && timeOf(rec), fmtDur(rec.seconds), state].filter(Boolean).join(' · ') }),
+      ...(sent ? [el('div', { className: 'sent', textContent: sent })] : []),
+      ...(words ? [el('div', { className: 'words', textContent: words })] : []));
+    if (S.picked) { head.onclick = (e) => { e.preventDefault(); togglePick(rec.id); }; head.role = 'checkbox'; head.ariaChecked = String(picked); }
+    c.head.replaceWith(head); c.head = head;
+    c.el.classList.toggle('picked', picked);
+    c.more.hidden = !!S.picked; if (c.panel) c.panel.hidden = !!S.picked;
+  }
+  if (c.panel) paintPanel(c.panel, rec);
+  return c.el;
+}
+function clipPanel(id) {
+  const rec = () => S.recs.find((r) => r.id === id);
+  const title = el('input', { type: 'text', maxLength: 120, value: rec().title || '', placeholder: 'Optional', enterKeyHint: 'done' });
+  title.onchange = () => setTitle(id, title.value);
+  title.onkeydown = (e) => { if (e.key === 'Enter') title.blur(); };
+  const send = el('button', { className: 'send', onclick: () => sendClip(rec(), true) });
+  return el('div', { className: 'panel' }, el('label', { textContent: 'Title ' }, title),
+    el('div', { className: 'row' }, send, el('a', { className: 'button', href: '../#shared', target: '_blank', textContent: 'Open Nowness' }), twoTap('Delete audio', () => deleteClip(id))));
+}
+function paintPanel(panel, rec) {
+  const wait = !!rec.sent && S.waiting.has(rec.sent.id), send = panel.querySelector('.send');
+  send.hidden = wait; panel.querySelector('a.button').hidden = !wait;
+  send.textContent = rec.sent ? 'Send again as another card' : 'Send to Nowness'; send.disabled = sending;
+}
+async function setTitle(id, value) {
+  try { await store.patchRecording(id, { title: value.trim() }); } catch (e) { say(`Could not save the title: ${e.message}`); }
+  await refresh();
+}
+async function deleteClip(id) {
+  dropJob([id]);
+  await store.deleteRecording(id);
+  if (S.open?.id === id) location.hash = '';
+  await refresh();
+  pumpJobs();
 }
 
 function renderList() {
   $('empty').hidden = S.recs.length > 0;
   if (S.picked) S.picked = S.picked.filter((id) => S.recs.some((r) => r.id === id));
   paintPick();
+  for (const id of cards.keys()) if (!S.recs.some((r) => r.id === id)) cards.delete(id);
+  const days = new Map();
+  for (const rec of S.recs) { const d = dayOf(rec); days.set(d, [...(days.get(d) || []), rec]); }
   const out = [];
-  let day = '';
-  for (const rec of S.recs) {
-    const d = fmtDay(whenOf(rec));
-    if (d !== day) { day = d; out.push(el('h3', { textContent: d })); }
-    const words = rec.transcripts[0] && wordsIn(rec.transcripts[0]);
-    const picked = !!S.picked?.includes(rec.id);
-    const pick = S.picked ? { className: picked ? 'picked' : '', onclick: (e) => { e.preventDefault(); togglePick(rec.id); } } : {};
-    const item = el('a', { href: `#rec/${rec.id}`, ...pick },
-      el('b', { textContent: titleOf(rec) }),
-      el('div', { className: 'muted', textContent: [fmtDur(rec.seconds), stateOf(rec)].filter(Boolean).join(' · ') }),
-      ...(words ? [el('div', { className: 'words', textContent: words })] : []));
-    if (S.picked) { item.role = 'checkbox'; item.ariaChecked = String(picked); }
-    out.push(item);
+  for (const [d, recs] of days) {
+    const open = !folded.has(d), id = `day-${d}`;
+    const line = $(id) || el('button', { id, className: 'day', onclick: () => foldDay(d) });
+    line.ariaExpanded = String(open);
+    line.textContent = `${fmtDay(whenOf(recs[0]))} · ${recs.length} clip${recs.length === 1 ? '' : 's'}`;
+    out.push(line, ...(open ? recs.map(clipCard) : []));
   }
-  $('recordings').replaceChildren(...out);
+  const now = [...$('recordings').children];
+  if (now.length !== out.length || now.some((x, i) => x !== out[i])) $('recordings').replaceChildren(...out);
 }
 
 // Select: choose clips to combine. They are always joined oldest first.
@@ -369,6 +445,11 @@ function paintEditing() {
   $('edit-main').hidden = !!part; $('edit-part').hidden = !part;
   $('e-undo').hidden = !rec.undo; $('e-undo').textContent = UNDO[rec.undo] || '';
   for (const id of ['e-split', 'e-select', 'e-undo', 'e-cancel']) $(id).disabled = off;
+  const silences = silencesOf(rec), quiet = total(silences || []);
+  $('e-silences').hidden = !quiet; $('e-silences').textContent = `Remove long silences (${fmtDur(quiet)})`;
+  $('e-silences').disabled = off || quiet >= rec.seconds; // nothing but silence: Delete audio is the button for that
+  $('e-looking').hidden = !!part || (!!silences && quiet < rec.seconds);
+  $('e-looking').textContent = silences ? 'No speech was found in this clip.' : S.open.noSilences || 'Looking for long silences…';
   const long = part ? part.to - part.from : 0;
   $('e-play').disabled = $('e-remove').disabled = off || !long;
   if (part) $('e-range').textContent = long ? `${fmtFine(part.from)} to ${fmtFine(part.to)} (${long.toFixed(1)} s). Drag an edge to adjust.` : 'Drag across the waveform to choose what to remove.';
@@ -386,8 +467,14 @@ $('e-play').addEventListener('click', () => { const { from, to } = S.open.part; 
 $('e-remove').addEventListener('click', () => editing(async () => {
   const rec = current(), { from, to } = S.open.part;
   audio.pause();
-  await swap('remove', [rec], [remove(await store.clipEntries(rec), rec, from, to)]);
+  await swap('remove', [rec], [remove(await store.clipEntries(rec), rec, [[from, to]])]);
   say(`Removed ${(to - from).toFixed(1)} s. Undo brings it back.`);
+}));
+$('e-silences').addEventListener('click', () => editing(async () => {
+  const rec = current(), silences = silencesOf(rec);
+  audio.pause();
+  await swap('remove', [rec], [remove(await store.clipEntries(rec), rec, silences)]);
+  say(`Removed ${fmtDur(total(silences))} of silence. Undo brings it back.`);
 }));
 $('e-undo').addEventListener('click', () => editing(async () => {
   const rec = current();
@@ -405,6 +492,7 @@ const audio = $('audio');
 function closeRecording() {
   audio.pause(); audio.removeAttribute('src');
   if (S.open?.url) URL.revokeObjectURL(S.open.url);
+  S.open?.looking?.abort();
   S.open = null;
 }
 async function openRecording(id) {
@@ -412,21 +500,35 @@ async function openRecording(id) {
   const rec = current();
   if (!rec) { location.hash = ''; return; }
   $('r-language').value = $('language').value; $('r-model').value = $('model').value;
-  $('r-transcription').open = false; $('r-editing').open = false;
+  $('r-transcription').open = false; $('r-editing').open = false; $('r-nowness').open = false; $('n-words').checked = true;
   setZoom(null); paintRecording();
   try {
     const frames = await framesOf(rec);
     if (S.open !== page) return;
-    page.url = URL.createObjectURL(audioFile(frames));
+    page.file = audioFile(frames);
+    page.url = URL.createObjectURL(page.file);
     audio.src = page.url;
-    paintEditing();
-    if (rec.peaks?.length === peakCount(rec.seconds) && rec.peaksFor === rec.frames) page.peaks = rec.peaks;
-    else if (S.job?.id !== id) { // the transcription of this recording makes the waveform on its way
-      const peaks = peaksOf(await decode(frames), peakCount(rec.seconds));
-      await keepPeaks(rec, peaks);
+    paintEditing(); paintNowness();
+    const drawn = rec.peaks?.length === peakCount(rec.seconds) && rec.peaksFor === rec.frames;
+    if (drawn) { page.peaks = rec.peaks; drawWave(); }
+    if (S.job?.id !== id && !(drawn && silencesOf(rec))) { // a transcription of this clip finds both on its way
+      const samples = await decode(frames);
+      if (!drawn) await keepPeaks(rec, peaksOf(samples, peakCount(rec.seconds)));
+      if (!silencesOf(rec) && S.open === page) {
+        page.looking = new AbortController();
+        try { await keepSilences(rec, await findSilences(samples, rec.seconds, page.looking.signal)); }
+        catch (e) { page.noSilences = `Could not look for long silences: ${e.message}`; }
+      }
     }
     if (S.open === page) { drawWave(); paintEditing(); }
   } catch (e) { say(`Could not open the audio: ${e.message}`); }
+}
+const total = (parts) => parts.reduce((a, [from, to]) => a + to - from, 0);
+const silencesOf = (rec) => (rec.silences && rec.silencesFor === rec.frames ? rec.silences : null);
+async function keepSilences(rec, silences) {
+  rec.silences = silences; rec.silencesFor = rec.frames;
+  if (S.open?.id === rec.id) { current().silences = silences; current().silencesFor = rec.frames; paintEditing(); drawWave(); }
+  await store.patchRecording(rec.id, { silences, silencesFor: rec.frames }).catch(() => {});
 }
 async function keepPeaks(rec, peaks) {
   rec.peaks = peaks; rec.peaksFor = rec.frames;
@@ -437,8 +539,8 @@ async function keepPeaks(rec, peaks) {
 function paintRecording() {
   const rec = current();
   if (!rec) return;
-  $('r-title').textContent = titleOf(rec);
-  $('r-sub').textContent = `${fmtDay(whenOf(rec))} · ${fmtDur(rec.seconds)} · ${fmtBytes(rec.bytes)}`;
+  if (document.activeElement !== $('r-title')) $('r-title').value = rec.title || '';
+  $('r-sub').textContent = `${fmtDay(whenOf(rec))}, ${timeOf(rec)} · ${fmtDur(rec.seconds)} · ${fmtBytes(rec.bytes)}`;
   const mine = S.job?.id === rec.id;
   $('r-job').hidden = !mine;
   if (mine) {
@@ -461,7 +563,7 @@ function paintRecording() {
   $('r-transcribe').disabled = !!S.job;
   $('r-language').disabled = $('r-model').disabled = !!S.job;
   $('zoom').hidden = rec.seconds <= ZOOM;
-  paintTime(); paintEditing();
+  paintTime(); paintEditing(); paintNowness();
 }
 
 // Waveform: drawn from the saved peaks; the played part is darker. Tap or drag to move, or to choose a part.
@@ -480,6 +582,8 @@ function drawWave() {
   g.clearRect(0, 0, w, h);
   const [first, across] = view(), x = (t) => ((t - first) / across) * w;
   const { peaks, part } = S.open;
+  g.fillStyle = '#fbeeeb';
+  for (const [from, to] of (!part && silencesOf(rec)) || []) g.fillRect(x(from), 0, x(to) - x(from), h);
   if (part && part.to > part.from) { g.fillStyle = '#f3dcd8'; g.fillRect(x(part.from), 0, x(part.to) - x(part.from), h); }
   if (!peaks) {
     g.fillStyle = '#6d756f'; g.font = '14px system-ui'; g.textAlign = 'center';
@@ -562,9 +666,46 @@ for (const n of ['play', 'pause', 'ended', 'timeupdate']) audio.addEventListener
 });
 addEventListener('resize', drawWave);
 
+// Send to Nowness: the clip becomes a new card there, with or without its words. The clip stays here too.
+async function readWaiting() { try { S.waiting = await waiting(); } catch { S.waiting = new Set(); } }
+let sending = false;
+function paintNowness() {
+  const rec = current(); if (!rec) return;
+  const words = rec.transcripts[0], sent = sentOf(rec), wait = !!rec.sent && S.waiting.has(rec.sent.id);
+  $('n-status').textContent = sent ? `${sent}.` : 'Makes a new card there with this audio. It stays here too.';
+  $('n-with').hidden = wait; $('n-words').disabled = !words?.text;
+  $('n-words-text').textContent = !words?.text ? 'With the words (none yet)' : rec.stale ? 'With the words (the newest audio is not transcribed yet)' : 'With the words';
+  $('n-send').hidden = wait; $('n-open').hidden = !wait;
+  $('n-send').textContent = rec.sent ? 'Send again as another card' : 'Send to Nowness';
+  $('n-send').disabled = sending || !S.open.file;
+}
+$('n-send').addEventListener('click', () => sendClip(current(), $('n-words').checked));
+$('r-title').addEventListener('change', () => { const rec = current(); if (rec) setTitle(rec.id, $('r-title').value); });
+$('r-title').addEventListener('keydown', (e) => { if (e.key === 'Enter') $('r-title').blur(); });
+async function sendClip(rec, withWords) {
+  if (sending || !rec) return;
+  sending = true; paintJobs();
+  try {
+    const file = audioFile(await framesOf(rec));
+    const t = withWords ? rec.transcripts[0] : null;
+    const id = await handOver({
+      file: new File([file], fileName(rec), { type: file.type }),
+      startedAt: rec.startTs ? rec.startTs * 1000 : null,
+      phrases: t ? phrasesOf(t, (x) => inScript(x, t.language, traditional()), traditional()) : [],
+    });
+    await store.patchRecording(rec.id, { sent: { id, frames: rec.frames } });
+    window.open('../#shared', '_blank'); // if the browser does not allow it, the page offers Open Nowness
+  } catch (e) { say(`Could not send it: ${e.message}`); } finally { sending = false; await refresh(); }
+}
+for (const [target, name] of [[document, 'visibilitychange'], [window, 'focus']]) target.addEventListener(name, async () => {
+  if (document.visibilityState !== 'visible' || !S.waiting.size) return;
+  await readWaiting(); paintJobs();
+});
+
+const fileName = (rec) => `myomi-${new Date(whenOf(rec) - whenOf(rec).getTimezoneOffset() * 60000).toISOString().slice(0, 16).replace(/[:T]/g, '-')}${rec.title ? ` ${rec.title.replace(/[\\/:*?"<>|\s]+/g, ' ').trim()}` : ''}.ogg`;
 $('r-save').addEventListener('click', () => {
   const rec = current(); if (!rec || !S.open?.url) return;
-  el('a', { href: S.open.url, download: `myomi-${new Date(whenOf(rec) - whenOf(rec).getTimezoneOffset() * 60000).toISOString().slice(0, 16).replace(/[:T]/g, '-')}.ogg` }).click();
+  el('a', { href: S.open.url, download: fileName(rec) }).click();
 });
 // Deleting takes two taps on the same button.
 function twoTap(label, run, b = el('button', { className: 'danger' })) {
@@ -577,14 +718,7 @@ function twoTap(label, run, b = el('button', { className: 'danger' })) {
   };
   return b;
 }
-twoTap('Delete audio', async () => {
-  const rec = current(); if (!rec) return;
-  dropJob([rec.id]);
-  await store.deleteRecording(rec.id);
-  location.hash = '';
-  await refresh();
-  pumpJobs();
-}, $('r-delete'));
+twoTap('Delete audio', () => deleteClip(S.open.id), $('r-delete'));
 
 // ---------- this device, version ----------
 async function paintDevice() {
