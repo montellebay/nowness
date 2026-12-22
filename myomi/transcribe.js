@@ -2,9 +2,11 @@
 // only the word "Chinese" (tested 2026-12-21).
 import { buildOggOpus } from '../omi-lab/protocol.js';
 import { whisperRun, whisperStop } from '../omi-lab/whisper.js';
+import { macRun } from './mac.js';
 import { between, longSilences } from './silence.js';
 
-export const MODELS = { 'onnx-community/whisper-base': 'Whisper base', 'onnx-community/whisper-small': 'Whisper small' };
+export const MAC = 'mac/whisper-large-v3';
+export const MODELS = { 'onnx-community/whisper-base': 'Whisper base', 'onnx-community/whisper-small': 'Whisper small', [MAC]: 'Whisper large (my Mac)' };
 export const LANGUAGES = { english: 'English', chinese: 'Chinese' };
 
 export const audioFile = (frames) => new Blob([buildOggOpus(frames)], { type: 'audio/ogg' });
@@ -57,7 +59,8 @@ export async function transcribe(frames, { model, language, seconds, silences, o
   for (const [i, [from, to]] of parts.entries()) {
     if (signal.aborted) throw new Error('stopped');
     onEvent?.({ type: 'part', n: i + 1, of: parts.length });
-    const out = await whisperRun(model, samples.slice(Math.round(from * 16000), Math.round(to * 16000)), language, onEvent);
+    const part = samples.slice(Math.round(from * 16000), Math.round(to * 16000));
+    const out = model === MAC ? await macRun(part, language, { signal, onEvent }) : await whisperRun(model, part, language, onEvent);
     took += out.seconds;
     for (const c of out.chunks) chunks.push({ text: c.text, timestamp: c.timestamp.map((t) => (Number.isFinite(t) ? Math.min(t + from, to) : null)) });
   }

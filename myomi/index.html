@@ -86,6 +86,13 @@
       <p class="muted">New audio is transcribed by itself, on this device. The model downloads the first time. Each audio clip's page can use a different language or model.</p>
     </section>
     <section>
+      <h2>Your Mac</h2>
+      <p class="muted">Whisper large on your Mac makes fewer mistakes than the models here. Your audio goes straight to the Mac.</p>
+      <label>Private address <input id="mac-address" type="text" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="https://studio.your-network.ts.net"></label>
+      <div class="row"><button id="mac-save">Save and check</button></div>
+      <p id="mac-state" class="muted" role="status"></p>
+    </section>
+    <section>
       <h2>Pendant</h2>
       <button id="connect">Connect to manage the pendant</button>
       <div id="pendant" hidden>
@@ -114,7 +121,7 @@
   </div>
 </main>
 <div id="pickbar" hidden>
-  <span id="pick-note"></span><button id="pick-cancel">Cancel</button><button id="combine" class="primary">Combine</button>
+  <span id="pick-note"></span><button id="pick-cancel">Cancel</button><button id="pick-mac" hidden>Transcribe on my Mac</button><button id="combine" class="primary">Combine</button>
 </div>
 <nav aria-label="Screens">
   <a href="#" data-tab="list">Audio</a>

@@ -2,7 +2,7 @@
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
 body { margin: 0; font: 16px/1.5 system-ui, sans-serif; color: var(--ink); background: var(--bg); }
-main { max-width: 640px; margin: 0 auto; padding: 16px 16px 96px; }
+main { max-width: 640px; margin: 0 auto; padding: 16px 16px 160px; }
 h1 { font-size: 1.5rem; margin: 8px 0 12px; }
 h2 { font-size: 1.05rem; margin: 24px 0 8px; }
 section h2 { margin-top: 0; }
@@ -60,8 +60,8 @@ input[type=text] { font: inherit; color: var(--ink); width: 100%; min-height: 44
 .confirm { border: 1px solid var(--danger); border-radius: 10px; padding: 8px 14px 14px; margin-top: 8px; }
 #version-line.fresh { color: var(--green); font-weight: 600; }
 
-#pickbar { position: fixed; left: 0; right: 0; bottom: 0; z-index: 1; display: flex; align-items: center; gap: 8px; background: #fff; border-top: 1px solid var(--line); padding: 8px 16px calc(8px + env(safe-area-inset-bottom)); }
-#pick-note { flex: 1; }
+#pickbar { position: fixed; left: 0; right: 0; bottom: 0; z-index: 1; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; background: #fff; border-top: 1px solid var(--line); padding: 8px 16px calc(8px + env(safe-area-inset-bottom)); }
+#pick-note { flex: 1 1 60%; font-size: .9rem; }
 nav { position: fixed; left: 0; right: 0; bottom: 0; display: flex; background: #fff; border-top: 1px solid var(--line); padding-bottom: env(safe-area-inset-bottom); }
 nav a { flex: 1; text-align: center; padding: 14px 8px; color: var(--muted); text-decoration: none; }
 nav a[aria-current] { color: var(--ink); font-weight: 600; }
