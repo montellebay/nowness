@@ -10,6 +10,7 @@ import { API } from './drive/auth.js';
 import { readPhoto, MODEL } from './claude.js';
 import { asTemplate, unpackVibe, communityList, fetchCommunityVibe, freeURLs } from './vibes.js';
 import { openMaker, closeMaker } from './maker.js';
+import { openSheet, sheetsStepped, leaveStaleSheet } from './sheets.js';
 import { initExport, refreshExport } from './export/ui.js';
 import { initDrive, renderDrive, VOICE_TAG, voiceKept, editedInDrive } from './drive/ui.js';
 
@@ -989,7 +990,7 @@ function openSettings() {
   settingsSummaries();
   renderDrive();
   renderPhone();
-  $('settings').showModal();
+  openSheet($('settings'));
 }
 // Sync and storage → on this phone: what this phone itself holds, counted from its own storage.
 const mb = b => !b ? '0 MB' : b < 1e5 ? 'under 0.1 MB' : b < 1e7 ? (b / 1e6).toFixed(1) + ' MB' : Math.round(b / 1e6) + ' MB';
@@ -1007,7 +1008,7 @@ new MutationObserver(() => renderPhone()).observe($('drConnect'), { attributes: 
 // Sync settings: the fixed rules for photos and videos, said with the same numbers the code uses.
 $('ssPhoto').textContent = `always, up to ${PHOTO_SIDE} px`;
 $('ssVideo').textContent = `always, up to ${VIDEO_SECONDS} s and ${Math.round(VIDEO_BYTES / 1024 / 1024)} MB`;
-$('exOpen').onclick = () => { refreshExport(); $('exportSheet').showModal(); };
+$('exOpen').onclick = () => { refreshExport(); openSheet($('exportSheet')); };
 // What each folded group shows on its one line.
 const pickedLangs = () => [...new Set([...[...$('optLangs').querySelectorAll('input:checked')].map(i => i.value), ...$('optLangOther').value.split(/[,\s]+/).map(s => s.trim()).filter(Boolean)])];
 function settingsSummaries() {
@@ -1042,7 +1043,7 @@ function renderTemplates() {
   $('tplList').innerHTML = TEMPLATES.map(tplButton).join('')
     + (customs.length ? `<h3 class="tplhead">yours</h3>` + customs.map(t => `<div class="tplmine">${tplButton(t)}<button type="button" class="link small" data-edit="${esc(t.id)}">change</button></div>`).join('') : '');
 }
-$('tplBtn').onclick = () => { $('settings').close(); renderTemplates(); $('templates').showModal(); };
+$('tplBtn').onclick = () => { $('settings').close(); renderTemplates(); openSheet($('templates')); };
 function wear(id) {
   T = findTpl(id);
   settings.template = T.id;
@@ -1052,7 +1053,7 @@ function wear(id) {
 }
 $('tplList').onclick = async e => {
   const ed = e.target.closest('[data-edit]')?.dataset.edit;
-  if (ed) { $('templates').close(); const vibe = await db.getVibe(ed); if (vibe) { openMaker(vibe, makerHooks); go('make'); } return; }
+  if (ed) { const vibe = await db.getVibe(ed); $('templates').close(); if (vibe) { openMaker(vibe, makerHooks); go('make'); } return; }
   const id = e.target.closest('[data-tpl]')?.dataset.tpl;
   if (!id) return;
   wear(id);
@@ -1077,7 +1078,7 @@ $('vibeFile').onchange = async () => {
 // More vibes, made by others and approved, from the community list published with the app.
 $('tplFind').onclick = async () => {
   $('templates').close();
-  $('community').showModal();
+  openSheet($('community'));
   const list = $('comList');
   list.innerHTML = '<p class="small">looking…</p>';
   try {
@@ -1213,6 +1214,7 @@ async function fromShare() {
 //   #earlier  the list of past cards                      (depth 1)
 //   #card     a past card opened from the list           (depth 2; the earlier tab stays lit)
 //   #make     making a vibe
+// Settings and the sheets opened from it add steps of their own on top of these, so back closes them (js/sheets.js).
 const depth = () => history.state?.d || 0;
 function go(view) {
   const h = location.hash.slice(1) || 'now';
@@ -1224,7 +1226,9 @@ function go(view) {
   if (view === h) return route();
   if (view === 'earlier' && h === 'card' && depth() === 2) return history.back();   // the list it was opened from
   if (view === 'earlier' && h !== 'now') { history.replaceState({ d: depth() || 1 }, '', '#earlier'); return route(); }
-  history.pushState({ d: depth() + 1 }, '', '#' + view);
+  // From a sheet (making a vibe, from the vibes sheet), the page takes the sheet's place, so back from it does not land on a closed sheet.
+  if (history.state?.sheets) history.replaceState({ d: depth() }, '', '#' + view);
+  else history.pushState({ d: depth() + 1 }, '', '#' + view);
   route();
 }
 function tab(t) {
@@ -1273,7 +1277,7 @@ async function route() {
     begin();
   }
 }
-addEventListener('popstate', route);
+addEventListener('popstate', () => { if (!sheetsStepped()) route(); });
 
 // Start: the sky, then the cover. A card left open a little while ago is offered there, not reopened.
 tick();
@@ -1281,6 +1285,7 @@ renderLang();
 render();
 loadVibes();
 route();
+leaveStaleSheet();   // reloaded while settings were open
 
 // Leaving mid-thought: keep what we have.
 addEventListener('pagehide', () => { if (listening) finish(); });
@@ -1314,7 +1319,7 @@ $('bugOpen').onclick = () => {
   $('bugLogLabel').textContent = n ? `include the log (${n} lines)` : 'include the log (empty: turn on "keep a log" first)';
   $('bugLine').textContent = '';
   $('bugSend').disabled = false;
-  $('bugSheet').showModal();
+  openSheet($('bugSheet'));
 };
 $('bugSend').onclick = async () => {
   const note = $('bugNote').value.trim();
