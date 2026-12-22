@@ -10,6 +10,41 @@ function pickMime() {
   return opts.find(m => window.MediaRecorder?.isTypeSupported?.(m)) || '';
 }
 
+// One microphone for the whole time the app is open.
+// On iPhone, a home-screen app that stops its microphone and asks for it again gets one that sends only silence
+// (bug report r_2shv66ez62cjzivzc3ru: every talk after the first had level 0 and a 5-byte recording).
+// So the microphone is asked for once and kept between talks; each talk gets its own recorder on it.
+// It is let go when the app goes to the background (releaseMic), and asked for again at the next talk.
+let mic = null;
+const usable = s => s && s.getAudioTracks().length > 0 && s.getAudioTracks().every(t => t.readyState === 'live' && !t.muted);
+async function getMic() {
+  if (usable(mic)) { log('using the microphone already open'); return mic; }
+  if (mic) { log('the open microphone was ended or muted: asking again'); releaseMic(); }
+  log('asking for the microphone');
+  let s;
+  try {
+    s = await navigator.mediaDevices.getUserMedia({
+      audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+    });
+  } catch (e) {
+    log(`microphone refused: ${e?.name || ''} ${e?.message || e}`);
+    throw e;
+  }
+  for (const tr of s.getAudioTracks()) {
+    log(`mic track: "${tr.label}" state=${tr.readyState} muted=${tr.muted} enabled=${tr.enabled}`);
+    tr.addEventListener('mute', () => log('mic track muted'));
+    tr.addEventListener('unmute', () => log('mic track unmuted'));
+    tr.addEventListener('ended', () => log('mic track ended'));
+  }
+  return (mic = s);
+}
+export function releaseMic() {
+  if (!mic) return;
+  mic.getTracks().forEach(t => t.stop());
+  mic = null;
+  log('microphone let go');
+}
+
 export class Listening {
   constructor({ lang = navigator.language || 'en-US', liveWords = true, onWords, onLevel, onState, onNote } = {}) {
     Object.assign(this, { lang, liveWords, onWords, onLevel, onState, onNote });
@@ -43,21 +78,7 @@ export class Listening {
   now() { return this.state === 'on' ? performance.now() - this.runStart : this.duration || 0; }
 
   async start() {
-    log('asking for the microphone');
-    try {
-      this.stream = await navigator.mediaDevices.getUserMedia({
-        audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
-      });
-    } catch (e) {
-      log(`microphone refused: ${e?.name || ''} ${e?.message || e}`);
-      throw e;
-    }
-    for (const tr of this.stream.getAudioTracks()) {
-      log(`mic track: "${tr.label}" state=${tr.readyState} muted=${tr.muted} enabled=${tr.enabled}`);
-      tr.addEventListener('mute', () => log('mic track muted'));
-      tr.addEventListener('unmute', () => log('mic track unmuted'));
-      tr.addEventListener('ended', () => log('mic track ended'));
-    }
+    this.stream = await getMic();
     this.startedAt = Date.now();
     const mime = pickMime();
     this.rec = new MediaRecorder(this.stream, mime ? { mimeType: mime } : undefined);
@@ -106,7 +127,7 @@ export class Listening {
     return new Promise(resolve => {
       this.rec.onstop = async () => {
         log(`recorder stopped: ${this.chunks.length} pieces, ${this.bytes || 0} bytes`);
-        this.stream.getTracks().forEach(t => t.stop());
+        // The microphone itself stays open for the next talk (see getMic).
         const blob = new Blob(this.chunks, { type: this.mime });
         await settled;
         log(`talk put away: ${this.words.length} phrases heard`);
