@@ -399,7 +399,7 @@ async function beginTalk() {
   }
   listening = l;
   stickToEnd = true;
-  voiceLevels = [];
+  voiceAmp = 0; voicePhase = 0; voiceAt = 0;
   render();
   renderLive();
   if (settings.live && liveWordsNeedsUpdate) showNote(`words while you speak need iOS ${IOS_LIVE_WORDS_FROM.join('.')} or later. your voice is being kept.`, 6000);
@@ -408,32 +408,42 @@ async function beginTalk() {
   return true;
 }
 
-// With no live words, the card shows a line that moves with the voice where the words would be, so it is plain
-// that the audio is being recorded. It shows the same voice level as the light in the bar; no timer.
-let voiceLevels = [];
-const VOICE_SAMPLES = 90;
+// With no live words, the card shows a slow wave where the words would be, so it is plain that the audio is
+// being recorded. It swells with the voice (the same level as the light in the bar) and settles in silence; no timer.
+// Calm on purpose: the height eases toward the voice over about a second, and the wave drifts slowly.
+let voiceAmp = 0, voicePhase = 0, voiceAt = 0;
 function audioOnly() { return !(settings.live && liveWordsSupported); }
 function drawVoice(v) {
   if (!listening || !audioOnly()) return;
-  voiceLevels.push(v);
-  if (voiceLevels.length > VOICE_SAMPLES) voiceLevels.shift();
   const cv = $('voiceLine');
   if (!cv) return;
+  const now = performance.now();
+  const dt = voiceAt ? Math.min(0.1, (now - voiceAt) / 1000) : 0;
+  voiceAt = now;
+  voiceAmp += (Math.min(1, v * 1.6) - voiceAmp) * Math.min(1, dt * 1.5);
+  voicePhase += dt * 0.9;
   const dpr = window.devicePixelRatio || 1;
   const w = cv.clientWidth, h = cv.clientHeight;
   if (cv.width !== Math.round(w * dpr) || cv.height !== Math.round(h * dpr)) { cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr); }
   const g = cv.getContext('2d');
   g.setTransform(dpr, 0, 0, dpr, 0, 0);
   g.clearRect(0, 0, w, h);
-  g.fillStyle = getComputedStyle(cv).color;
-  const step = w / VOICE_SAMPLES, bar = Math.max(1.5, step * 0.55);
-  voiceLevels.forEach((lv, i) => {
-    const bh = Math.max(2, Math.min(1, lv * 1.6) * h);
-    const x = w - (voiceLevels.length - i) * step;
+  g.strokeStyle = getComputedStyle(cv).color;
+  g.lineCap = 'round';
+  const mid = h / 2, height = (0.06 + 0.94 * voiceAmp) * (h / 2 - 2);
+  [[1, 1.6, 0, 1.6], [0.55, 2.3, 1.7, 1]].forEach(([alpha, waves, shift, width]) => {
+    g.globalAlpha = alpha;
+    g.lineWidth = width;
     g.beginPath();
-    g.roundRect ? g.roundRect(x, (h - bh) / 2, bar, bh, bar / 2) : g.rect(x, (h - bh) / 2, bar, bh);
-    g.fill();
+    for (let x = 0; x <= w; x += 2) {
+      const t = x / w;
+      const edge = Math.sin(Math.PI * t);   // calm at both ends
+      const y = mid + Math.sin(t * Math.PI * 2 * waves + voicePhase + shift) * height * edge;
+      x ? g.lineTo(x, y) : g.moveTo(x, y);
+    }
+    g.stroke();
   });
+  g.globalAlpha = 1;
 }
 
 function renderLive() {
