@@ -44,6 +44,8 @@ const gfHref = (...fs) => {
   const fam = fs.filter(f => f.gf).map(f => 'family=' + f.gf);
   return fam.length ? `https://fonts.googleapis.com/css2?${fam.join('&')}&display=swap` : '';
 };
+// Every title font at once, for the editor's picker, where each choice is written in its own font.
+export const allFontsHref = () => gfHref(...FONTS, ...CJK_FONTS);
 export function fontStyle(font = {}) {
   const f = fontOf(FONTS, font.title), c = fontOf(CJK_FONTS, font.cjk);
   const stack = `${f.family}, ${c.family}, ${f.sans ? 'system-ui, sans-serif' : 'Georgia, serif'}`;
@@ -71,6 +73,14 @@ export function blankVibe() {
   };
 }
 
+// ---------- undo in the editor ----------
+// A copy that later edits cannot reach. Pictures are shared, not copied: they are never changed in place.
+const partCopy = p => p && { ...p, crop: p.crop && { ...p.crop }, adjust: p.adjust && { ...p.adjust } };
+export const snapshot = m => ({ ...m, colors: { ...m.colors }, font: { ...m.font }, words: structuredClone(m.words), cover: partCopy(m.cover), card: partCopy(m.card) });
+// Do two copies look and read the same?
+const plain = m => JSON.stringify([m.name, m.blurb, m.by, m.colors, m.lightCover, m.font, m.words, m.cover && [m.cover.crop, m.cover.adjust], m.card && [m.card.from, m.card.crop, m.card.adjust]]);
+export const sameVibe = (a, b) => a.cover?.blob === b.cover?.blob && a.card?.blob === b.card?.blob && plain(a) === plain(b);
+
 // ---------- turning a stored vibe into something the app can wear ----------
 const urls = new Map();   // vibe id -> object URLs, so they can be freed when the vibe changes
 export function freeURLs(id) { for (const u of urls.get(id) || []) URL.revokeObjectURL(u); urls.delete(id); }
@@ -80,9 +90,10 @@ const say = (v, d = new Date()) => {
   const part = DAYPARTS.filter(([, , from]) => from <= h).pop()[0];
   return v?.[part] || Object.values(v || {}).find(Boolean) || '';
 };
-export function asTemplate(m) {
-  freeURLs(m.id);
-  const u = b => { if (!b) return ''; const x = URL.createObjectURL(b); urls.get(m.id)?.push(x) ?? urls.set(m.id, [x]); return x; };
+// `urlOf` makes the picture addresses; the editor brings its own, so the ones the app is wearing are left alone.
+export function asTemplate(m, urlOf) {
+  if (!urlOf) freeURLs(m.id);
+  const u = urlOf || (b => { if (!b) return ''; const x = URL.createObjectURL(b); urls.get(m.id)?.push(x) ?? urls.set(m.id, [x]); return x; });
   const cover = u(m.cover?.blob), card = u(m.card?.blob || m.cover?.blob), thumb = u(m.thumb || m.cover?.blob);
   const fs = fontStyle(m.font);
   return {

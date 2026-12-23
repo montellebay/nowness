@@ -1,229 +1,273 @@
-// Make your own vibe: a cover picture for the blank card, a quieter one behind the words,
-// colours, lettering, and every word the app says, grouped by where it shows up.
+// Make your own vibe, on the cover itself. The cover is the app's real screen, a little smaller (js/cover.js); every part
+// that can change has a dashed outline. Touch one and a small sheet holds only its words, lettering or colours.
+// The cover never changes size while editing: it slides, so the part being changed stays in sight above the sheet.
 import * as db from './db.js';
-import { DAYPARTS, WORD_GROUPS, FONTS, CJK_FONTS, blankVibe, fontStyle, renderPicture, toBlob, makeThumb, colorsFrom, loadBitmap, packVibe } from './vibes.js';
-import { PLAIN, OLD_PLAIN } from './templates.js';
+import { DAYPARTS, WORD_GROUPS, FONTS, CJK_FONTS, blankVibe, asTemplate, snapshot, sameVibe, allFontsHref, renderPicture, toBlob, makeThumb, colorsFrom, loadBitmap, packVibe } from './vibes.js';
+import { PLAIN, OLD_PLAIN, loadFonts } from './templates.js';
+import { makeCover } from './cover.js';
 
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const PAPERS = [['#f4efe6', 'paper'], ['#ffffff', 'mist'], ['#1d2230', 'dusk']];
 const COVER_ADJ = { light: 0, colour: 0, warmth: 0, fade: 0, soften: 0, paper: '#f4efe6' };
 const CARD_ADJ = { light: .1, colour: -.25, warmth: 0, fade: .45, soften: .3, paper: '#f4efe6' };
+const VIEWS = [['cover', 'opening'], ['card', 'in a card'], ['talk', 'talking']];
 
 let m = null;          // the vibe being made
 let hooks = {};
-let view = 'cover';    // which screen the little preview shows
-let dirty = false;
+let view = 'cover';    // which of the app's screens is shown
+let sel = null;        // the part being changed: 'title', 'call', 'words', 'pic', 'name', or a button's key
+let tab = 'words';     // which side of that part: its words, its lettering or its colours
+let part = null;       // the time of day whose words are shown and changed; null = now
+let full = false;      // seeing it at full size, without outlines
+let kept = null, last = null, past = [];   // as stored, as of the last finished change, and the ones before it (undo)
+let cover = null, phone = { w: 0, h: 0 };
 const bitmaps = new Map();   // blob -> ImageBitmap of the original picture
+const urls = new Map();      // blob -> object URL, while the editor is open
+const urlOf = b => { if (!b) return ''; if (!urls.has(b)) urls.set(b, URL.createObjectURL(b)); return urls.get(b); };
 
 export function openMaker(vibe, h = {}) {
+  shut();
   hooks = h;
   m = vibe ? structuredClone(vibe) : blankVibe();
   // blobs survive structuredClone; keep the very same blobs, not copies
   if (vibe) for (const k of ['cover', 'card']) if (vibe[k]) { m[k].blob = vibe[k].blob; m[k].src = vibe[k].src; }
   if (vibe) m.thumb = vibe.thumb;
   m.font ||= blankVibe().font;
-  dirty = false;
-  view = 'cover';
-  draw();
-  window.scrollTo(0, 0);
+  kept = snapshot(m); last = snapshot(m); past = [];
+  view = 'cover'; sel = null; tab = 'words'; part = null; full = false;
+  build();
 }
 export const makerOpen = () => !!m;
+// Leaving keeps what was changed. A new vibe that was never touched leaves nothing behind.
 export async function closeMaker() {
-  if (m && dirty && (m.cover || m.name)) await save();
+  if (m && !sameVibe(m, kept)) await save();
   m = null;
+  shut();
+}
+function shut() {
+  cover?.destroy();
+  cover = null;
+  for (const u of urls.values()) URL.revokeObjectURL(u);
+  urls.clear();
 }
 
-// ---------- the form ----------
-const dayWords = (key, label, hint) => {
-  const v = m.words[key];
-  const byDay = typeof v === 'object';
-  return `<div class="mk-field"><div class="mk-row"><b>${label}</b>
-    <label class="mk-toggle"><input type="checkbox" data-byday="${key}" ${byDay ? 'checked' : ''}> changes through the day</label></div>
-    ${byDay
-      ? `<div class="mk-days">${DAYPARTS.map(([k, l]) => `<label><span class="small">${l}</span><input data-day="${key}.${k}" value="${esc(v[k] || '')}" maxlength="80" placeholder="${esc(Object.values(v).find(Boolean) || hint)}"></label>`).join('')}</div>`
-      : `<input data-word="${key}" value="${esc(v)}" maxlength="80" placeholder="${esc(hint)}">`}</div>`;
-};
+// ---------- the screen ----------
+function build() {
+  $('maker').innerHTML = `<div id="mkStage" class="mk-stage"></div>
+    <header class="mk-top"><button type="button" id="mkBack" class="link">‹ back</button><button type="button" id="mkUndo" class="link">undo</button><button type="button" id="mkSee" class="link">see it full</button><button type="button" id="mkWear" class="pill strong">wear it</button></header>
+    <div id="mkDock" class="mk-dock"></div>
+    <section id="mkSheet" class="mk-sheet" aria-label="Change this part" hidden></section>
+    <button type="button" id="mkFull" class="mk-full" hidden><span>tap anywhere to go back to editing</span></button>`;
+  cover = makeCover($('mkStage'), pick, () => place());
+  measure(true);
+  draw();
+}
+function draw() { drawSheet(); drawCover(); }
+function drawCover() {
+  if (!cover) return;
+  cover.draw({ t: asTemplate(m, urlOf), view, date: when(), sel, tab, marks: !full });
+  $('mkUndo').disabled = !past.length && sameVibe(m, last);
+  place();
+}
+const when = () => { const d = new Date(); if (part) d.setHours(DAYPARTS.find(([k]) => k === part)[2], 0, 0, 0); return d; };
+const nowPart = () => part || DAYPARTS.filter(([, , from]) => from <= new Date().getHours()).pop()[0];
+
+// The size of the phone's screen. While a text field here has the keyboard up the screen may be reported shorter; that is
+// the keyboard, not the phone, so the size is only taken again when the width changes or no field is being typed in.
+const typing = () => $('maker').contains(document.activeElement) && document.activeElement.matches('input:not([type]), input[type=text]');
+function measure(force) {
+  if (force || innerWidth !== phone.w || !typing()) phone = { w: innerWidth, h: innerHeight };
+}
+function place() {
+  if (!cover) return;
+  const box = $('maker').style, vv = window.visualViewport;
+  box.top = `${vv ? vv.offsetTop : 0}px`;
+  box.height = `${vv ? vv.height : innerHeight}px`;
+  const room = $('maker').clientHeight, top = full ? 0 : document.querySelector('.mk-top').offsetHeight;
+  const dock = parseFloat(getComputedStyle($('maker')).getPropertyValue('--dock')) + insets().bottom;
+  const s = full ? 1 : Math.min(.9, (phone.h - top - dock) / phone.h);
+  cover.size(phone.w, phone.h, s, insets());
+  let y = top;
+  const at = !full && sel && cover.where(sel);
+  if (at) {   // slide so the part sits in the middle of the space left, without pulling the cover's edges into it
+    const end = room - $('mkSheet').offsetHeight;
+    y = Math.min(top, Math.max(Math.min(top, end - 8 - phone.h * s), top + (end - top) / 2 - (at.top + at.height / 2) * s));
+  }
+  cover.move((phone.w - phone.w * s) / 2, y);
+}
+// The strips the phone keeps for its clock and home bar.
+function insets() {
+  const c = getComputedStyle($('maker'));
+  return { top: parseFloat(c.paddingTop) || 0, bottom: parseFloat(c.paddingBottom) || 0 };
+}
+const refit = () => { if (m && cover) { measure(); place(); } };
+addEventListener('resize', refit);
+window.visualViewport?.addEventListener('resize', refit);
+window.visualViewport?.addEventListener('scroll', refit);
+
+function pick(id) {
+  if (!(sel in PLAIN && id in PLAIN) && id !== sel) tab = 'words';
+  sel = id;
+  draw();
+}
+
+// ---------- undo ----------
+// One finished change (a field left, a choice made, a slider let go) is one step.
+function commit() {
+  if (sameVibe(m, last)) return;
+  past.push(last);
+  last = snapshot(m);
+}
+function undo() {
+  commit();   // a word still being typed counts as a change of its own
+  const to = past.pop();
+  if (!to) return;
+  m = { ...snapshot(to), createdAt: m.createdAt, updatedAt: m.updatedAt, shared: m.shared, from: m.from };
+  last = snapshot(m);
+  draw();
+}
+
+// ---------- the sheet ----------
+const LABEL = Object.fromEntries(WORD_GROUPS.flatMap(([, list]) => list));
+const NAMES = { title: 'the title', call: 'the prompt', words: 'your words', pic: 'the picture', name: 'name and share',
+  photo: 'the photo button', talk: 'the talk button', write: 'the write button', listening: 'while you talk', settle: 'the save button', letGo: 'the delete button', earlier: 'the past cards tab' };
+// Two words are seen only for a moment, so they are changed beside the button they follow.
+const ALSO = { listening: ['resting'], settle: ['settled'] };
+const tabsOf = id => id === 'title' || id === 'call' ? ['words', 'lettering', 'colour'] : id === 'earlier' ? null : id in PLAIN ? ['words', 'colour'] : null;
+const seg = (list, on, name) => `<div class="mk-seg" role="group">${list.map(([v, l]) => `<button type="button" data-${name}="${v}" aria-pressed="${v === on}">${l}</button>`).join('')}</div>`;
 const colorIn = (k, label) => `<label class="mk-color"><input type="color" data-color="${k}" value="${m.colors[k]}"><span>${label}</span></label>`;
-const picRow = (k) => {
-  const p = m[k];
-  const has = !!p?.blob;
-  return `<div class="mk-pic-row"><span class="mk-swatch" data-pic="${k}"></span><div class="mk-pic-acts">
-    ${k === 'card' ? `<label class="mk-toggle"><input type="radio" name="cardFrom" value="cover" ${!p || p.from === 'cover' ? 'checked' : ''}> the cover, softened</label>
-    <label class="mk-toggle"><input type="radio" name="cardFrom" value="own" ${p?.from === 'own' ? 'checked' : ''}> a picture of its own</label>` : ''}
-    <div class="actions">${k === 'cover' || p?.from === 'own' ? `<button type="button" class="pill" data-choose="${k}">${has ? 'another picture' : 'choose a picture'}</button>` : ''}
-    ${has || (k === 'card' && m.cover) ? `<button type="button" class="pill" data-adjust="${k}">crop and soften</button>` : ''}</div></div></div>`;
-};
+const check = (attr, on, label, off = false) => `<label class="mk-toggle"><input type="checkbox" ${attr} ${on ? 'checked' : ''} ${off ? 'disabled' : ''}> ${label}</label>`;
 
-function draw() {
-  const f = m.font;
-  $('maker').innerHTML = `
-  <header class="when"><button type="button" id="mkBack" class="link small">back to vibes</button><h1>${m.from ? 'a vibe' : 'your own vibe'}</h1></header>
-  <div class="mk-stick">
-    <div id="mkPhone" class="mk-phone"><div class="mk-paint"></div><div class="mk-face"></div></div>
-    <div class="mk-stick-side">
-      <div class="mk-seg" role="group" aria-label="Preview">
-        <button type="button" data-view="cover" aria-pressed="${view === 'cover'}">opening</button>
-        <button type="button" data-view="card" aria-pressed="${view === 'card'}">in a card</button></div>
-      <p class="small">A preview of how it will look. Your cards stay as they are in every vibe.</p>
-      <button type="button" id="mkWear" class="pill strong">wear it</button>
-    </div>
-  </div>
+function lineSheet(k) {
+  const v = m.words[k], byDay = typeof v === 'object', p = nowPart();
+  const hint = k === 'title' ? 'the light is here' : 'speak to the light';
+  return `<input ${byDay ? `data-day="${k}.${p}"` : `data-word="${k}"`} value="${esc(byDay ? v[p] || '' : v)}" maxlength="80" aria-label="${NAMES[k]}" placeholder="${esc(byDay ? Object.values(v).find(Boolean) || hint : hint)}">
+    ${check(`data-byday="${k}"`, byDay, 'changes through the day')}
+    ${byDay ? `<div class="mk-x" data-keep="day">${DAYPARTS.map(([id, l]) => `<button type="button" class="pill" data-part="${id}" aria-pressed="${id === p}">${l}</button>`).join('')}</div>` : ''}`;
+}
+function letteringSheet(k) {
+  const f = m.font, now = FONTS.find(x => x.id === f.title) || FONTS[0], zh = CJK_FONTS.find(x => x.id === f.cjk) || CJK_FONTS[0];
+  const words = asTemplate(m, urlOf)[k](when()) || 'the light is here';
+  loadFonts(document, allFontsHref());
+  return `<div class="mk-x" data-keep="font" role="group" aria-label="Font">${FONTS.map(x => `<button type="button" class="mk-font" data-title="${x.id}" aria-pressed="${x === now}"><span style="font-family:${x.family}, ${zh.family};font-style:${f.italic !== false && !x.noItalic ? 'italic' : 'normal'}">${esc(words)}</span><small>${esc(x.name)}</small></button>`).join('')}</div>
+    <div class="mk-x" data-keep="cjk" role="group" aria-label="中文 font">${CJK_FONTS.map(x => `<button type="button" class="mk-font zh" data-cjk="${x.id}" aria-pressed="${x === zh}"><span style="font-family:${x.family}">${esc(x.name)}</span></button>`).join('')}</div>
+    <div class="mk-row"><label class="mk-range"><span>size</span><input type="range" data-size min="0.75" max="1.35" step="0.05" value="${f.size || 1}"></label>
+    ${check('data-italic', f.italic !== false && !now.noItalic, 'italic', now.noItalic)}</div>
+    <p class="small">The title and the prompt share one lettering.</p>`;
+}
+const inkSheet = () => `<div class="mk-colors">${colorIn('ink', 'words')}</div>
+  ${check('data-lightcover', m.lightCover, 'light words on the cover, for a dark picture')}`;
+const buttonColors = () => `<div class="mk-colors">${colorIn('accent', 'main button')}${colorIn('accentInk', 'its words')}${colorIn('sun', 'the light')}</div>
+  <label class="mk-range"><span>glow of the light</span><input type="range" data-glow min="0.2" max="1" step="0.05" value="${m.colors.glow}"></label>
+  <p class="small">The main button is “save”, in a card.</p>`;
+const buttonWords = id => [id, ...(ALSO[id] || [])].map(k => {
+  const own = m.words.buttons[k];
+  const input = `<input data-btn="${k}" value="${esc(own === PLAIN[k] || own === OLD_PLAIN[k] ? '' : own || '')}" placeholder="${esc(PLAIN[k])}" maxlength="30" aria-label="${LABEL[k]}">`;
+  return ALSO[id] ? `<label class="mk-field"><span class="small">${LABEL[k]}</span>${input}</label>` : input;
+}).join('') + '<p class="small">Leave it empty to keep the usual word.</p>';
+const wordsSheet = () => `${check('data-usewords', m.font.words, 'use the title lettering here too')}<div class="mk-colors">${colorIn('ink', 'words')}</div>`;
+function pictureSheet() {
+  const k = view === 'cover' ? 'cover' : 'card', p = m[k], own = p?.from === 'own';
+  return `${k === 'card' ? `<p class="small">Behind your words, inside a card.</p><div>
+      <label class="mk-toggle"><input type="radio" name="cardFrom" value="cover" ${own ? '' : 'checked'}> the cover, softened</label>
+      <label class="mk-toggle"><input type="radio" name="cardFrom" value="own" ${own ? 'checked' : ''}> a picture of its own</label></div>` : ''}
+    <div class="actions">${k === 'cover' || own ? `<button type="button" class="pill" data-choose="${k}">${p?.blob ? 'another picture' : 'choose a picture'}</button>` : ''}
+      ${p?.blob || (k === 'card' && m.cover) ? `<button type="button" class="pill" data-adjust="${k}">crop and soften</button>` : ''}
+      ${m.cover ? '<button type="button" id="mkAuto" class="pill">take the colours from the cover</button>' : ''}</div>
+    <div class="mk-colors">${m.cover ? '' : colorIn('top', 'sky')}${colorIn('bottom', 'ground')}</div>`;
+}
+const nameSheet = () => `<input data-meta="name" value="${esc(m.name)}" maxlength="40" aria-label="its name" placeholder="its name, e.g. Morning tea">
+  <input data-meta="blurb" value="${esc(m.blurb)}" maxlength="80" aria-label="about it" placeholder="a few words about it (shown in the list)">
+  <input data-meta="by" value="${esc(m.by)}" maxlength="40" aria-label="made by" placeholder="made by (only if you share it)">
+  <div class="actions"><button type="button" id="mkSave" class="pill strong">keep this vibe</button><button type="button" id="mkFile" class="pill">save as a file</button><button type="button" id="mkShare" class="pill">share with everyone</button></div>
+  <p class="small mk-note" id="mkNote" role="status" hidden></p>
+  <p class="small">${m.shared ? `Sent to share on ${new Date(m.shared.at).toLocaleDateString()}. ` : ''}Sharing packs the vibe into one file (the finished pictures, colours, lettering and words, nothing from your cards) for you to send to the keeper of Nowness. Once it is looked at and approved, anyone can find it under “find more”.</p>
+  ${m.createdAt !== m.updatedAt || m.from ? `<button type="button" id="mkDelete" class="link small">let this vibe go</button>` : ''}`;
 
-  <section class="mk-sec"><h3>its name</h3>
-    <input data-meta="name" value="${esc(m.name)}" maxlength="40" placeholder="e.g. Morning tea">
-    <input data-meta="blurb" value="${esc(m.blurb)}" maxlength="80" placeholder="a few words about it (shown in the list)">
-    <input data-meta="by" value="${esc(m.by)}" maxlength="40" placeholder="made by (only if you share it)">
-  </section>
-
-  <section class="mk-sec"><h3>opening · the blank card</h3>
-    <p class="small">What you see when the app opens, before anything is said.</p>
-    ${picRow('cover')}
-    ${dayWords('title', 'the title', 'the light is here')}
-    ${dayWords('call', 'the prompt on a blank card', 'speak to the light')}
-  </section>
-
-  <section class="mk-sec"><h3>inside a card · behind your words</h3>
-    <p class="small">A quieter picture, so the words and photos are easy to read.</p>
-    ${picRow('card')}
-  </section>
-
-  <section class="mk-sec"><h3>light and colour</h3>
-    ${m.cover ? '<button type="button" id="mkAuto" class="pill">take the colours from the cover</button>' : ''}
-    <div class="mk-colors">${colorIn('sun', 'the light')}${colorIn('ink', 'words')}${colorIn('accent', 'main button')}${colorIn('accentInk', 'its words')}${colorIn('top', 'sky (no picture)')}${colorIn('bottom', 'ground')}</div>
-    <label class="mk-range"><span>glow of the light</span><input type="range" data-glow min="0.2" max="1" step="0.05" value="${m.colors.glow}"></label>
-    <label class="mk-toggle"><input type="checkbox" data-lightcover ${m.lightCover ? 'checked' : ''}> light words on the cover (for a dark picture)</label>
-  </section>
-
-  <section class="mk-sec"><h3>lettering</h3>
-    <label class="mk-field"><b>title and prompt</b><select data-font="title">${FONTS.map(x => `<option value="${x.id}" ${x.id === f.title ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select></label>
-    <label class="mk-field"><b>中文</b><select data-font="cjk">${CJK_FONTS.map(x => `<option value="${x.id}" ${x.id === f.cjk ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select></label>
-    <label class="mk-range"><span>size</span><input type="range" data-font="size" min="0.75" max="1.35" step="0.05" value="${f.size || 1}"></label>
-    <label class="mk-toggle"><input type="checkbox" data-font="italic" ${f.italic !== false ? 'checked' : ''}> italic</label>
-    <label class="mk-toggle"><input type="checkbox" data-font="words" ${f.words ? 'checked' : ''}> use it for the words in my cards too</label>
-  </section>
-
-  <section class="mk-sec"><h3>button words</h3>
-    <p class="small">Leave one empty to keep the usual word.</p>
-    ${WORD_GROUPS.map(([g, list]) => `<fieldset class="mk-group"><legend>${g}</legend>${list.map(([k, l]) =>
-      `<label><span class="small">${l}</span><input data-btn="${k}" value="${esc(m.words.buttons[k] === PLAIN[k] || m.words.buttons[k] === OLD_PLAIN[k] ? '' : m.words.buttons[k] || '')}" placeholder="${esc(PLAIN[k])}" maxlength="30"></label>`).join('')}</fieldset>`).join('')}
-  </section>
-
-  <section class="mk-sec"><h3>keep and share</h3>
-    <div class="actions">
-      <button type="button" id="mkSave" class="pill strong">keep this vibe</button>
-      <button type="button" id="mkFile" class="pill">save as a file</button>
-      <button type="button" id="mkShare" class="pill">share with everyone</button>
-    </div>
-    <p class="small">${m.shared ? `Sent to share on ${new Date(m.shared.at).toLocaleDateString()}. ` : ''}Sharing packs the vibe into one file (the finished pictures, colours, lettering and words, nothing from your cards) for you to send to the keeper of Nowness. Once it is looked at and approved, anyone can find it under “find more”.</p>
-    <p class="small mk-note" id="mkNote" hidden></p>
-    ${m.createdAt !== m.updatedAt || m.from ? `<button type="button" id="mkDelete" class="link small">let this vibe go</button>` : ''}
-  </section>`;
-  preview();
+function drawSheet() {
+  const el = $('mkSheet'), at = {};
+  el.querySelectorAll('[data-keep]').forEach(x => { at[x.dataset.keep] = x.scrollLeft; });
+  $('mkFull').hidden = !full;
+  document.querySelector('.mk-top').hidden = full;
+  $('mkDock').hidden = full || !!sel;
+  el.hidden = full || !sel;
+  $('mkDock').innerHTML = `${seg(VIEWS, view, 'view')}<div class="actions"><button type="button" class="pill" data-open="pic">picture</button><button type="button" class="pill" data-open="name">name and share</button></div>`;
+  if (!sel) { el.innerHTML = ''; return; }
+  const tabs = tabsOf(sel);
+  if (tabs && !tabs.includes(tab)) tab = 'words';
+  const line = sel === 'title' || sel === 'call';
+  const body = sel === 'name' ? nameSheet() : sel === 'pic' ? pictureSheet() : sel === 'words' ? wordsSheet()
+    : line ? (tab === 'words' ? lineSheet(sel) : tab === 'lettering' ? letteringSheet(sel) : inkSheet())
+      : tab === 'colour' ? buttonColors() : buttonWords(sel);
+  el.innerHTML = `<div class="mk-head"><h2>${NAMES[sel]}</h2><button type="button" id="mkDone" class="pill strong">done</button></div>${tabs ? seg(tabs.map(t => [t, t]), tab, 'tab') : ''}${body}`;
+  el.querySelectorAll('[data-keep]').forEach(x => { x.scrollLeft = at[x.dataset.keep] || 0; });
 }
 
-// ---------- the little phone ----------
-async function preview() {
-  const ph = $('mkPhone');
-  if (!ph) return;
-  const c = m.colors, fs = fontStyle(m.font);
-  if (fs.href && !document.querySelector(`link[href="${fs.href}"]`)) document.head.append(Object.assign(document.createElement('link'), { rel: 'stylesheet', href: fs.href }));
-  const st = ph.style;
-  st.setProperty('--p-top', c.top); st.setProperty('--p-bottom', c.bottom); st.setProperty('--p-sun', c.sun);
-  st.setProperty('--p-ink', c.ink); st.setProperty('--p-accent', c.accent); st.setProperty('--p-accent-ink', c.accentInk);
-  st.setProperty('--p-glow', c.glow); st.setProperty('--p-font', fs.display); st.setProperty('--p-style', fs.upright ? 'normal' : 'italic');
-  st.setProperty('--p-scale', fs.scale); st.setProperty('--p-words', fs.words || 'var(--serif)');
-  const pic = view === 'cover' ? m.cover?.blob : (m.card?.blob || m.cover?.blob);
-  const paint = ph.querySelector('.mk-paint');
-  if (paint.dataset.blob !== String(pic?.size || '')) {
-    if (paint.dataset.url) URL.revokeObjectURL(paint.dataset.url);
-    const u = pic ? URL.createObjectURL(pic) : '';
-    paint.dataset.url = u; paint.dataset.blob = String(pic?.size || '');
-    paint.style.backgroundImage = u ? `url('${u}')` : '';
-  }
-  ph.classList.toggle('pic', !!pic);
-  ph.classList.toggle('cardview', view === 'card');
-  ph.classList.toggle('lightcover', view === 'cover' && !!m.lightCover && !!pic);
-  const say = v => typeof v === 'string' ? v : (v[DAYPARTS.filter(([, , h]) => h <= new Date().getHours()).pop()[0]] || Object.values(v).find(Boolean) || '');
-  const b = m.words.buttons, w = k => esc(b[k] && b[k] !== OLD_PLAIN[k] ? b[k] : PLAIN[k]);
-  ph.querySelector('.mk-face').innerHTML = view === 'cover'
-    ? `<p class="mk-t">${esc(say(m.words.title))}</p><p class="mk-c">${esc(say(m.words.call))}</p>
-       <div class="mk-pills"><span>${w('photo')}</span><span>${w('talk')}</span><span>${w('write')}</span></div><div class="mk-foot"><span>${w('earlier')}</span><span>now</span><span>settings</span></div>`
-    : `<p class="mk-t small">${esc(say(m.words.title))}</p><div class="mk-words">so I was thinking about the river this morning, 河边的风很轻</div>
-       <div class="mk-pills"><span>${w('photo')}</span><span>${w('talk')}</span><span>${w('write')}</span></div>
-       <div class="mk-pills"><span>${w('letGo')}</span><span class="strong">${w('settle')}</span></div>`;
-  // swatches beside the picture buttons
-  for (const k of ['cover', 'card']) {
-    const el = document.querySelector(`[data-pic="${k}"]`);
-    const bl = k === 'cover' ? m.cover?.blob : (m.card?.blob || m.cover?.blob);
-    if (!el) continue;
-    if (el.dataset.url) URL.revokeObjectURL(el.dataset.url);
-    el.dataset.url = bl ? URL.createObjectURL(bl) : '';
-    el.style.backgroundImage = bl ? `url('${el.dataset.url}')` : `linear-gradient(${c.top}, ${c.bottom})`;
-  }
-}
-
-// ---------- reacting to the form ----------
+// ---------- reacting ----------
 const onMaker = (type, fn) => document.addEventListener(type, e => { if (m && e.target.closest?.('#maker')) fn(e); });
 onMaker('input', e => {
   const t = e.target, d = t.dataset;
   if (d.meta) m[d.meta] = t.value;
   else if (d.word) m.words[d.word] = t.value;
-  else if (d.day) { const [k, part] = d.day.split('.'); m.words[k][part] = t.value; }
+  else if (d.day) { const [k, p] = d.day.split('.'); m.words[k][p] = t.value; }
   else if (d.btn) m.words.buttons[d.btn] = t.value.trim() || PLAIN[d.btn];
   else if (d.color) m.colors[d.color] = t.value;
   else if ('glow' in d) m.colors.glow = t.value;
-  else if (d.font === 'size') m.font.size = Number(t.value);
+  else if ('size' in d) m.font.size = Number(t.value);
   else return;
-  dirty = true;
-  preview();
+  drawCover();
 });
 onMaker('change', async e => {
   const t = e.target, d = t.dataset;
   if (d.byday) {
     const k = d.byday, v = m.words[k];
     m.words[k] = t.checked ? Object.fromEntries(DAYPARTS.map(([p]) => [p, typeof v === 'string' ? v : ''])) : (Object.values(v).find(Boolean) || '');
-    return redraw();
-  }
-  if ('lightcover' in d) m.lightCover = t.checked;
-  else if (d.font === 'title' || d.font === 'cjk') m.font[d.font] = t.value;
-  else if (d.font === 'italic' || d.font === 'words') m.font[d.font] = t.checked;
+  } else if ('lightcover' in d) m.lightCover = t.checked;
+  else if ('italic' in d) m.font.italic = t.checked;
+  else if ('usewords' in d) m.font.words = t.checked;
   else if (t.name === 'cardFrom') {
-    if (t.value === 'cover') { m.card = m.cover ? { from: 'cover', crop: { ...m.cover.crop }, adjust: { ...CARD_ADJ, paper: m.card?.adjust?.paper || CARD_ADJ.paper } } : null; if (m.card) await renderCard(); }
+    if (t.value === 'cover') { m.card = m.cover ? { from: 'cover', crop: { ...(m.cover.crop || { x: .5, y: .5, z: 1 }) }, adjust: { ...CARD_ADJ, paper: m.card?.adjust?.paper || CARD_ADJ.paper } } : null; if (m.card) await renderCard(); }
     else m.card = { ...(m.card || {}), from: 'own', src: null, blob: null };
-    dirty = true;
-    return redraw();
-  } else return;
-  dirty = true;
-  preview();
+  } else { commit(); return drawCover(); }   // a field, colour or slider that has been let go: already drawn, now one undo step
+  commit();
+  draw();
 });
 onMaker('click', async e => {
   const b = e.target.closest('button');
   if (!b) return;
+  const d = b.dataset;
   if (b.id === 'mkBack') return hooks.back?.();
-  if (b.dataset.view) { view = b.dataset.view; document.querySelectorAll('.mk-seg button').forEach(x => x.setAttribute('aria-pressed', String(x === b))); return preview(); }
-  if (b.dataset.choose) return choose(b.dataset.choose);
-  if (b.dataset.adjust) return adjust(b.dataset.adjust);
-  if (b.id === 'mkAuto') { await autoColors(); return redraw(); }
+  if (b.id === 'mkUndo') return undo();
+  if (b.id === 'mkSee' || b.id === 'mkFull') { commit(); full = b.id === 'mkSee'; document.activeElement?.blur?.(); return draw(); }
+  if (b.id === 'mkDone') { commit(); sel = null; return draw(); }
+  if (d.view) { view = d.view; sel = null; return draw(); }
+  if (d.open) return pick(d.open);
+  if (d.tab) { commit(); tab = d.tab; return draw(); }
+  if (d.part) { commit(); part = d.part; return draw(); }
+  if (d.title || d.cjk) { if (d.title) m.font.title = d.title; else m.font.cjk = d.cjk; commit(); return draw(); }
+  if (d.choose) return choose(d.choose);
+  if (d.adjust) return adjust(d.adjust);
+  if (b.id === 'mkAuto') { await autoColors(); commit(); return draw(); }
   if (b.id === 'mkWear') { await save(); return hooks.wear?.(m.id); }
-  if (b.id === 'mkSave') { await save(); return note('kept on this phone.'); }
+  if (b.id === 'mkSave') { await save(); draw(); return note('kept on this phone.'); }
   if (b.id === 'mkFile') return download(await packVibe(m));
   if (b.id === 'mkShare') return share();
   if (b.id === 'mkDelete') {
     if (!b.classList.contains('sure')) { b.classList.add('sure'); b.textContent = 'sure? tap again'; return; }
     await db.deleteVibe(m.id);
-    dirty = false;
+    kept = snapshot(m);   // nothing left to keep on the way out
     return hooks.deleted?.(m.id);
   }
 });
-function redraw() { const y = scrollY; draw(); scrollTo(0, y); }
-function note(t) { const n = $('mkNote'); if (n) { n.textContent = t; n.hidden = !t; } }
+function note(t) { const n = $('mkNote'); if (n) { n.textContent = t; n.hidden = !t; place(); } }
 
 async function save() {
   if (!m.thumb && m.cover?.blob) m.thumb = await makeThumb(m.cover.blob);
   if (!m.name.trim()) m.name = 'my vibe';
   await db.putVibe(m);
-  dirty = false;
+  commit();
+  kept = snapshot(m);
   await hooks.saved?.(m);
 }
 function download(file) {
@@ -241,7 +285,7 @@ async function share() {
   } catch (err) { if (err?.name === 'AbortError') return; download(file); }
   m.shared = { at: Date.now() };
   await db.putVibe(m);
-  redraw();
+  draw();
   note('packed. once it is approved it will show under “find more”.');
 }
 
@@ -291,7 +335,6 @@ async function autoColors() {
     c.ink = cc.ink; c.bottom = cc.bottom;
   }
   Object.assign(m.colors, c);
-  dirty = true;
 }
 
 // The crop-and-soften screen. Drag to move, pinch or slide to zoom; light, colour, warmth, fade and soften.
@@ -383,7 +426,7 @@ async function adjust(k, before = null) {
     if (b.dataset.cr === 'cancel') {
       close();
       if (before) { m.cover = before.cover; m.card = before.card; }
-      return redraw();
+      return draw();
     }
     if (b.dataset.cr === 'use') {
       b.disabled = true; b.textContent = 'one moment…';
@@ -394,10 +437,10 @@ async function adjust(k, before = null) {
         if (m.card?.from === 'cover') { if (fresh) m.card.crop = { ...crop }; await renderCard(); }
         if (fresh) await autoColors();
       }
-      dirty = true;
       close();
-      view = k;
-      redraw();
+      commit();
+      if (k === 'cover') view = 'cover'; else if (view === 'cover') view = 'card';
+      draw();
     }
   };
 }
