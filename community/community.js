@@ -1,9 +1,13 @@
 // The community page: every vibe people have shared, newest first.
 // It lives next to the app, so on the phone and browser a vibe was shared from it also knows which ones are yours
 // (js/share.js) and can delete them. The keeper of Nowness, signed in, also sees the counts and can take any down.
-import { communityList, pictureUrl, takeDown, unshare, ownVibeId } from '../js/share.js';
+import { communityList, fetchVibe, pictureUrl, takeDown, unshare, ownVibeId } from '../js/share.js';
+import { vibeFile, download } from '../js/vibes.js';
 
 const $ = id => document.getElementById(id);
+// On iPhone a home-screen app keeps its own storage and no link can open it, so the button would only reach the browser's Nowness.
+const IPHONE = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+const HOME_SCREEN = matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
 let vibes = [], keeper = false, shown = null, busy = false;
 
 async function load() {
@@ -56,7 +60,10 @@ function step() {
   $('count').textContent = keeper ? countLine(v) : '';
   $('get').href = '../#vibe-' + v.id;
   $('get').hidden = !!own;
-  $('how').hidden = !!own;
+  $('get').textContent = IPHONE && !HOME_SCREEN ? 'use it in this browser' : 'get it in Nowness';
+  $('how').hidden = !!own || HOME_SCREEN;   // inside the app itself the button already lands in the right place
+  $('iphone').hidden = !IPHONE;
+  $('which').textContent = v.name;
   $('remove').hidden = !own && !keeper;
   $('remove').className = 'pill';
   $('remove').textContent = own ? 'delete from community' : 'take down';
@@ -75,6 +82,20 @@ $('close').onclick = close;
 $('one').addEventListener('cancel', e => { e.preventDefault(); close(); });   // Escape, Android back
 $('one').addEventListener('click', e => { if (e.target === $('one')) close(); });   // outside the sheet
 
+// The whole vibe as a file, the same one "save as a file" makes in the app.
+$('file').onclick = async () => {
+  const b = $('file'), v = shown;
+  if (b.disabled || !v) return;
+  const say = t => { if (shown === v) { $('note').hidden = false; $('note').textContent = t; } };
+  b.disabled = true;
+  say('getting the file…');
+  try {
+    const file = vibeFile(await fetchVibe(v.id));
+    download(file);
+    say(`${file.name} is in your downloads. To use it, in Nowness open settings → change the vibe → bring one in from a file.`);
+  } catch (e) { say(`could not get the file: ${e.message}`); }
+  b.disabled = false;
+};
 $('remove').onclick = async () => {
   const b = $('remove'), v = shown;
   if (busy || !v) return;

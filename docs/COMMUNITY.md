@@ -41,7 +41,7 @@ Only finished pictures, colours, lettering and words go in. Nothing from anyone'
 There is no review. A shared vibe is public at once, and its maker can delete it. The server side is in montellebay/backend (`apps/nowness/src/vibes.ts`); the app side is `js/share.js`.
 
 1. **name and share → share with everyone** shows what will be public and asks for an optional contact email, which only the keeper (Hoshun) sees. **share** sends the vibe. No sign-in.
-2. It is then under vibes → **find more** in every app, and on the [community page](https://nowness.montellebay.com/community/) (`community/`), which shows the pictures large. "get it in Nowness" there opens the app at `#vibe-<id>`: find more, with that vibe at the top and its **add** button.
+2. It is then under vibes → **find more** in every app, and on the [community page](https://nowness.montellebay.com/community/) (`community/`), which shows the pictures large. "get it in Nowness" there opens the app at `#vibe-<id>`: find more, with that vibe at the top and its **add** button. No link can open a home-screen app on iPhone, so there the page gives the steps instead. **download the file** saves the same file as "save as a file", for "bring one in from a file"; the keeper's count includes these downloads. People without the app get a link to `get/`.
 3. Changes to the vibe stay on the phone until its maker taps **share this version**, which replaces the public one.
 4. **delete from community** is on the same share sheet, and on the community page when it is opened in the same browser or app. The vibe itself stays on the phone. People who already added it keep their copy.
 

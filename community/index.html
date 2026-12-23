@@ -44,7 +44,13 @@
     <button type="button" id="close" class="pill">close</button>
   </div>
   <p id="note" class="small" role="status" hidden></p>
-  <p id="how" class="small">Nowness on your iPhone's home screen? Open it from there instead, then settings → change the vibe → find more.</p>
+  <div id="how" class="how">
+    <div id="iphone" hidden>
+      <b>Nowness on your home screen?</b>
+      <ol><li>Open it from its icon. A web page can't do that on iPhone.</li><li>Go to settings → change the vibe → find more.</li><li>Find “<span id="which"></span>” and tap add.</li></ol>
+    </div>
+    <p class="small"><button type="button" id="file" class="link">download the file</button><a class="link" href="../get/">no Nowness yet? get it</a></p>
+  </div>
 </dialog>
 <script type="module" src="community.js"></script>
 </body>

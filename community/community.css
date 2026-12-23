@@ -22,5 +22,8 @@
 .pictures { display: flex; gap: 10px; justify-content: center; }
 .pictures img { width: auto; height: min(52dvh, 460px); max-width: calc(50% - 5px); border-radius: 18px; }
 .one #get { color: var(--bottom); text-decoration: none; display: inline-flex; align-items: center; }
-/* Opened inside the app itself, "get it" already lands in the right place. */
-@media (display-mode: standalone) { #how { display: none; } }
+.how:not([hidden]) { display: grid; gap: 8px; }
+.how b { font-weight: 500; }
+.how ol { margin: 4px 0 0; padding-left: 1.4em; display: grid; gap: 4px; }
+.how > p { display: flex; flex-wrap: wrap; gap: 0 20px; }
+.how .link { text-decoration: underline; text-underline-offset: 3px; min-height: 44px; padding: 0; display: inline-flex; align-items: center; }

@@ -2,7 +2,7 @@
 // that can change has a dashed outline. Touch one and a small sheet holds only its words, lettering or colours.
 // The cover never changes size while editing: it slides, so the part being changed stays in sight above the sheet.
 import * as db from './db.js';
-import { DAYPARTS, WORD_GROUPS, FONTS, CJK_FONTS, blankVibe, asTemplate, snapshot, sameVibe, allFontsHref, renderPicture, toBlob, makeThumb, colorsFrom, loadBitmap, packVibe, vibeObject } from './vibes.js';
+import { DAYPARTS, WORD_GROUPS, FONTS, CJK_FONTS, blankVibe, asTemplate, snapshot, sameVibe, allFontsHref, renderPicture, toBlob, makeThumb, colorsFrom, loadBitmap, packVibe, vibeObject, download } from './vibes.js';
 import { PLAIN, OLD_PLAIN, TEMPLATES, loadFonts } from './templates.js';
 import { makeCover } from './cover.js';
 import { share, unshare, shareOf, isLive, stateLine, refreshShares, NoAnswer } from './share.js';
@@ -307,11 +307,6 @@ async function save() {
   commit();
   kept = snapshot(m);
   await hooks.saved?.(m);
-}
-function download(file) {
-  const a = Object.assign(document.createElement('a'), { href: URL.createObjectURL(file), download: file.name });
-  a.click();
-  setTimeout(() => URL.revokeObjectURL(a.href), 5000);
 }
 
 // ---------- sharing ----------
