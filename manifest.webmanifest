@@ -8,19 +8,80 @@
   "background_color": "#7fb2e5",
   "theme_color": "#7fb2e5",
   "icons": [
-    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png" },
-    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png" },
-    { "src": "icons/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+    {
+      "src": "icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png"
+    },
+    {
+      "src": "icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png"
+    },
+    {
+      "src": "icons/icon-maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
   ],
   "share_target": {
     "action": "./share-in",
     "method": "POST",
     "enctype": "multipart/form-data",
-    "params": { "title": "title", "text": "text", "url": "url",
-      "files": [{ "name": "media", "accept": ["image/*", "video/*", "audio/*", "text/plain", ".txt"] }] }
+    "params": {
+      "title": "title",
+      "text": "text",
+      "url": "url",
+      "files": [
+        {
+          "name": "media",
+          "accept": [
+            "image/*",
+            "video/*",
+            "audio/*",
+            "text/plain",
+            ".txt"
+          ]
+        }
+      ]
+    }
   },
   "shortcuts": [
-    { "name": "Think out loud", "short_name": "Listen", "url": "./#listen", "icons": [{ "src": "icons/icon-192.png", "sizes": "192x192" }] },
-    { "name": "Earlier moments", "short_name": "Earlier", "url": "./#earlier" }
+    {
+      "name": "Think out loud",
+      "short_name": "Listen",
+      "url": "./#listen",
+      "icons": [
+        {
+          "src": "icons/icon-192.png",
+          "sizes": "192x192"
+        }
+      ]
+    },
+    {
+      "name": "Earlier moments",
+      "short_name": "Earlier",
+      "url": "./#earlier"
+    }
+  ],
+  "screenshots": [
+    {
+      "src": "icons/screen-day.jpg",
+      "sizes": "780x1688",
+      "type": "image/jpeg",
+      "form_factor": "narrow",
+      "label": "A blank card in the mountain morning"
+    },
+    {
+      "src": "icons/screen-night.jpg",
+      "sizes": "780x1688",
+      "type": "image/jpeg",
+      "form_factor": "narrow",
+      "label": "The same card under the stars"
+    }
+  ],
+  "categories": [
+    "lifestyle"
   ]
 }
