@@ -310,7 +310,7 @@ function renderWords() {
     const words = flowHTML(x.items, ph)
       || (mine ? '<p></p>' : x.r?.from === 'shared'
         ? `<p class="empty" contenteditable="false">shared in${x.r.name ? ' as ' + esc(x.r.name) : ''}, without words. play it, or edit the transcription to write them.</p>`
-        : `<p class="empty" contenteditable="false">no transcription for this clip. the audio is kept.${liveWordsNeedsUpdate ? ` update to iOS ${IOS_LIVE_WORDS_FROM.join('.')} or later to fix this.` : ''}</p>`);
+        : (liveWordsNeedsUpdate ? `<p class="empty" contenteditable="false">no transcription for this clip. the audio is kept. update to iOS ${IOS_LIVE_WORDS_FROM.join('.')} or later to fix this.</p>` : ''));
     const player = x.r ? `<div class="player mini" data-clip="${esc(id)}">
         <button class="play" data-play="${esc(id)}" aria-label="Play this clip"><span></span></button>
         <div class="track"><input type="range" min="0" max="1000" value="0" data-scrub="${esc(id)}" aria-label="Position in this clip"></div>
