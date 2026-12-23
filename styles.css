@@ -414,6 +414,10 @@ html[data-lightcover='1'] body.blank .foot .link { color: #fff8ee; }
 .tplmore { display: flex; flex-wrap: wrap; gap: 8px 10px; align-items: center; }
 .tpl.com { grid-template-columns: 56px minmax(0, 1fr) auto; cursor: default; }
 .tpl.com .pill { grid-row: 1 / 3; grid-column: 3; }
+.tpl .thumb img { width: 100%; height: 100%; object-fit: cover; }
+.tpl.picked { border-color: var(--ink); background: var(--veil); }
+#community a, #maker a { color: inherit; }
+.tplmine .shareline { grid-column: 1 / -1; margin: 0 0 6px 8px; }
 
 /* The vibe editor. The room around the cover is dark and plain, whatever the vibe, so the cover is the only thing with its look. */
 .view.maker { position: fixed; inset: 0 0 auto; z-index: 3; height: 100dvh; min-height: 0; max-width: none; display: block; overflow: hidden; background: #1d2023; color: #f3f0ea;

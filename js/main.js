@@ -8,7 +8,8 @@ import { VERSION } from './version.js';
 import { log, newTake, opened, logText, logLines, clearLog, logOn, setLogOn } from './reclog.js';
 import { API } from './drive/auth.js';
 import { readPhoto, MODEL } from './claude.js';
-import { asTemplate, unpackVibe, communityList, fetchCommunityVibe, freeURLs } from './vibes.js';
+import { asTemplate, unpackVibe, freeURLs } from './vibes.js';
+import { communityList, fetchVibe, pictureUrl, shareOf, stateLine, refreshShares, ownIds } from './share.js';
 import { openMaker, closeMaker } from './maker.js';
 import { openSheet, sheetsStepped, leaveStaleSheet } from './sheets.js';
 import { initExport, refreshExport } from './export/ui.js';
@@ -114,7 +115,7 @@ let customs = [];
 const findTpl = id => customs.find(t => t.id === id) || getTemplate(id);
 let T = getTemplate(settings.template);
 async function loadVibes() {
-  try { customs = (await db.allVibes()).map(asTemplate); } catch { customs = []; }
+  try { customs = (await db.allVibes()).map(v => asTemplate(v)); } catch { customs = []; }
   if (settings.template !== T.id) { const t = findTpl(settings.template); if (t.id === settings.template) { T = t; tick(); render(); } }
   else if (T.custom) { T = findTpl(T.id); tick(); render(); }
 }
@@ -1085,11 +1086,15 @@ initDrive({
 
 // ---------- vibes ----------
 const tplButton = t => `<button type="button" class="tpl" data-tpl="${esc(t.id)}" aria-pressed="${t.id === T.id}">${thumb(t)}<b>${esc(t.name)}</b><span class="small">${esc(t.blurb)}</span></button>`;
+const sharedLine = t => { const s = stateLine(shareOf(t.id)); return s ? `<p class="small shareline">${esc(s)}</p>` : ''; };
 function renderTemplates() {
   $('tplList').innerHTML = TEMPLATES.map(tplButton).join('')
-    + (customs.length ? `<h3 class="tplhead">yours</h3>` + customs.map(t => `<div class="tplmine">${tplButton(t)}<button type="button" class="link small" data-edit="${esc(t.id)}">change</button></div>`).join('') : '');
+    + (customs.length ? `<h3 class="tplhead">yours</h3>` + customs.map(t => `<div class="tplmine">${tplButton(t)}<button type="button" class="link small" data-edit="${esc(t.id)}">change</button>${sharedLine(t)}</div>`).join('') : '');
 }
-$('tplBtn').onclick = () => { $('settings').close(); renderTemplates(); openSheet($('templates')); };
+$('tplBtn').onclick = () => {
+  $('settings').close(); renderTemplates(); openSheet($('templates'));
+  refreshShares().then(changed => { if (changed && $('templates').open) renderTemplates(); }).catch(() => {});   // offline: as last heard
+};
 function wear(id) {
   T = findTpl(id);
   settings.template = T.id;
@@ -1121,25 +1126,28 @@ $('vibeFile').onchange = async () => {
   } catch (err) { $('tplNote').textContent = err.message || 'that file could not be read'; }
   $('tplNote').hidden = false;
 };
-// More vibes, made by others and approved, from the community list published with the app.
-$('tplFind').onclick = async () => {
-  $('templates').close();
+// More vibes, shared by the people who made them. `first` is one picked on the community page: it is shown at the top.
+async function findMore(first = '') {
+  if ($('templates').open) $('templates').close();
   openSheet($('community'));
   const list = $('comList');
   list.innerHTML = '<p class="small">looking…</p>';
   try {
-    const vibes = await communityList();
-    const have = new Set((await db.allVibes()).map(x => x.from?.id).filter(Boolean));
-    list.innerHTML = vibes.length ? vibes.map(x => `<div class="tpl com"><span class="thumb" style="background:center/cover url('${esc(x.thumb || '')}')"></span><b>${esc(x.name)}</b>
-      <span class="small">${esc(x.blurb || '')}${x.by ? ' · by ' + esc(x.by) : ''}</span>
-      <button type="button" class="pill" data-get="${esc(x.id)}" ${have.has(x.id) ? 'disabled' : ''}>${have.has(x.id) ? 'you have it' : 'add'}</button></div>`).join('')
-      : '<p class="small">nothing here yet. vibes people share appear here once they are approved.</p>';
+    const vibes = (await communityList()).vibes;
+    const picked = vibes.find(x => x.id === first);
+    if (picked) vibes.unshift(...vibes.splice(vibes.indexOf(picked), 1));
+    const have = new Set((await db.allVibes()).map(x => x.from?.id).filter(Boolean)), own = new Set(ownIds());
+    list.innerHTML = (first && !picked ? '<p class="small">the vibe you picked is no longer shared.</p>' : '')
+      + (vibes.length ? vibes.map(x => `<div class="tpl com${x === picked ? ' picked' : ''}"><span class="thumb"><img src="${esc(pictureUrl(x.version, 'thumb'))}" alt="" loading="lazy"></span><b>${esc(x.name)}</b>
+      <span class="small">${esc(x.blurb || '')}${x.by ? `${x.blurb ? ' · ' : ''}by ${esc(x.by)}` : ''}</span>
+      <button type="button" class="pill" data-get="${esc(x.id)}" ${have.has(x.id) || own.has(x.id) ? 'disabled' : ''}>${own.has(x.id) ? 'yours' : have.has(x.id) ? 'you have it' : 'add'}</button></div>`).join('')
+      : '<p class="small">nothing here yet. make your own vibe and share it, and it shows here.</p>');
     list.onclick = async e => {
       const b = e.target.closest('[data-get]');
       if (!b) return;
       b.disabled = true; b.textContent = 'bringing it…';
       try {
-        const vibe = await fetchCommunityVibe(vibes.find(x => x.id === b.dataset.get));
+        const vibe = await unpackVibe(await fetchVibe(b.dataset.get), 'community');
         vibe.from.id = b.dataset.get;
         await db.putVibe(vibe);
         await loadVibes();
@@ -1148,7 +1156,8 @@ $('tplFind').onclick = async () => {
       } catch (err) { b.textContent = 'could not bring it'; b.disabled = false; }
     };
   } catch { list.innerHTML = '<p class="small">the list could not be reached. are you online?</p>'; }
-};
+}
+$('tplFind').onclick = () => findMore();
 
 const makerHooks = {
   back: () => go('now'),
@@ -1260,6 +1269,7 @@ async function fromShare() {
 //   #earlier  the list of past cards                      (depth 1)
 //   #card     a past card opened from the list           (depth 2; the earlier tab stays lit)
 //   #make     making a vibe
+//   #vibe-<id>  from the community page: "find more" opens over the now tab, with that vibe first
 // Settings and the sheets opened from it add steps of their own on top of these, so back closes them (js/sheets.js).
 const depth = () => history.state?.d || 0;
 function go(view) {
@@ -1289,6 +1299,8 @@ async function route() {
   // Opened by a share from another app (see sw.js): shown as the now tab, then the shared items are taken in.
   const shared = h === 'shared' || h === 'share-failed' ? h : null;
   if (shared) { history.replaceState({ d: 0 }, '', '#now'); h = 'now'; }
+  const picked = h.startsWith('vibe-') ? h.slice(5) : '';
+  if (picked) { history.replaceState({ d: 0 }, '', '#now'); h = 'now'; }
   if (h.startsWith('card-')) {   // links from older versions
     const c = await db.getCard(h.slice(5));
     if (c && c.id !== card.id && !listening) setCard(c);
@@ -1317,6 +1329,7 @@ async function route() {
   if (h === 'earlier') showEarlier();
   if (shared === 'shared') await fromShare();
   if (shared === 'share-failed') showNote('what was shared could not be taken in. try again, or use "from library".', 9000);
+  if (picked) findMore(picked);
   if (h === 'listen') {
     // From a home-screen or lock-screen shortcut: start right away if the browser lets us.
     history.replaceState({ d: 0 }, '', '#now');

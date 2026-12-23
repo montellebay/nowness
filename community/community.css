@@ -1,0 +1,26 @@
+/* The community page: the app's sky, and a wall of covers. */
+.com {
+  position: relative; z-index: 1; max-width: 1000px; margin: 0 auto; min-height: 100dvh;
+  padding: calc(env(safe-area-inset-top) + 18px) max(18px, env(safe-area-inset-right)) calc(env(safe-area-inset-bottom) + 28px) max(18px, env(safe-area-inset-left));
+  display: flex; flex-direction: column; gap: 20px;
+}
+.com header p { margin: 8px 0 0; color: var(--soft); }
+.com .link { display: inline-flex; align-items: center; text-decoration: none; }
+.com footer { margin-top: auto; padding-top: 24px; display: grid; gap: 6px; }
+.com footer a { color: inherit; }
+.grid { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 22px 14px; }
+.grid button { display: grid; gap: 2px; width: 100%; padding: 0; border: 0; background: none; text-align: left; }
+.grid img, .pictures img { display: block; width: 100%; aspect-ratio: 768 / 1376; object-fit: cover; background: var(--veil); }
+.grid img { border-radius: 20px; margin-bottom: 8px; }
+.grid b { font-weight: 500; overflow-wrap: anywhere; }
+.grid .small { overflow-wrap: anywhere; }
+
+.one { max-height: 94dvh; overflow-y: auto; }
+.one[open] { display: grid; gap: 12px; }
+.one p { margin: 0; overflow-wrap: anywhere; }
+.one h2 { margin: 0; overflow-wrap: anywhere; }
+.pictures { display: flex; gap: 10px; justify-content: center; }
+.pictures img { width: auto; height: min(52dvh, 460px); max-width: calc(50% - 5px); border-radius: 18px; }
+.one #get { color: var(--bottom); text-decoration: none; display: inline-flex; align-items: center; }
+/* Opened inside the app itself, "get it" already lands in the right place. */
+@media (display-mode: standalone) { #how { display: none; } }
