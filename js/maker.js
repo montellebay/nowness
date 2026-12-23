@@ -2,9 +2,10 @@
 // that can change has a dashed outline. Touch one and a small sheet holds only its words, lettering or colours.
 // The cover never changes size while editing: it slides, so the part being changed stays in sight above the sheet.
 import * as db from './db.js';
-import { DAYPARTS, WORD_GROUPS, FONTS, CJK_FONTS, blankVibe, asTemplate, snapshot, sameVibe, allFontsHref, renderPicture, toBlob, makeThumb, colorsFrom, loadBitmap, packVibe } from './vibes.js';
+import { DAYPARTS, WORD_GROUPS, FONTS, CJK_FONTS, blankVibe, asTemplate, snapshot, sameVibe, allFontsHref, renderPicture, toBlob, makeThumb, colorsFrom, loadBitmap, packVibe, vibeObject } from './vibes.js';
 import { PLAIN, OLD_PLAIN, loadFonts } from './templates.js';
 import { makeCover } from './cover.js';
+import { share, unshare, shareOf, isLive, stateLine, refreshShares, NoAnswer } from './share.js';
 
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -21,6 +22,7 @@ let tab = 'words';     // which side of that part: its words, its lettering or i
 let part = null;       // the time of day whose words are shown and changed; null = now
 let full = false;      // seeing it at full size, without outlines
 let kept = null, last = null, past = [];   // as stored, as of the last finished change, and the ones before it (undo)
+let contact = null, sending = false;   // the contact email being typed for a share (null = as it was last sent)
 let cover = null, phone = { w: 0, h: 0 };
 const bitmaps = new Map();   // blob -> ImageBitmap of the original picture
 const urls = new Map();      // blob -> object URL, while the editor is open
@@ -35,7 +37,7 @@ export function openMaker(vibe, h = {}) {
   if (vibe) m.thumb = vibe.thumb;
   m.font ||= blankVibe().font;
   kept = snapshot(m); last = snapshot(m); past = [];
-  view = 'cover'; sel = null; tab = 'words'; part = null; full = false;
+  view = 'cover'; sel = null; tab = 'words'; part = null; full = false; contact = null; sending = false;
   build();
 }
 export const makerOpen = () => !!m;
@@ -123,14 +125,14 @@ function undo() {
   commit();   // a word still being typed counts as a change of its own
   const to = past.pop();
   if (!to) return;
-  m = { ...snapshot(to), createdAt: m.createdAt, updatedAt: m.updatedAt, shared: m.shared, from: m.from };
+  m = { ...snapshot(to), createdAt: m.createdAt, updatedAt: m.updatedAt, from: m.from };
   last = snapshot(m);
   draw();
 }
 
 // ---------- the sheet ----------
 const LABEL = Object.fromEntries(WORD_GROUPS.flatMap(([, list]) => list));
-const NAMES = { title: 'the title', call: 'the prompt', words: 'your words', pic: 'the picture', name: 'name and share',
+const NAMES = { title: 'the title', call: 'the prompt', words: 'your words', pic: 'the picture', name: 'name and share', share: 'share with everyone',
   photo: 'the photo button', talk: 'the talk button', write: 'the write button', listening: 'while you talk', settle: 'the save button', letGo: 'the delete button', earlier: 'the past cards tab' };
 // Two words are seen only for a moment, so they are changed beside the button they follow.
 const ALSO = { listening: ['resting'], settle: ['settled'] };
@@ -182,8 +184,21 @@ const nameSheet = () => `<input data-meta="name" value="${esc(m.name)}" maxlengt
   <input data-meta="by" value="${esc(m.by)}" maxlength="40" aria-label="made by" placeholder="made by (only if you share it)">
   <div class="actions"><button type="button" id="mkSave" class="pill strong">keep this vibe</button><button type="button" id="mkFile" class="pill">save as a file</button><button type="button" id="mkShare" class="pill">share with everyone</button></div>
   <p class="small mk-note" id="mkNote" role="status" hidden></p>
-  <p class="small">${m.shared ? `Sent to share on ${new Date(m.shared.at).toLocaleDateString()}. ` : ''}Sharing packs the vibe into one file (the finished pictures, colours, lettering and words, nothing from your cards) for you to send to the keeper of Nowness. Once it is looked at and approved, anyone can find it under “find more”.</p>
+  ${stateLine(shareOf(m.id)) ? `<p class="small">${esc(stateLine(shareOf(m.id)))}</p>` : ''}
   ${m.createdAt !== m.updatedAt || m.from ? `<button type="button" id="mkDelete" class="link small">let this vibe go</button>` : ''}`;
+
+function shareSheet() {
+  const s = shareOf(m.id), line = stateLine(s);
+  if (!m.cover?.blob) return '<p class="small">A vibe needs a cover picture before it can be shared.</p>';
+  return `<div class="tpl"><span class="thumb"><img src="${urlOf(m.thumb || m.cover.blob)}" alt=""></span><b>${esc(m.name.trim() || 'my vibe')}</b><span class="small">${esc(m.blurb)}${m.by ? `${m.blurb ? ' · ' : ''}by ${esc(m.by)}` : ''}</span></div>
+    <p class="small">It is public as soon as you share it: anyone can see its pictures, name and words, and add it. Nothing from your cards goes with it. Only share pictures you are happy for anyone to see and use.</p>
+    <input id="mkContact" value="${esc(contact ?? s?.contact)}" maxlength="254" inputmode="email" autocomplete="email" autocapitalize="off" spellcheck="false" aria-label="contact email, optional" placeholder="contact email (optional)">
+    <p class="small">Only the keeper of Nowness sees the email, to write to you about this vibe.</p>
+    ${line ? `<p class="small mk-note">${esc(line)}.</p>` : ''}
+    <p class="small mk-note" id="mkNote" role="status" hidden></p>
+    <div class="actions"><button type="button" id="mkSend" class="pill strong" ${sending ? 'disabled' : ''}>${isLive(s) ? 'share this version' : 'share'}</button>${isLive(s) ? `<button type="button" id="mkTake" class="pill" ${sending ? 'disabled' : ''}>delete from community</button>` : ''}</div>
+    <p class="small">${isLive(s) ? 'Changes you make here stay on your phone until you share again. If you delete it, people who already added it keep their copy.' : 'You can delete it from the community at any time, from this phone.'} <a href="community/">See the community page.</a></p>`;
+}
 
 function drawSheet() {
   const el = $('mkSheet'), at = {};
@@ -197,7 +212,7 @@ function drawSheet() {
   const tabs = tabsOf(sel);
   if (tabs && !tabs.includes(tab)) tab = 'words';
   const line = sel === 'title' || sel === 'call';
-  const body = sel === 'name' ? nameSheet() : sel === 'pic' ? pictureSheet() : sel === 'words' ? wordsSheet()
+  const body = sel === 'name' ? nameSheet() : sel === 'share' ? shareSheet() : sel === 'pic' ? pictureSheet() : sel === 'words' ? wordsSheet()
     : line ? (tab === 'words' ? lineSheet(sel) : tab === 'lettering' ? letteringSheet(sel) : inkSheet())
       : tab === 'colour' ? buttonColors() : buttonWords(sel);
   el.innerHTML = `<div class="mk-head"><h2>${NAMES[sel]}</h2><button type="button" id="mkDone" class="pill strong">done</button></div>${tabs ? seg(tabs.map(t => [t, t]), tab, 'tab') : ''}${body}`;
@@ -208,6 +223,7 @@ function drawSheet() {
 const onMaker = (type, fn) => document.addEventListener(type, e => { if (m && e.target.closest?.('#maker')) fn(e); });
 onMaker('input', e => {
   const t = e.target, d = t.dataset;
+  if (t.id === 'mkContact') { contact = t.value; return; }
   if (d.meta) m[d.meta] = t.value;
   else if (d.word) m.words[d.word] = t.value;
   else if (d.day) { const [k, p] = d.day.split('.'); m.words[k][p] = t.value; }
@@ -252,9 +268,13 @@ onMaker('click', async e => {
   if (b.id === 'mkWear') { await save(); return hooks.wear?.(m.id); }
   if (b.id === 'mkSave') { await save(); draw(); return note('kept on this phone.'); }
   if (b.id === 'mkFile') return download(await packVibe(m));
-  if (b.id === 'mkShare') return share();
+  if (b.id === 'mkShare') return openShare();
+  if (b.id === 'mkSend') return send();
+  if (b.id === 'mkTake') return takeBack(b);
   if (b.id === 'mkDelete') {
-    if (!b.classList.contains('sure')) { b.classList.add('sure'); b.textContent = 'sure? tap again'; return; }
+    if (!b.classList.contains('sure')) { b.classList.add('sure'); b.textContent = 'sure? tap again';
+      if (isLive(shareOf(m.id))) note('it stays shared with everyone. you can still delete it there from the community page, on this phone.');
+      return; }
     await db.deleteVibe(m.id);
     kept = snapshot(m);   // nothing left to keep on the way out
     return hooks.deleted?.(m.id);
@@ -275,18 +295,41 @@ function download(file) {
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 5000);
 }
-async function share() {
-  if (!m.cover?.blob) return note('a vibe needs a cover picture before it can be shared.');
-  await save();
-  const file = await packVibe(m);
+
+// ---------- sharing ----------
+async function openShare() {
+  if (m.cover?.blob) await save();   // what is shown is what is kept, and what will be sent
+  pick('share');
+  const it = m;
+  // The answer may have come since. Not reachable: what this phone last heard is still shown.
+  if (shareOf(it.id)) refreshShares().then(changed => { if (changed && m === it && sel === 'share' && !sending) drawSheet(); }).catch(() => {});
+}
+async function send() {
+  if (sending) return;
+  const it = m;
+  sending = true;
+  drawSheet();
+  note('sharing…');
+  let said = '';
   try {
-    if (navigator.canShare?.({ files: [file] })) await navigator.share({ files: [file], title: `Nowness vibe: ${m.name}`, text: `A vibe for Nowness: ${m.name}` });
-    else download(file);
-  } catch (err) { if (err?.name === 'AbortError') return; download(file); }
-  m.shared = { at: Date.now() };
-  await db.putVibe(m);
-  draw();
-  note('packed. once it is approved it will show under “find more”.');
+    await save();
+    await share(it.id, await vibeObject(it), (contact ?? shareOf(it.id)?.contact ?? '').trim());
+    contact = null;
+  } catch (e) {
+    said = e instanceof NoAnswer ? `could not confirm that it was shared: ${e.message} try again, it will not be shared twice.` : `not shared. ${e.message}`;
+  }
+  sending = false;
+  if (m === it && sel === 'share') { drawSheet(); place(); note(said); }
+}
+async function takeBack(b) {
+  if (sending) return;
+  if (!b.classList.contains('sure')) { b.classList.add('sure'); b.textContent = 'sure? tap again'; return; }
+  const it = m;
+  sending = true;
+  let said = '';
+  try { await unshare(it.id); } catch (e) { said = `could not confirm that it was deleted: ${e.message} try again.`; }
+  sending = false;
+  if (m === it && sel === 'share') { drawSheet(); place(); note(said); }
 }
 
 // ---------- pictures ----------

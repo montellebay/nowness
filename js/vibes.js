@@ -1,6 +1,6 @@
 // Vibes people make themselves: their own pictures, colours, lettering and words.
 // Kept on the phone (IndexedDB "vibes"), packed into one file to share, and read back from a file
-// or from the community list (community/index.json, published with the app once Hoshun approves).
+// or from the server, when someone shared it with everyone (js/share.js).
 import * as db from './db.js';
 import { PLAIN, OLD_PLAIN } from './templates.js';
 
@@ -69,7 +69,6 @@ export function blankVibe() {
     lightCover: false,      // light words on a dark cover
     font: { title: 'cormorant', cjk: 'wenkai', italic: true, size: 1, words: false },
     words: { title: 'the light is here', call: 'speak to the light', buttons: { ...PLAIN } },
-    shared: null,           // { at } once packed to send to the community
   };
 }
 
@@ -188,14 +187,16 @@ const lum = ([r, g, b]) => (.299 * r + .587 * g + .114 * b) / 255;
 
 // ---------- one file per vibe ----------
 // The file other people get: only the finished pictures (not the original photos), the colours, the lettering and the words.
-export async function packVibe(m) {
+export async function vibeObject(m) {
   const data = async b => b ? db.blobToDataURL(b) : null;
-  const out = {
+  return {
     format: FORMAT, id: m.id, name: m.name, blurb: m.blurb, by: m.by || '', made: new Date(m.createdAt).toISOString(),
-    colors: m.colors, lightCover: !!m.lightCover, font: m.font, words: m.words,
+    colors: m.colors, lightCover: !!m.lightCover, font: { ...blankVibe().font, ...m.font }, words: m.words,
     images: { cover: await data(m.cover?.blob), card: await data(m.card?.blob), thumb: await data(m.thumb) },
   };
-  return new File([JSON.stringify(out)], `${slug(m.name) || 'vibe'}.nowness-vibe.json`, { type: 'application/json' });
+}
+export async function packVibe(m) {
+  return new File([JSON.stringify(await vibeObject(m))], `${slug(m.name) || 'vibe'}.nowness-vibe.json`, { type: 'application/json' });
 }
 const slug = s => String(s || '').toLowerCase().normalize('NFKD').replace(/[^\w\u4e00-\u9fff]+/g, '-').replace(/^-|-$/g, '').slice(0, 40);
 
@@ -229,18 +230,4 @@ export async function unpackVibe(json, source = 'file') {
   m.thumb = im.thumb ? await blob(im.thumb) : await makeThumb(m.cover.blob);
   m.from = { source, id: text(o.id, 60), at: Date.now() };
   return m;
-}
-
-// ---------- the community list ----------
-// Approved vibes live in community/ next to the app. The list says what is there; each vibe is its own file.
-export async function communityList() {
-  const r = await fetch('community/index.json', { cache: 'no-cache' });
-  if (!r.ok) throw new Error('the list could not be reached');
-  const j = await r.json();
-  return (j.vibes || []).filter(x => x && x.file && /^community\/vibes\/[\w.-]+\.json$/.test(x.file));
-}
-export async function fetchCommunityVibe(entry) {
-  const r = await fetch(entry.file, { cache: 'no-cache' });
-  if (!r.ok) throw new Error('the vibe could not be reached');
-  return unpackVibe(await r.json(), 'community');
 }

@@ -7,7 +7,7 @@ vibes → **make your own**. The editor is the cover itself, a little smaller, w
 - **buttons**: each one's word (empty means the usual word), the main button's colours, the light and its glow.
 - **your words** (in a card): whether they use the title lettering too.
 - **picture**: on the opening screen, the cover picture; in a card, the quieter picture behind the words: the cover softened (default), or a picture of its own. "take the colours from the cover" suggests a set.
-- **name and share**: name, a line about it, and who made it (only used if shared); keep, save as a file, share.
+- **name and share**: name, a line about it, and who made it (only used if shared); keep, save as a file, share with everyone.
 
 **undo** steps back one change at a time. **see it full** shows it at full size without outlines. **wear it** keeps it and puts it on. Going back keeps what was changed; a new vibe that was never touched leaves nothing behind.
 
@@ -16,7 +16,7 @@ Pictures go through **crop and soften**: drag to move, pinch to zoom, then light
 Everything is stored on the phone in IndexedDB (store `vibes`), so it works offline.
 
 ## The vibe file (`nowness-vibe/1`)
-"save as a file" and "share with everyone" both make one JSON file:
+"save as a file" makes one JSON file, and "share with everyone" sends the same thing to the server:
 
 ```jsonc
 {
@@ -35,15 +35,18 @@ Everything is stored on the phone in IndexedDB (store `vibes`), so it works offl
 
 Only finished pictures, colours, lettering and words go in. Nothing from anyone's cards. When the app reads a file (from "bring one in" or the community list) it checks every part: pictures must be JPEG, PNG or WebP data, colours must be `#rrggbb`, fonts must be from the app's list, words are plain text with length limits.
 
-## Sharing and approval (no server)
-1. Someone taps **share with everyone**. The phone's share sheet sends the file (mail, message, AirDrop…). Without a share sheet the file downloads.
-2. The keeper (Hoshun) looks at it, then adds it:
-   `node scripts/add-community-vibe.mjs path/to/vibe.nowness-vibe.json`
-   This checks the file again, writes `community/vibes/<id>.json` and a thumbnail, and adds a line to `community/index.json`.
-3. Open a pull request. **Merging it is the approval**: GitHub Pages publishes it and everyone sees it under vibes → **find more**. Not merging (or closing) declines it.
-4. To take a vibe down later, remove its line from `community/index.json` (people who already added it keep their copy).
+## Sharing with everyone
+There is no review. A shared vibe is public at once, and its maker can delete it. The server side is in montellebay/backend (`apps/nowness/src/vibes.ts`); the app side is `js/share.js`.
 
-Vibes are never preloaded: the list is fetched only when someone taps "find more", and a vibe is downloaded only when they tap "add".
+1. **name and share → share with everyone** shows what will be public and asks for an optional contact email, which only the keeper (Hoshun) sees. **share** sends the vibe. No sign-in.
+2. It is then under vibes → **find more** in every app, and on the [community page](https://nowness.montellebay.com/community/) (`community/`), which shows the pictures large. "get it in Nowness" there opens the app at `#vibe-<id>`: find more, with that vibe at the top and its **add** button.
+3. Changes to the vibe stay on the phone until its maker taps **share this version**, which replaces the public one.
+4. **delete from community** is on the same share sheet, and on the community page when it is opened in the same browser or app. The vibe itself stays on the phone. People who already added it keep their copy.
 
-## Later, if Nowness goes public
-A small inbox (for example a Cloudflare Worker with storage) could take submissions straight from the app and give the keeper a review page with approve and decline. The app side stays the same: it would post the same file, and "find more" would read the same kind of list.
+What the phone keeps: a random key per shared vibe, in localStorage (`nowness.shares`). The key is the only thing that can change or delete the shared vibe, so clearing the app's storage, or losing the phone, loses that. Then the maker writes to hello@montellebay.com and the keeper takes it down.
+
+The keeper gets an email for every new or changed vibe, with a link to it on the community page. Opened in a browser signed in to Nowness with the keeper's Google account, the page also shows **take down** and how many people added each vibe. A vibe that was taken down cannot be shared again with the same key.
+
+The count: each person counts once per vibe, by their account when signed in, otherwise by a random number the app makes for this alone (`nowness.vibeCounter`). Looking at a vibe on the page does not count; adding it does. Someone who adds a vibe signed out and again signed in counts twice.
+
+Vibes are never preloaded: the list is fetched only when someone taps "find more" or opens the page, and a vibe is downloaded only when they tap "add".

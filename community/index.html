@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#7fb2e5">
+<title>Community vibes · Nowness</title>
+<meta name="description" content="Vibes made and shared by people who use Nowness.">
+<meta property="og:title" content="Community vibes · Nowness">
+<meta property="og:description" content="Vibes made and shared by people who use Nowness.">
+<meta property="og:image" content="https://nowness.montellebay.com/icons/icon-512.png">
+<link rel="icon" href="../icons/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="../icons/icon-180.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,400;0,500;1,400;1,500&family=Instrument+Sans:wght@400;500&display=swap">
+<link rel="stylesheet" href="../styles.css">
+<link rel="stylesheet" href="community.css">
+</head>
+<body>
+<!-- Every vibe people have shared. Filled in by community.js from the Nowness server. -->
+<main class="com">
+  <header>
+    <a class="link" href="../">← Nowness</a>
+    <h1>community vibes</h1>
+    <p>Made and shared by people who use Nowness. Pick one to wear it in your app.</p>
+  </header>
+  <p id="status" class="small" role="status">looking…</p>
+  <ul id="grid" class="grid"></ul>
+  <footer>
+    <p class="small">To add yours: in Nowness, open settings → change the vibe → make your own, then share it.</p>
+    <p class="small">Something here that should not be? Write to <a href="mailto:hello@montellebay.com">hello@montellebay.com</a>. <a href="https://montellebay.com/privacy">Privacy</a></p>
+  </footer>
+</main>
+
+<dialog id="one" class="sheet one">
+  <div id="pictures" class="pictures"></div>
+  <h2 id="name" tabindex="-1" autofocus></h2>
+  <p id="about"></p>
+  <p id="count" class="small" hidden></p>
+  <div class="actions">
+    <a id="get" class="pill strong">get it in Nowness</a>
+    <button type="button" id="remove" class="pill" hidden></button>
+    <button type="button" id="close" class="pill">close</button>
+  </div>
+  <p id="note" class="small" role="status" hidden></p>
+  <p id="how" class="small">Nowness on your iPhone's home screen? Open it from there instead, then settings → change the vibe → find more.</p>
+</dialog>
+<script type="module" src="community.js"></script>
+</body>
+</html>
