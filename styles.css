@@ -241,6 +241,7 @@ body.blank .hint { margin-block: auto; font-size: calc(25px * var(--display-scal
 }
 .sheet::backdrop { background: #0003; backdrop-filter: blur(3px); }
 .sheet form { display: grid; gap: 14px; }
+.sheet h2:focus { outline: none; }   /* where focus starts when a sheet opens (js/sheets.js): not something to tap */
 .row { display: flex; gap: 10px; align-items: center; min-height: 44px; }
 .row input { width: 22px; height: 22px; accent-color: var(--ink); }
 .field { display: grid; gap: 6px; font-size: 15px; }
