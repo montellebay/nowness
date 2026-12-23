@@ -266,6 +266,8 @@ html[data-night='1'] .sheet { background: color-mix(in srgb, var(--top) 85%, bla
 .flash { background: #fff; opacity: 0; pointer-events: none; }
 .flash.go { animation: flash .35s ease-out; }
 @keyframes flash { 0% { opacity: .8; } 100% { opacity: 0; } }
+.camera { touch-action: none; }   /* pinching zooms the camera lens where it can, never the page under it */
+.camzoom { position: absolute; top: 50%; left: 50%; translate: -50% -50%; margin: 0; padding: 6px 14px; border-radius: 999px; background: #0007; color: #fff; font-size: 16px; pointer-events: none; }
 .cambar { position: absolute; left: 0; right: 0; bottom: 0; display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; padding: 0 20px calc(env(safe-area-inset-bottom) + 24px); }
 .cambar .link, .camclose { color: #fff; text-shadow: 0 1px 4px #0008; }
 .cambar .link:last-child { justify-self: end; }
