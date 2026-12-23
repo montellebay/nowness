@@ -409,16 +409,25 @@ html[data-custom='1'] .pill.strong { background: var(--accent); border-color: va
 html[data-lightcover='1'] body.blank .when h1, html[data-lightcover='1'] body.blank .hint { color: #fff8ee; text-shadow: 0 1px 10px #0009, 0 0 3px #0007; }
 html[data-lightcover='1'] body.blank { --band: #000a; }
 html[data-lightcover='1'] body.blank .foot .link { color: #fff8ee; }
-.tplhead { font: italic 20px var(--serif); color: var(--soft); margin: 10px 0 0; }
-.tplmine { display: grid; gap: 6px; margin-bottom: 8px; }
-.mineacts { display: flex; flex-wrap: wrap; gap: 8px; }
+.tpl.mover { grid-template-columns: 40px minmax(0, 1fr) auto; gap: 0 12px; min-height: 58px; padding: 4px 4px 4px 8px; }
+.tpl.mover .thumb { grid-row: 1; width: 40px; height: 40px; border-radius: 10px; }
+.tpl.mover b { align-self: center; overflow-wrap: anywhere; line-height: 1.25; }
+.tpl.mover .acts { display: flex; align-items: center; }
+.tpl.mover .under { grid-column: 2 / -1; padding: 2px 8px 8px 0; display: flex; align-items: center; gap: 8px; }
+.under input { width: 20px; height: 20px; accent-color: var(--ink); }
+.tpl.mover.held { border-color: var(--ink); background: var(--veil); }
+.ic { width: 44px; height: 48px; border: 0; background: none; padding: 11px 10px; color: var(--soft); }
+.ic svg { display: block; width: 24px; height: 24px; }
+.grip { touch-action: none; cursor: grab; }
+.arranging { user-select: none; -webkit-user-select: none; }
+.tplhead { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.tplhead h2 { margin: 0; }
 .tplmore { display: flex; flex-wrap: wrap; gap: 8px 10px; align-items: center; }
 .tpl.com { grid-template-columns: 56px minmax(0, 1fr) auto; cursor: default; }
 .tpl.com .pill { grid-row: 1 / 3; grid-column: 3; }
 .tpl .thumb img { width: 100%; height: 100%; object-fit: cover; }
 .tpl.picked { border-color: var(--ink); background: var(--veil); }
 #community a, #maker a { color: inherit; }
-.tplmine .shareline { margin: 0 0 0 8px; }
 
 /* The vibe editor. The room around the cover is dark and plain, whatever the vibe, so the cover is the only thing with its look. */
 .view.maker { position: fixed; inset: 0 0 auto; z-index: 3; height: 100dvh; min-height: 0; max-width: none; display: block; overflow: hidden; background: #1d2023; color: #f3f0ea;
