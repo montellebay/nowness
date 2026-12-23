@@ -195,8 +195,13 @@ export async function vibeObject(m) {
     images: { cover: await data(m.cover?.blob), card: await data(m.card?.blob), thumb: await data(m.thumb) },
   };
 }
-export async function packVibe(m) {
-  return new File([JSON.stringify(await vibeObject(m))], `${slug(m.name) || 'vibe'}.nowness-vibe.json`, { type: 'application/json' });
+export const packVibe = async m => vibeFile(await vibeObject(m));
+// The file "bring one in from a file" reads. The community page makes the same file from what the server sends.
+export const vibeFile = o => new File([JSON.stringify(o)], `${slug(o.name) || 'vibe'}.nowness-vibe.json`, { type: 'application/json' });
+export function download(file) {
+  const a = Object.assign(document.createElement('a'), { href: URL.createObjectURL(file), download: file.name });
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 5000);
 }
 const slug = s => String(s || '').toLowerCase().normalize('NFKD').replace(/[^\w\u4e00-\u9fff]+/g, '-').replace(/^-|-$/g, '').slice(0, 40);
 
