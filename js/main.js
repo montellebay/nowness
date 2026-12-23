@@ -9,7 +9,7 @@ import { log, newTake, opened, logText, logLines, clearLog, logOn, setLogOn } fr
 import { API } from './drive/auth.js';
 import { readPhoto, MODEL } from './claude.js';
 import { asTemplate, unpackVibe, freeURLs } from './vibes.js';
-import { communityList, fetchVibe, pictureUrl, shareOf, stateLine, refreshShares, ownIds } from './share.js';
+import { communityList, fetchVibe, pictureUrl, shareOf, isLive, unshare, stateLine, refreshShares, ownIds } from './share.js';
 import { openMaker, closeMaker } from './maker.js';
 import { openSheet, sheetsStepped, leaveStaleSheet } from './sheets.js';
 import { initExport, refreshExport } from './export/ui.js';
@@ -1085,15 +1085,108 @@ initDrive({
 });
 
 // ---------- vibes ----------
-const tplButton = t => `<button type="button" class="tpl" data-tpl="${esc(t.id)}" aria-pressed="${t.id === T.id}">${thumb(t)}<b>${esc(t.name)}</b><span class="small">${esc(t.blurb)}</span></button>`;
-const sharedLine = t => { const s = stateLine(shareOf(t.id)); return s ? `<p class="small shareline">${esc(s)}</p>` : ''; };
-function renderTemplates() {
-  $('tplList').innerHTML = TEMPLATES.map(tplButton).join('')
-    + (customs.length ? `<h3 class="tplhead">yours</h3>` + customs.map(t => `<div class="tplmine">${tplButton(t)}<button type="button" class="link small" data-edit="${esc(t.id)}">change</button>${sharedLine(t)}</div>`).join('') : '');
+// A shared vibe says so in its line; only the states worth knowing here.
+const lineOf = t => { const s = customs.includes(t) && shareOf(t.id); return [t.blurb, s && s.state !== 'deleted' && stateLine(s)].filter(Boolean).join(' · '); };
+const tplButton = t => `<button type="button" class="tpl" data-tpl="${esc(t.id)}" aria-pressed="${t.id === T.id}">${thumb(t)}<b>${esc(t.name)}</b><span class="small">${esc(lineOf(t))}</span></button>`;
+// One list, in the order the person arranged (settings.vibeOrder, ids). A vibe that is not in it yet goes to the top if it
+// is their own and to the end if it came with an update; with nothing arranged that means their own first.
+function vibesInOrder() {
+  const order = settings.vibeOrder || [], all = [...customs, ...TEMPLATES];
+  return [...customs.filter(t => !order.includes(t.id)), ...order.map(id => all.find(t => t.id === id)).filter(Boolean), ...TEMPLATES.filter(t => !order.includes(t.id))];
 }
+// "edit list": simpler rows, each with a grip to move it. Your own also have delete.
+let arranging = false;
+let removing = null;   // the vibe whose delete was tapped: { id, everywhere, busy, said }, until deleted or kept
+const icon = d => `<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${d}"/></svg>`;   // drawn like the search icon
+const PENCIL = icon('M4 20l1-4L16.5 4.5a2.1 2.1 0 0 1 3 3L8 19zM14.5 6.5l3 3'), BIN = icon('M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13M10.5 11v5M13.5 11v5'), GRIP = icon('M5 9h14M5 15h14');
+function editRow(t) {
+  const name = esc(t.name), head = `<div class="tpl mover" data-move="${esc(t.id)}">${thumb(t)}`;
+  if (removing?.id !== t.id) return `${head}<b>${name}</b><span class="acts">${customs.includes(t) ? `<button type="button" class="iconbtn" data-delete="${esc(t.id)}" aria-label="delete ${name}">${BIN}</button>` : ''}<button type="button" class="iconbtn grip" aria-label="move ${name}: drag, or use the up and down keys">${GRIP}</button></span></div>`;
+  const off = removing.busy ? 'disabled' : '';
+  return `${head.replace('tpl mover', 'tpl mover asking')}<b>delete “${name}”?</b>${isLive(shareOf(t.id)) ? `<label class="small under"><input type="checkbox" id="rmAll" ${removing.everywhere ? 'checked' : ''} ${off}> also from the community</label>` : ''}${removing.said ? `<span class="small under" role="status">${esc(removing.said)}</span>` : ''}
+    <span class="under"><button type="button" class="pill strong" data-remove="yes" ${off}>delete</button><button type="button" class="pill" data-remove="no" ${off}>keep</button></span></div>`;
+}
+// Your own have a pencil right in the list: one tap to change that vibe.
+const listRow = t => customs.includes(t) ? `<div class="tplmine">${tplButton(t)}<button type="button" class="iconbtn" data-edit="${esc(t.id)}" aria-label="edit ${esc(t.name)}">${PENCIL}</button></div>` : tplButton(t);
+function renderTemplates() {
+  $('tplList').innerHTML = vibesInOrder().map(arranging ? editRow : listRow).join('');
+  $('tplList').classList.toggle('arranging', arranging);
+  for (const id of ['tplMore', 'tplArrange', 'tplIntro']) $(id).hidden = arranging;
+  for (const id of ['tplArranged', 'tplHow']) $(id).hidden = !arranging;
+}
+// Gone from this phone. If it was being worn, the default vibe takes its place.
+async function dropVibe(id) {
+  await db.deleteVibe(id);
+  freeURLs(id);
+  if (T.id === id) wear(DEFAULT_VIBE);
+  await loadVibes();
+}
+async function removeVibe(yes) {
+  const it = removing;
+  if (!it || it.busy) return;
+  if (!yes) { removing = null; return renderTemplates(); }
+  it.everywhere = !!$('rmAll')?.checked;
+  it.busy = true; it.said = 'deleting…';
+  renderTemplates();
+  try {
+    if (it.everywhere) await unshare(it.id);   // first, so that when it fails nothing has been deleted yet
+  } catch (e) {
+    it.busy = false; it.said = `not deleted: ${e.message}`;
+    return renderTemplates();
+  }
+  try { await dropVibe(it.id); removing = null; } catch { it.busy = false; it.said = 'this phone could not delete it. try again.'; }
+  renderTemplates();
+}
+function arrange(on) {
+  arranging = on; removing = null; $('tplNote').hidden = true;
+  renderTemplates();
+  $('tplList').scrollTop = 0;
+}
+$('tplArrange').onclick = () => arrange(true);
+$('tplArranged').onclick = () => arrange(false);
+function keepOrder() {
+  settings.vibeOrder = [...$('tplList').querySelectorAll('[data-move]')].map(r => r.dataset.move);
+  saveSettings();
+}
+// Drag by the grip. The rows it passes step over it; the dragged row itself never leaves the page, so the finger is not lost.
+$('tplList').addEventListener('pointerdown', e => {
+  const grip = e.target.closest('.grip');
+  if (!grip || e.button) return;
+  const list = $('tplList'), row = grip.closest('[data-move]');
+  let y = e.clientY, frame = 0;
+  const middle = r => { const b = r.getBoundingClientRect(); return b.top + b.height / 2; };
+  const step = () => {
+    const box = list.getBoundingClientRect();
+    if (y < box.top + 36) list.scrollTop -= 6; else if (y > box.bottom - 36) list.scrollTop += 6;
+    while (row.previousElementSibling && y < middle(row.previousElementSibling)) row.after(row.previousElementSibling);
+    while (row.nextElementSibling && y > middle(row.nextElementSibling)) row.before(row.nextElementSibling);
+    frame = requestAnimationFrame(step);
+  };
+  const move = ev => { if (ev.pointerId === e.pointerId) y = ev.clientY; };
+  const end = ev => {
+    if (ev.pointerId !== e.pointerId) return;
+    cancelAnimationFrame(frame);
+    for (const [k, f] of [['pointermove', move], ['pointerup', end], ['pointercancel', end]]) grip.removeEventListener(k, f);
+    row.classList.remove('held');
+    keepOrder();
+  };
+  grip.setPointerCapture(e.pointerId);
+  for (const [k, f] of [['pointermove', move], ['pointerup', end], ['pointercancel', end]]) grip.addEventListener(k, f);
+  row.classList.add('held');
+  frame = requestAnimationFrame(step);
+});
+$('tplList').addEventListener('keydown', e => {
+  const grip = e.target.closest('.grip'), row = grip?.closest('[data-move]');
+  if (!row || (e.key !== 'ArrowUp' && e.key !== 'ArrowDown')) return;
+  e.preventDefault();
+  if (e.key === 'ArrowUp') row.previousElementSibling?.before(row); else row.nextElementSibling?.after(row);
+  grip.focus();
+  keepOrder();
+});
 $('tplBtn').onclick = () => {
+  removing = null; arranging = false;
   $('settings').close(); renderTemplates(); openSheet($('templates'));
-  refreshShares().then(changed => { if (changed && $('templates').open) renderTemplates(); }).catch(() => {});   // offline: as last heard
+  refreshShares().then(changed => { if (changed && $('templates').open && !arranging) renderTemplates(); }).catch(() => {});   // offline: as last heard
 };
 function wear(id) {
   T = findTpl(id);
@@ -1105,7 +1198,11 @@ function wear(id) {
 $('tplList').onclick = async e => {
   const ed = e.target.closest('[data-edit]')?.dataset.edit;
   if (ed) { const vibe = await db.getVibe(ed); $('templates').close(); if (vibe) { openMaker(vibe, makerHooks); go('make'); } return; }
-  const id = e.target.closest('[data-tpl]')?.dataset.tpl;
+  const del = e.target.closest('[data-delete]')?.dataset.delete;
+  if (del) { if (!removing?.busy) { removing = { id: del, everywhere: true }; renderTemplates(); } return; }
+  const how = e.target.closest('[data-remove]')?.dataset.remove;
+  if (how) return removeVibe(how === 'yes');
+  const id = e.target.closest('button[data-tpl]')?.dataset.tpl;   // the page itself has a data-tpl too
   if (!id) return;
   wear(id);
   renderTemplates();
