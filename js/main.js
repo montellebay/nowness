@@ -9,7 +9,7 @@ import { log, newTake, opened, logText, logLines, clearLog, logOn, setLogOn } fr
 import { API } from './drive/auth.js';
 import { readPhoto, MODEL } from './claude.js';
 import { asTemplate, unpackVibe, freeURLs } from './vibes.js';
-import { communityList, fetchVibe, pictureUrl, shareOf, stateLine, refreshShares, ownIds } from './share.js';
+import { communityList, fetchVibe, pictureUrl, shareOf, isLive, unshare, stateLine, refreshShares, ownIds } from './share.js';
 import { openMaker, closeMaker } from './maker.js';
 import { openSheet, sheetsStepped, leaveStaleSheet } from './sheets.js';
 import { initExport, refreshExport } from './export/ui.js';
@@ -1087,11 +1087,42 @@ initDrive({
 // ---------- vibes ----------
 const tplButton = t => `<button type="button" class="tpl" data-tpl="${esc(t.id)}" aria-pressed="${t.id === T.id}">${thumb(t)}<b>${esc(t.name)}</b><span class="small">${esc(t.blurb)}</span></button>`;
 const sharedLine = t => { const s = stateLine(shareOf(t.id)); return s ? `<p class="small shareline">${esc(s)}</p>` : ''; };
+let removing = null;   // the vibe whose delete button was tapped: { id, busy, said }, until deleted or kept
+function mineRow(t) {
+  if (removing?.id !== t.id) return `<div class="tplmine">${tplButton(t)}${sharedLine(t)}<div class="mineacts"><button type="button" class="pill" data-edit="${esc(t.id)}" aria-label="edit ${esc(t.name)}">edit</button><button type="button" class="pill" data-delete="${esc(t.id)}" aria-label="delete ${esc(t.name)}">delete</button></div></div>`;
+  const live = isLive(shareOf(t.id)), off = removing.busy ? 'disabled' : '';
+  return `<div class="tplmine">${tplButton(t)}<p class="small shareline" role="status">${esc(removing.said || (live ? 'delete this vibe? it is also shared with everyone.' : 'delete this vibe from this phone? it cannot be brought back.'))}</p>
+    <div class="mineacts">${live ? `<button type="button" class="pill strong" data-remove="both" ${off}>delete here and from community</button><button type="button" class="pill" data-remove="phone" ${off}>only from this phone</button>`
+      : `<button type="button" class="pill strong" data-remove="phone" ${off}>delete</button>`}<button type="button" class="pill" data-remove="no" ${off}>keep</button></div></div>`;
+}
 function renderTemplates() {
-  $('tplList').innerHTML = TEMPLATES.map(tplButton).join('')
-    + (customs.length ? `<h3 class="tplhead">yours</h3>` + customs.map(t => `<div class="tplmine">${tplButton(t)}<button type="button" class="link small" data-edit="${esc(t.id)}">change</button>${sharedLine(t)}</div>`).join('') : '');
+  $('tplList').innerHTML = (customs.length ? `<h3 class="tplhead">yours</h3>` + customs.map(mineRow).join('') + `<h3 class="tplhead">from Nowness</h3>` : '')
+    + TEMPLATES.map(tplButton).join('');
+}
+// Gone from this phone. If it was being worn, the default vibe takes its place.
+async function dropVibe(id) {
+  await db.deleteVibe(id);
+  freeURLs(id);
+  if (T.id === id) wear(DEFAULT_VIBE);
+  await loadVibes();
+}
+async function removeVibe(how) {
+  const it = removing;
+  if (!it || it.busy) return;
+  if (how === 'no') { removing = null; return renderTemplates(); }
+  it.busy = true; it.said = 'deleting…';
+  renderTemplates();
+  try {
+    if (how === 'both') await unshare(it.id);   // first, so that when it fails nothing has been deleted yet
+  } catch (e) {
+    it.busy = false; it.said = `not deleted: ${e.message}`;
+    return renderTemplates();
+  }
+  try { await dropVibe(it.id); removing = null; } catch { it.busy = false; it.said = 'this phone could not delete it. try again.'; }
+  renderTemplates();
 }
 $('tplBtn').onclick = () => {
+  removing = null;
   $('settings').close(); renderTemplates(); openSheet($('templates'));
   refreshShares().then(changed => { if (changed && $('templates').open) renderTemplates(); }).catch(() => {});   // offline: as last heard
 };
@@ -1105,6 +1136,10 @@ function wear(id) {
 $('tplList').onclick = async e => {
   const ed = e.target.closest('[data-edit]')?.dataset.edit;
   if (ed) { const vibe = await db.getVibe(ed); $('templates').close(); if (vibe) { openMaker(vibe, makerHooks); go('make'); } return; }
+  const del = e.target.closest('[data-delete]')?.dataset.delete;
+  if (del) { if (!removing?.busy) { removing = { id: del }; renderTemplates(); } return; }
+  const how = e.target.closest('[data-remove]')?.dataset.remove;
+  if (how) return removeVibe(how);
   const id = e.target.closest('[data-tpl]')?.dataset.tpl;
   if (!id) return;
   wear(id);

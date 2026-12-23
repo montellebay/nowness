@@ -13,6 +13,8 @@ vibes → **make your own**. The editor is the cover itself, a little smaller, w
 
 Pictures go through **crop and soften**: drag to move, pinch to zoom, then light, colour, warmth, fade (toward paper, mist or dusk) and soften. The original (resized to 2400 px) is kept so the crop can be changed later; the finished 768×1376 pictures are what the app shows.
 
+Your own vibes come first in the vibes list, each with **edit** and **delete**. Deleting asks once more; if the vibe is shared, it asks whether to delete it from the community too.
+
 Everything is stored on the phone in IndexedDB (store `vibes`), so it works offline.
 
 ## The vibe file (`nowness-vibe/1`)

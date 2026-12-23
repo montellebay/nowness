@@ -185,7 +185,7 @@ const nameSheet = () => `<input data-meta="name" value="${esc(m.name)}" maxlengt
   <div class="actions"><button type="button" id="mkSave" class="pill strong">keep this vibe</button><button type="button" id="mkFile" class="pill">save as a file</button><button type="button" id="mkShare" class="pill">share with everyone</button></div>
   <p class="small mk-note" id="mkNote" role="status" hidden></p>
   ${stateLine(shareOf(m.id)) ? `<p class="small">${esc(stateLine(shareOf(m.id)))}</p>` : ''}
-  ${m.createdAt !== m.updatedAt || m.from ? `<button type="button" id="mkDelete" class="link small">let this vibe go</button>` : ''}`;
+  ${m.createdAt !== m.updatedAt || m.from ? `<button type="button" id="mkDelete" class="link small">delete this vibe</button>` : ''}`;
 
 function shareSheet() {
   const s = shareOf(m.id), line = stateLine(s);
