@@ -6,14 +6,14 @@ vibes → **make your own**. The editor is the cover itself, a little smaller, w
 - **title** and **prompt**: the words (one line, or changing through the day: night, dawn, morning, afternoon, evening, late night), the lettering they share (a title font, a 中文 font, size, italic), and the colour of words, with "light words on the cover" for dark pictures.
 - **buttons**: each one's word (empty means the usual word), the main button's colours, the light and its glow.
 - **your words** (in a card): whether they use the title lettering too.
-- **picture**: on the opening screen, the cover picture; in a card, the quieter picture behind the words: the cover softened (default), or a picture of its own. "take the colours from the cover" suggests a set.
+- **picture**: on the opening screen, the cover picture; in a card, the quieter picture behind the words: the cover softened (default), or a picture of its own. "take the colours from the cover" suggests a set. Either can be your own photo or, under "or one of ours", the painting of a built-in vibe: one tap puts it on with colours that suit it.
 - **name and share**: name, a line about it, and who made it (only used if shared); keep, save as a file, share with everyone.
 
 **undo** steps back one change at a time. **see it full** shows it at full size without outlines. **wear it** keeps it and puts it on. Going back keeps what was changed; a new vibe that was never touched leaves nothing behind.
 
 Pictures go through **crop and soften**: drag to move, pinch to zoom, then light, colour, warmth, fade (toward paper, mist or dusk) and soften. The original (resized to 2400 px) is kept so the crop can be changed later; the finished 768×1376 pictures are what the app shows.
 
-The vibes list holds your own and the built-in ones together. Your own have a pencil that opens the editor. **edit list** gives every vibe a grip to drag it into any order, and your own also a bin to delete it. The order is kept on this phone; until you arrange it, and for new ones, your own come first. Deleting asks once more; for a shared vibe a ticked box, "also from the community", decides whether the public one goes too.
+The vibes list holds your own and the built-in ones together. Your own have a pencil that opens the editor. **edit list** gives every vibe a grip to drag it into any order, and your own also a bin to delete it. The order is kept on this phone; until you arrange it, and for new ones, your own come first. Deleting, there or in the editor under "name and share", asks once more; for a shared vibe a ticked box, "also from the community", decides whether the public one goes too. Left unticked, the phone still keeps the key, so it can be deleted later from the community page, opened from the app.
 
 Everything is stored on the phone in IndexedDB (store `vibes`), so it works offline.
 

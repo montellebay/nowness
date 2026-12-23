@@ -3,7 +3,7 @@
 // The cover never changes size while editing: it slides, so the part being changed stays in sight above the sheet.
 import * as db from './db.js';
 import { DAYPARTS, WORD_GROUPS, FONTS, CJK_FONTS, blankVibe, asTemplate, snapshot, sameVibe, allFontsHref, renderPicture, toBlob, makeThumb, colorsFrom, loadBitmap, packVibe, vibeObject } from './vibes.js';
-import { PLAIN, OLD_PLAIN, loadFonts } from './templates.js';
+import { PLAIN, OLD_PLAIN, TEMPLATES, loadFonts } from './templates.js';
 import { makeCover } from './cover.js';
 import { share, unshare, shareOf, isLive, stateLine, refreshShares, NoAnswer } from './share.js';
 
@@ -23,6 +23,7 @@ let part = null;       // the time of day whose words are shown and changed; nul
 let full = false;      // seeing it at full size, without outlines
 let kept = null, last = null, past = [];   // as stored, as of the last finished change, and the ones before it (undo)
 let contact = null, sending = false;   // the contact email being typed for a share (null = as it was last sent)
+let removing = null;   // the question before deleting: { everywhere, busy, said }
 let cover = null, phone = { w: 0, h: 0 };
 const bitmaps = new Map();   // blob -> ImageBitmap of the original picture
 const urls = new Map();      // blob -> object URL, while the editor is open
@@ -37,7 +38,7 @@ export function openMaker(vibe, h = {}) {
   if (vibe) m.thumb = vibe.thumb;
   m.font ||= blankVibe().font;
   kept = snapshot(m); last = snapshot(m); past = [];
-  view = 'cover'; sel = null; tab = 'words'; part = null; full = false; contact = null; sending = false;
+  view = 'cover'; sel = null; tab = 'words'; part = null; full = false; contact = null; sending = false; removing = null;
   build();
 }
 export const makerOpen = () => !!m;
@@ -177,6 +178,8 @@ function pictureSheet() {
     <div class="actions">${k === 'cover' || own ? `<button type="button" class="pill" data-choose="${k}">${p?.blob ? 'another picture' : 'choose a picture'}</button>` : ''}
       ${p?.blob || (k === 'card' && m.cover) ? `<button type="button" class="pill" data-adjust="${k}">crop and soften</button>` : ''}
       ${m.cover ? '<button type="button" id="mkAuto" class="pill">take the colours from the cover</button>' : ''}</div>
+    ${k === 'cover' || own ? `<p class="small">or one of ours</p><div class="mk-x" data-keep="ours">${TEMPLATES.filter(t => t.art).map(t =>
+      `<button type="button" class="mk-ours" data-ours="${t.id}"><img src="${t.art}-thumb.jpg" alt="">${esc(t.name)}</button>`).join('')}</div><p id="mkNote" class="small mk-note" role="status" hidden></p>` : ''}
     <div class="mk-colors">${m.cover ? '' : colorIn('top', 'sky')}${colorIn('bottom', 'ground')}</div>`;
 }
 const nameSheet = () => `<input data-meta="name" value="${esc(m.name)}" maxlength="40" aria-label="its name" placeholder="its name, e.g. Morning tea">
@@ -185,7 +188,12 @@ const nameSheet = () => `<input data-meta="name" value="${esc(m.name)}" maxlengt
   <div class="actions"><button type="button" id="mkSave" class="pill strong">keep this vibe</button><button type="button" id="mkFile" class="pill">save as a file</button><button type="button" id="mkShare" class="pill">share with everyone</button></div>
   <p class="small mk-note" id="mkNote" role="status" hidden></p>
   ${stateLine(shareOf(m.id)) ? `<p class="small">${esc(stateLine(shareOf(m.id)))}</p>` : ''}
-  ${m.createdAt !== m.updatedAt || m.from ? `<button type="button" id="mkDelete" class="link small">delete this vibe</button>` : ''}`;
+  ${removing ? deleteAsk() : m.createdAt !== m.updatedAt || m.from ? `<button type="button" id="mkDelete" class="link small">delete this vibe</button>` : ''}`;
+// The same question as in the vibes list (js/main.js editRow).
+const deleteAsk = () => { const off = removing.busy ? 'disabled' : ''; return `<div class="mk-ask"><b>delete “${esc(m.name.trim() || 'my vibe')}”?</b>
+    ${isLive(shareOf(m.id)) ? `<label class="mk-toggle"><input type="checkbox" id="mkAll" ${removing.everywhere ? 'checked' : ''} ${off}> also from the community</label>` : ''}
+    ${removing.said ? `<p class="small mk-note" role="status">${esc(removing.said)}</p>` : ''}
+    <div class="actions"><button type="button" class="pill strong" data-remove="yes" ${off}>delete</button><button type="button" class="pill" data-remove="no" ${off}>keep</button></div></div>`; };
 
 function shareSheet() {
   const s = shareOf(m.id), line = stateLine(s);
@@ -201,6 +209,7 @@ function shareSheet() {
 }
 
 function drawSheet() {
+  if (sel !== 'name' && !removing?.busy) removing = null;   // moved on to another part: the question is dropped
   const el = $('mkSheet'), at = {};
   el.querySelectorAll('[data-keep]').forEach(x => { at[x.dataset.keep] = x.scrollLeft; });
   $('mkFull').hidden = !full;
@@ -256,13 +265,14 @@ onMaker('click', async e => {
   if (b.id === 'mkBack') return hooks.back?.();
   if (b.id === 'mkUndo') return undo();
   if (b.id === 'mkSee' || b.id === 'mkFull') { commit(); full = b.id === 'mkSee'; document.activeElement?.blur?.(); return draw(); }
-  if (b.id === 'mkDone') { commit(); sel = null; return draw(); }
+  if (b.id === 'mkDone') { commit(); sel = null; removing = null; return draw(); }
   if (d.view) { view = d.view; sel = null; return draw(); }
   if (d.open) return pick(d.open);
   if (d.tab) { commit(); tab = d.tab; return draw(); }
   if (d.part) { commit(); part = d.part; return draw(); }
   if (d.title || d.cjk) { if (d.title) m.font.title = d.title; else m.font.cjk = d.cjk; commit(); return draw(); }
   if (d.choose) return choose(d.choose);
+  if (d.ours) return useOurs(d.ours);
   if (d.adjust) return adjust(d.adjust);
   if (b.id === 'mkAuto') { await autoColors(); commit(); return draw(); }
   if (b.id === 'mkWear') { await save(); return hooks.wear?.(m.id); }
@@ -271,15 +281,23 @@ onMaker('click', async e => {
   if (b.id === 'mkShare') return openShare();
   if (b.id === 'mkSend') return send();
   if (b.id === 'mkTake') return takeBack(b);
-  if (b.id === 'mkDelete') {
-    if (!b.classList.contains('sure')) { b.classList.add('sure'); b.textContent = 'sure? tap again';
-      if (isLive(shareOf(m.id))) note('it stays shared with everyone. you can still delete it there from the community page, on this phone.');
-      return; }
-    await db.deleteVibe(m.id);
-    kept = snapshot(m);   // nothing left to keep on the way out
-    return hooks.deleted?.(m.id);
-  }
+  if (b.id === 'mkDelete') { commit(); removing = { everywhere: true }; draw(); return $('mkSheet').scrollTo(0, $('mkSheet').scrollHeight); }
+  if (d.remove) return remove(d.remove === 'yes');
 });
+async function remove(yes) {
+  const vibe = m, it = removing;
+  if (!it || it.busy) return;
+  if (!yes) { removing = null; return draw(); }
+  it.everywhere = !!$('mkAll')?.checked;
+  it.busy = true; it.said = 'deleting…';
+  draw();
+  const failed = t => { if (m?.id === vibe.id) { it.busy = false; it.said = t; draw(); } };
+  try { if (it.everywhere) await unshare(vibe.id); }   // first, so that when it fails nothing has been deleted yet
+  catch (e) { return failed(`not deleted: ${e.message}`); }
+  try { await db.deleteVibe(vibe.id); } catch { return failed('this phone could not delete it. try again.'); }
+  if (m?.id === vibe.id) kept = snapshot(m);   // nothing left to keep on the way out
+  hooks.deleted?.(vibe.id);
+}
 function note(t) { const n = $('mkNote'); if (n) { n.textContent = t; n.hidden = !t; place(); } }
 
 async function save() {
@@ -347,6 +365,29 @@ async function choose(k) {
     adjust(k, before);
   };
   inp.click();
+}
+// A painting of one of our own vibes. It already has the right shape, so it goes straight on, untouched; "crop and soften" can change it after.
+async function useOurs(id) {
+  const vibe = m, k = view === 'cover' ? 'cover' : 'card';
+  let src = null;
+  try {
+    const r = await fetch(`${TEMPLATES.find(t => t.id === id).art}-cover.jpg`);
+    if (r.ok) src = await r.blob();
+  } catch { /* no connection, and the painting is not on this phone yet */ }
+  if (m !== vibe) return;   // the editor was closed, or shows another vibe, while it loaded
+  if (!src) return note('could not get that picture. check the connection and try again.');
+  const crop = { x: .5, y: .5, z: 1 };
+  if (k === 'cover') {
+    m.cover = { src, blob: src, crop, adjust: { ...COVER_ADJ } };
+    m.thumb = await makeThumb(src);
+    if (!m.card || m.card.from === 'cover') { m.card = { from: 'cover', crop: { ...crop }, adjust: { ...CARD_ADJ } }; await renderCard(); }
+    await autoColors();
+  } else {
+    m.card = { from: 'own', src, crop, adjust: { ...CARD_ADJ } };
+    await renderCard();
+  }
+  commit();
+  draw();
 }
 // Keep the original at a sensible size, so re-cropping later is still sharp but the phone isn't filled.
 async function shrink(file) {
