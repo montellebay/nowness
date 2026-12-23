@@ -386,7 +386,7 @@ async function beginTalk() {
     lang: settings.lang || navigator.language || 'en-US',
     liveWords: settings.live,
     onWords: () => renderLive(),
-    onLevel: v => document.documentElement.style.setProperty('--level', v.toFixed(3)),
+    onLevel: v => { document.documentElement.style.setProperty('--level', v.toFixed(3)); drawVoice(v); },
     onNote: t => showNote(t, 6000),
   });
   try {
@@ -399,16 +399,53 @@ async function beginTalk() {
   }
   listening = l;
   stickToEnd = true;
+  voiceLevels = [];
   render();
+  renderLive();
   if (settings.live && liveWordsNeedsUpdate) showNote(`words while you speak need iOS ${IOS_LIVE_WORDS_FROM.join('.')} or later. your voice is being kept.`, 6000);
   else if (settings.live && !liveWordsSupported) showNote('this browser cannot show words as you speak. your voice is being kept.', 6000);
   toEnd(false);
   return true;
 }
 
+// With no live words, the card shows a line that moves with the voice where the words would be, so it is plain
+// that the audio is being recorded. It shows the same voice level as the light in the bar; no timer.
+let voiceLevels = [];
+const VOICE_SAMPLES = 90;
+function audioOnly() { return !(settings.live && liveWordsSupported); }
+function drawVoice(v) {
+  if (!listening || !audioOnly()) return;
+  voiceLevels.push(v);
+  if (voiceLevels.length > VOICE_SAMPLES) voiceLevels.shift();
+  const cv = $('voiceLine');
+  if (!cv) return;
+  const dpr = window.devicePixelRatio || 1;
+  const w = cv.clientWidth, h = cv.clientHeight;
+  if (cv.width !== Math.round(w * dpr) || cv.height !== Math.round(h * dpr)) { cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr); }
+  const g = cv.getContext('2d');
+  g.setTransform(dpr, 0, 0, dpr, 0, 0);
+  g.clearRect(0, 0, w, h);
+  g.fillStyle = getComputedStyle(cv).color;
+  const step = w / VOICE_SAMPLES, bar = Math.max(1.5, step * 0.55);
+  voiceLevels.forEach((lv, i) => {
+    const bh = Math.max(2, Math.min(1, lv * 1.6) * h);
+    const x = w - (voiceLevels.length - i) * step;
+    g.beginPath();
+    g.roundRect ? g.roundRect(x, (h - bh) / 2, bar, bh, bar / 2) : g.rect(x, (h - bh) / 2, bar, bh);
+    g.fill();
+  });
+}
+
 function renderLive() {
   if (!listening) return;
   const el = $('live');
+  if (audioOnly()) {
+    if (el.dataset.html === 'voice') return;
+    el.dataset.html = 'voice';
+    el.innerHTML = '<div class="voiceline"><canvas id="voiceLine" aria-hidden="true"></canvas><p class="small">recording audio</p></div>';
+    if (stickToEnd) toEnd();
+    return;
+  }
   const items = settings.live ? listening.words.map(w => ({ kind: 'w', rec: 'now', ...w })) : [];
   const html = flowHTML(items, w => `<span class="${w.final ? '' : 'interim'}"${langAttr(w)}>${esc(w.text)}</span>`);
   if (html === el.dataset.html) return;
