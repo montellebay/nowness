@@ -3,7 +3,28 @@
 import { log } from './reclog.js';
 
 const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-export const liveWordsSupported = !!SR;
+
+// iPhone and iPad: iOS 27 has an Apple bug where live words works once per app opening and then leaves the microphone
+// silent for every later talk (WebKit fix "SpeechRecognition only works once per tab", github.com/WebKit/WebKit/pull/84786).
+// Tested working on Safari 27.3.1 (Hoshun's iPhone, 2026-12-22). On any other iOS version live words stays off,
+// so every talk still records; the app says why. Every browser on iOS uses Safari's engine; one that doesn't say its
+// Safari version counts as older.
+export const IOS_LIVE_WORDS_FROM = [27, 3, 1];
+export function isIOS(ua, touchMac = false) {
+  return /iPhone|iPad|iPod/.test(ua) || (touchMac && /Macintosh/.test(ua));
+}
+export function iosLiveWordsOk(ua) {
+  const m = /Version\/(\d+)(?:\.(\d+))?(?:\.(\d+))?/.exec(ua);
+  if (!m) return false;
+  const v = [Number(m[1]), Number(m[2] || 0), Number(m[3] || 0)];
+  for (let i = 0; i < 3; i++) if (v[i] !== IOS_LIVE_WORDS_FROM[i]) return v[i] > IOS_LIVE_WORDS_FROM[i];
+  return true;
+}
+const ua = navigator.userAgent || '';
+const onIOS = isIOS(ua, navigator.maxTouchPoints > 1);
+/** Live words would work here, but this iPhone needs a newer iOS first. */
+export const liveWordsNeedsUpdate = !!SR && onIOS && !iosLiveWordsOk(ua);
+export const liveWordsSupported = !!SR && !liveWordsNeedsUpdate;
 
 function pickMime() {
   const opts = ['audio/webm;codecs=opus', 'audio/mp4', 'audio/webm', 'audio/ogg;codecs=opus'];
@@ -97,7 +118,7 @@ export class Listening {
     this.state = 'on';
     this.level();
     this.wake();
-    if (this.liveWords && SR) this.listen();
+    if (this.liveWords && liveWordsSupported) this.listen();
     this.onState?.(this.state);
   }
 
@@ -105,7 +126,7 @@ export class Listening {
   // The old recognizer is let go fully before the new one starts: phones only allow one at a time.
   async setLang(lang) {
     this.lang = lang;
-    if (this.state !== 'on' || !this.liveWords || !SR) return;
+    if (this.state !== 'on' || !this.liveWords || !liveWordsSupported) return;
     const ticket = this.switching = {};
     await this.stopListening();
     if (this.switching !== ticket || this.state !== 'on') return;

@@ -1,5 +1,5 @@
 import { TEMPLATES, DEFAULT_VIBE, getTemplate, applyTemplate, say, thumb } from './templates.js';
-import { Listening, liveWordsSupported, releaseMic } from './session.js';
+import { Listening, liveWordsSupported, liveWordsNeedsUpdate, IOS_LIVE_WORDS_FROM, releaseMic } from './session.js';
 import { takePhoto, byTimeTaken } from './camera.js';
 import { prepare, isVideo, PHOTO_SIDE, VIDEO_SECONDS, VIDEO_BYTES, shareParts, audioLength, isClip, clipParts } from './media.js';
 import { extOf, picKind } from './format.js';
@@ -379,7 +379,7 @@ async function begin() {
 }
 async function beginTalk() {
   if (fixing) await doneFixing();
-  newTake(`live words ${settings.live ? (liveWordsSupported ? 'on' : 'on, not supported here') : 'off'} · ${settings.lang || navigator.language}`);
+  newTake(`live words ${settings.live ? (liveWordsSupported ? 'on' : liveWordsNeedsUpdate ? 'on, needs a newer iOS' : 'on, not supported here') : 'off'} · ${settings.lang || navigator.language}`);
   stopAudio();
   showNote('');
   const l = new Listening({
@@ -400,7 +400,8 @@ async function beginTalk() {
   listening = l;
   stickToEnd = true;
   render();
-  if (settings.live && !liveWordsSupported) showNote('this browser cannot show words as you speak. your voice is being kept.', 6000);
+  if (settings.live && liveWordsNeedsUpdate) showNote(`words while you speak need iOS ${IOS_LIVE_WORDS_FROM.join('.')} or later. your voice is being kept.`, 6000);
+  else if (settings.live && !liveWordsSupported) showNote('this browser cannot show words as you speak. your voice is being kept.', 6000);
   toEnd(false);
   return true;
 }
@@ -981,6 +982,8 @@ function openEarlierCard(c) {
 // ---------- settings ----------
 function openSettings() {
   $('optLive').checked = settings.live;
+  $('liveNeedsUpdate').hidden = !liveWordsNeedsUpdate;
+  $('liveNeedsUpdate').textContent = `On iPhone, this needs iOS ${IOS_LIVE_WORDS_FROM.join('.')} or later. Until you update, Nowness keeps your audio without the words.`;
   const known = LANGS.map(l => l[0]);
   $('optLangs').innerHTML = LANGS.map(([code, name]) =>
     `<label class="row"><input type="checkbox" value="${code}" ${settings.langs.includes(code) ? 'checked' : ''}> <span lang="${code}">${esc(name)}</span></label>`).join('');
