@@ -73,39 +73,49 @@ export const getTemplate = id => TEMPLATES.find(t => t.id === id) || TEMPLATES.f
 export const say = (v, d) => typeof v === 'function' ? v(d) : v;
 
 const VARS = ['--top', '--bottom', '--sun', '--glow', '--ink', '--display', '--sans', '--serif', '--display-style', '--display-weight', '--display-scale', '--display-case', '--accent', '--accent-ink', '--kai'];
+// Put a template's art, lettering and colours on a page: the app's own, or the cover in the vibe editor (js/cover.js),
+// so both always look the same. The scene is only rebuilt when its pictures change, so it never flickers.
+export function dress(doc, t) {
+  const root = doc.documentElement, r = root.style;
+  VARS.forEach(v => r.removeProperty(v));
+  root.dataset.tpl = t.id;
+  // A painted vibe: ours in art/, or someone's own pictures (t.images, kept on the phone).
+  const pic = t.images || (t.art && { cover: `${t.art}-cover.jpg`, card: `${t.art}-card.jpg` });
+  root.dataset.paint = pic ? '1' : '';
+  root.dataset.custom = t.custom ? '1' : '';
+  root.dataset.lightcover = t.lightCover ? '1' : '';
+  const scene = doc.getElementById('scene'), key = pic ? `${pic.cover} ${pic.card}` : '';
+  if (scene.dataset.pics !== key) {
+    scene.dataset.pics = key;
+    scene.innerHTML = pic
+      ? `<div class="paint cover" style="background-image:url('${pic.cover}')"></div><div class="paint card" style="background-image:url('${pic.card}')"></div>`
+      : '';
+  }
+  const f = t.font || {};
+  if (f.href) loadFonts(doc, f.href);
+  if (f.display) r.setProperty('--display', f.display);
+  if (f.body) r.setProperty('--sans', f.body);
+  if (f.upright) r.setProperty('--display-style', 'normal');
+  if (f.weight) r.setProperty('--display-weight', f.weight);
+  if (f.scale) r.setProperty('--display-scale', f.scale);
+  if (f.caps) r.setProperty('--display-case', 'uppercase');
+  if (f.words) r.setProperty('--serif', f.words);
+  if (f.kai) r.setProperty('--kai', f.kai);
+  if (t.colors?.accent) { r.setProperty('--accent', t.colors.accent); r.setProperty('--accent-ink', t.colors.accentInk || '#fff'); }
+  if (t.colors) for (const k of ['top', 'bottom', 'sun', 'glow', 'ink']) if (t.colors[k]) r.setProperty('--' + k, t.colors[k]);
+}
+export function loadFonts(doc, href) {
+  if (!doc.querySelector(`link[href="${href}"]`)) doc.head.append(Object.assign(doc.createElement('link'), { rel: 'stylesheet', href }));
+}
+
 let drawn = '';
 // Put a template on the page. Called again as the hour moves, which only the Sky needs.
 export function applyTemplate(t, date = new Date()) {
-  const root = document.documentElement, r = root.style;
+  const root = document.documentElement;
   const key = t.id + (t.images?.cover || '');
-  if (drawn !== key) {
-    drawn = key;
-    VARS.forEach(v => r.removeProperty(v));
-    root.dataset.tpl = t.id;
-    // A painted vibe: ours in art/, or someone's own pictures (t.images, kept on the phone).
-    const pic = t.images || (t.art && { cover: `${t.art}-cover.jpg`, card: `${t.art}-card.jpg` });
-    root.dataset.paint = pic ? '1' : '';
-    root.dataset.custom = t.custom ? '1' : '';
-    root.dataset.lightcover = t.lightCover ? '1' : '';
-    document.getElementById('scene').innerHTML = pic
-      ? `<div class="paint cover" style="background-image:url('${pic.cover}')"></div><div class="paint card" style="background-image:url('${pic.card}')"></div>`
-      : '';
-    const f = t.font || {};
-    if (f.href && !document.querySelector(`link[href="${f.href}"]`)) {
-      document.head.append(Object.assign(document.createElement('link'), { rel: 'stylesheet', href: f.href }));
-    }
-    if (f.display) r.setProperty('--display', f.display);
-    if (f.body) r.setProperty('--sans', f.body);
-    if (f.upright) r.setProperty('--display-style', 'normal');
-    if (f.weight) r.setProperty('--display-weight', f.weight);
-    if (f.scale) r.setProperty('--display-scale', f.scale);
-    if (f.caps) r.setProperty('--display-case', 'uppercase');
-    if (f.words) r.setProperty('--serif', f.words);
-    if (f.kai) r.setProperty('--kai', f.kai);
-    if (t.colors?.accent) { r.setProperty('--accent', t.colors.accent); r.setProperty('--accent-ink', t.colors.accentInk || '#fff'); }
-  }
+  if (drawn !== key) { drawn = key; dress(document, t); }
   if (!t.colors) return applySky(date);
-  for (const k of ['top', 'bottom', 'sun', 'glow', 'ink']) if (t.colors[k]) r.setProperty('--' + k, t.colors[k]);
+  for (const k of ['top', 'bottom', 'sun', 'glow', 'ink']) if (t.colors[k]) root.style.setProperty('--' + k, t.colors[k]);
   document.querySelector('meta[name=theme-color]')?.setAttribute('content', t.colors.top);
   root.dataset.night = t.night ? '1' : '';
 }

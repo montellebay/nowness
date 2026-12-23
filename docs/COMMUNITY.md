@@ -1,14 +1,15 @@
 # Vibes people make, and how they are shared
 
 ## Making one (on the phone)
-vibes → **make your own**. Everything is grouped by where it shows up:
+vibes → **make your own**. The editor is the cover itself, a little smaller, with a dashed outline around every part that can change. Three screens can be changed: **opening** (the blank card), **in a card**, and **talking**. Touch a part and a small sheet opens for it:
 
-- **its name**: name, a line about it, and who made it (only used if shared).
-- **opening · the blank card**: the cover picture, the title, and the words under the light. Title and prompt can be one line, or change through the day (night, dawn, morning, afternoon, evening, late night).
-- **inside a card**: the quieter picture behind the words: the cover softened (default), or a picture of its own.
-- **light and colour**: the light, words, main button and its words, sky and ground (used when there is no picture), the glow, and "light words on the cover" for dark pictures. "take the colours from the cover" suggests a set.
-- **lettering**: a title font, a 中文 font, size, italic, and whether your card words use it too.
-- **button words**: every button and status word, grouped by the moment it appears. Empty means the usual word.
+- **title** and **prompt**: the words (one line, or changing through the day: night, dawn, morning, afternoon, evening, late night), the lettering they share (a title font, a 中文 font, size, italic), and the colour of words, with "light words on the cover" for dark pictures.
+- **buttons**: each one's word (empty means the usual word), the main button's colours, the light and its glow.
+- **your words** (in a card): whether they use the title lettering too.
+- **picture**: on the opening screen, the cover picture; in a card, the quieter picture behind the words: the cover softened (default), or a picture of its own. "take the colours from the cover" suggests a set.
+- **name and share**: name, a line about it, and who made it (only used if shared); keep, save as a file, share.
+
+**undo** steps back one change at a time. **see it full** shows it at full size without outlines. **wear it** keeps it and puts it on. Going back keeps what was changed; a new vibe that was never touched leaves nothing behind.
 
 Pictures go through **crop and soften**: drag to move, pinch to zoom, then light, colour, warmth, fade (toward paper, mist or dusk) and soften. The original (resized to 2400 px) is kept so the crop can be changed later; the finished 768×1376 pictures are what the app shows.
 
