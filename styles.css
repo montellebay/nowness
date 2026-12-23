@@ -525,13 +525,4 @@ body.cropping { overflow: hidden; }
    0 on phones without the problem, and 100lvh caps it, so there it changes nothing and never adds scrolling. */
 @media (display-mode: standalone) {
   html { min-height: min(100lvh, calc(100% + env(safe-area-inset-top))); }
-  /* iPhone only: iOS paints the strip behind the clock in the page's own background colour. So that colour is the vibe's
-     top colour, and the picture starts from the same colour and clears just below the clock: no edge between the two. */
-  @supports (-webkit-touch-callout: none) {
-    html, html[data-paint='1'] body { background: var(--top); }
-    html[data-paint='1'] body::before { content: ''; position: fixed; inset: 0; z-index: 0; pointer-events: none;
-      background: linear-gradient(var(--top) env(safe-area-inset-top), var(--bottom) calc(env(safe-area-inset-top) + 40px)); }
-    html[data-paint='1'] .scene::before { content: ''; position: absolute; z-index: 1; inset: 0 0 auto; height: calc(env(safe-area-inset-top) + 40px);
-      background: linear-gradient(var(--top) env(safe-area-inset-top), transparent); }
-  }
 }
