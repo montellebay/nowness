@@ -35,7 +35,7 @@ body.past .scene { opacity: .12; }
   min-height: 100dvh;
   max-width: 640px;
   margin: 0 auto;
-  padding: calc(env(safe-area-inset-top) + 28px) 22px calc(env(safe-area-inset-bottom) + 18px);
+  padding: calc(env(safe-area-inset-top) + 28px) max(22px, env(safe-area-inset-right)) calc(env(safe-area-inset-bottom) + 18px) max(22px, env(safe-area-inset-left));
   display: flex; flex-direction: column; gap: 18px;
 }
 .small { font-size: 14px; color: var(--soft); margin: 0; }
@@ -142,9 +142,11 @@ body.typing:not(.listening) #doneBtn { display: inline-flex; align-items: center
 body.typing:not(.listening) #writeBtn, body.typing .speakin, body.typing .ending, body.typing .foot, body.typing .hint, body.typing #cardTime { display: none; }
 body.typing .stage { padding-bottom: 4px; }
 body.typing:not(.blank) .when h1 { font-size: calc(22px * var(--display-scale)); }
-.bar { display: flex; align-items: center; justify-content: center; gap: 10px; width: 100%; }
-.bar .pill { min-width: 88px; }
-.pill.talk { display: inline-flex; align-items: center; justify-content: center; gap: 10px; min-width: 124px; padding-left: 14px; }
+/* The buttons keep their sizes (88 · 124 · 88) where there is room, and shrink together, in the same proportion,
+   on a narrow phone, so the bar always stays inside the page margins. Never narrower than their words. */
+.bar { display: flex; align-items: center; justify-content: center; gap: clamp(6px, 2.6vw, 10px); width: 100%; }
+.bar .pill { flex: 0 1 88px; min-width: min-content; padding-inline: 12px; white-space: nowrap; }
+.bar .pill.talk { display: inline-flex; align-items: center; justify-content: center; gap: 10px; flex-basis: 124px; }
 .talk .sun { --size: 24px; animation: none; }
 /* The small light keeps a fine edge so it reads on pale pictures and white buttons too. */
 .bar .sun .core { width: 56%; height: 56%; opacity: 1; outline: 1px solid color-mix(in srgb, var(--ink) 24%, transparent); }
@@ -152,7 +154,7 @@ body.typing:not(.blank) .when h1 { font-size: calc(22px * var(--display-scale));
 .listen { display: inline-flex; align-items: center; justify-content: center; gap: 12px; margin: 0; min-width: 124px; min-height: 44px; padding: 0 6px;
   font: var(--display-style) var(--display-weight) calc(19px * var(--display-scale))/1 var(--display); text-transform: var(--display-case); color: var(--soft); }
 .listen .sun { --size: 28px; position: relative; }
-.bar .pill.stop { min-width: 0; width: 48px; padding: 0; display: grid; place-items: center; }
+.bar .pill.stop { flex: none; min-width: 0; width: 48px; padding: 0; display: grid; place-items: center; }
 .stop .square { width: 14px; height: 14px; border-radius: 3px; background: var(--ink); }
 .ending { display: flex; gap: 12px; margin-top: 2px; }
 .hint { margin: 0; font: var(--display-style) var(--display-weight) calc(18px * var(--display-scale))/1.3 var(--display); text-transform: var(--display-case); color: var(--soft); text-align: center; font-variant-numeric: tabular-nums; }
@@ -358,6 +360,12 @@ html[data-paint='1'] .foot .link { color: var(--ink); }
 /* On a cover the painting is the picture: the light waits low, under it, rather than covering it. */
 html[data-paint='1'] body.blank .stage { gap: 14px; padding-bottom: 6px; }
 html[data-paint='1'] body.blank .hint { margin-block: auto 4px; }
+/* The prompt lies over the busiest part of the picture, so it is written in full ink on a soft patch of mist. */
+html[data-paint='1'] body.blank .hint { --mist: color-mix(in srgb, var(--bottom) 85%, transparent); position: relative; isolation: isolate;
+  color: var(--ink); margin-bottom: 14px; padding: 0 12px; }
+html[data-paint='1'] body.blank .hint::before { content: ''; position: absolute; inset: -4px -8px; z-index: -1; border-radius: 999px; background: var(--mist); filter: blur(10px); }
+html[data-tpl='forest'] body.blank .hint { --mist: #2a160c99; }
+html[data-lightcover='1'] body.blank .hint { --mist: #0006; }
 
 .tpls { display: grid; grid-auto-rows: max-content; gap: 8px; max-height: 56dvh; overflow-y: auto; }
 .tpl { display: grid; grid-template-columns: 56px minmax(0, 1fr); gap: 2px 14px; align-items: center; text-align: left; border: 1px solid var(--faint); border-radius: 16px; background: none; padding: 8px 12px 8px 8px; min-height: 72px; }
@@ -510,3 +518,11 @@ body.cropping { overflow: hidden; }
 .continuing::before, .continuing::after { content: ''; flex: 1; border-top: 1px solid var(--faint); }
 .logtext { width: 100%; min-height: 180px; font: 11px/1.4 ui-monospace, Menlo, monospace; color: var(--ink); background: transparent; border: 1px solid var(--faint); border-radius: 8px; padding: 8px; }
 .actions a.pill { color: inherit; text-decoration: none; display: inline-flex; align-items: center; }
+
+/* ---------- iPhone, opened from the home screen ---------- */
+/* iOS 26 lays such an app out one status bar too short while the page is shorter than the screen, which lifts the tabs
+   off the bottom (WebKit bug 301108). A page as tall as the whole screen gets the whole screen. The status bar's height is
+   0 on phones without the problem, and 100lvh caps it, so there it changes nothing and never adds scrolling. */
+@media (display-mode: standalone) {
+  html { min-height: min(100lvh, calc(100% + env(safe-area-inset-top))); }
+}
