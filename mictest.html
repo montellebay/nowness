@@ -24,7 +24,7 @@
 </head>
 <body>
 <h1>microphone test</h1>
-<p class="small">Each way below uses the microphone differently. For each way, tap start, say a few words, tap stop, and do that three times. Then send the results. Nothing you say is kept or sent, only whether sound arrived.</p>
+<p class="small"><b>Close Nowness fully (swipe it away) and reopen it before each way</b>: once a way breaks the microphone, it stays broken until the app is closed. Each way below uses the microphone differently. For each way, tap start, say a few words, tap stop, and do that three times. Then send the results. Nothing you say is kept or sent, only whether sound arrived.</p>
 
 <fieldset id="modes">
   <label><input type="radio" name="mode" value="1" checked> 1 · new microphone each time, recording only</label>
@@ -34,12 +34,19 @@
   <label><input type="radio" name="mode" value="5"> 5 · live words only, no recording</label>
   <label><input type="radio" name="mode" value="6"> 6 · as the app does now: way 4, and each recording is put in a player afterwards</label>
   <label><input type="radio" name="mode" value="7"> 7 · way 6, telling the iPhone first that this page plays and records</label>
+  <label><input type="radio" name="mode" value="8"> 8 · everything the app does: way 6, plus keeping the screen awake, plus handing the microphone to live words</label>
+  <label><input type="radio" name="mode" value="9"> 9 · way 8 without keeping the screen awake</label>
+  <label><input type="radio" name="mode" value="10"> 10 · way 8 without handing the microphone to live words</label>
+  <label><input type="radio" name="mode" value="11"> 11 · way 10, telling the iPhone first that this page plays and records</label>
+  <label><input type="radio" name="mode" value="12"> 12 · live words only (no recording), now that live words is allowed</label>
+  <label><input type="radio" name="mode" value="13"> 13 · way 10, but live words is cut off (abort) instead of asked to finish (stop)</label>
+  <label><input type="radio" name="mode" value="14"> 14 · way 10, but live words starts first and the microphone after</label>
 </fieldset>
 
 <button id="start" class="go">start</button><button id="stop" disabled>stop</button>
 <p id="now" role="status"></p>
 <ol id="runs"></ol>
-<button id="send">send the results</button><button id="release">close the kept microphone</button>
+<button id="send">send the results</button><button id="clear">clear the results</button><button id="release">close the kept microphone</button>
 <p id="sent" class="small" role="status"></p>
 <p class="small"><a href="./">back to Nowness</a></p>
 
@@ -48,11 +55,19 @@ import { VERSION } from './js/version.js';
 import { API } from './js/drive/auth.js';
 const $ = id => document.getElementById(id);
 const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-const lines = [];
+// Results are kept on the phone across app openings (each way needs a fresh opening), until sent or cleared.
+const KEY = 'nowness.mictest';
+let lines = [];
+try { lines = JSON.parse(localStorage.getItem(KEY) || '[]'); } catch {}
+if (!Array.isArray(lines)) lines = [];
+const keep = () => { try { localStorage.setItem(KEY, JSON.stringify(lines.slice(-600))); } catch {} };
+setInterval(keep, 1000);
+addEventListener('pagehide', keep);
 const t0 = performance.now();
 const ms = () => Math.round(performance.now() - t0);
 const log = s => { lines.push(`+${ms()}ms ${s}`); };
 const standalone = window.matchMedia?.('(display-mode: standalone)').matches || navigator.standalone === true;
+for (const l of lines) if (l.startsWith('  = ')) { const li = document.createElement('li'); li.textContent = l.slice(4) + ' (earlier opening)'; document.getElementById('runs').append(li); }
 lines.push(`=== microphone test · version ${VERSION} · ${standalone ? 'home screen' : 'browser tab'}`, `    ${navigator.userAgent}`);
 
 let kept = null;
@@ -65,7 +80,14 @@ function pickMime() {
 
 $('start').onclick = async () => {
   const mode = Number(document.querySelector('input[name=mode]:checked').value);
-  const record = mode !== 5, words = [2, 4, 5, 6, 7].includes(mode), keep = [3, 4, 6, 7].includes(mode);
+  const record = mode !== 5 && mode !== 12, words = [2, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14].includes(mode), keep = [3, 4, 6, 7, 8, 9, 10, 11, 13, 14].includes(mode);
+  const awake = [8, 10, 11, 13, 14].includes(mode), handTrack = mode === 8 || mode === 9;
+  if (mode === 11 && navigator.audioSession) navigator.audioSession.type = 'play-and-record';
+  const wordsFirst = mode === 14;
+  if (mode >= 8) {
+    // As the app does at the start of a talk: the player is paused and emptied.
+    player.pause(); player.removeAttribute('src');
+  }
   if (mode === 7) {
     // Audio Session API (Safari 17+): one audio session for both playing and recording.
     if (navigator.audioSession) { navigator.audioSession.type = 'play-and-record'; }
@@ -76,6 +98,7 @@ $('start').onclick = async () => {
   lines.push(`— run ${r.n} · way ${mode} · audio session ${navigator.audioSession ? navigator.audioSession.type : 'not available'}`);
   $('now').textContent = 'listening…';
   try {
+    if (wordsFirst && SR) startWords(r, false);
     if (record) {
       if (keep && kept && kept.getAudioTracks().every(t => t.readyState === 'live')) {
         r.stream = kept;
@@ -112,15 +135,8 @@ $('start').onclick = async () => {
       r.rec.start(1000);
       log(`recorder started (${r.rec.mimeType})`);
     }
-    if (words && SR) {
-      const s = r.sr = new SR();
-      s.lang = 'en-US'; s.continuous = true; s.interimResults = true;
-      s.onresult = () => { if (!r.results++) log('live words: first words'); };
-      s.onerror = e => { r.errors.push(e.error); log(`live words: error ${e.error}${e.message ? ' · ' + e.message : ''}`); };
-      s.onend = () => log('live words: ended');
-      s.start();
-      log('live words: started');
-    }
+    if (awake) { try { r.lock = await navigator.wakeLock?.request('screen'); log(`screen kept awake: ${!!r.lock}`); } catch (e) { log(`screen wake lock: ${e?.name}`); } }
+    if (words && SR && !wordsFirst) startWords(r, handTrack);
   } catch (e) {
     log(`failed: ${e?.name} ${e?.message || ''}`);
     r.failed = `${e?.name}`;
@@ -128,27 +144,43 @@ $('start').onclick = async () => {
   }
 };
 
+function startWords(r, handTrack) {
+    {
+      const s = r.sr = new SR();
+      s.lang = 'en-US'; s.continuous = true; s.interimResults = true;
+      s.onresult = () => { if (!r.results++) log('live words: first words'); };
+      s.onerror = e => { r.errors.push(e.error); log(`live words: error ${e.error}${e.message ? ' · ' + e.message : ''}`); };
+      s.onend = () => log('live words: ended');
+      if (handTrack) {
+        const track = r.stream?.getAudioTracks()[0];
+        try { s.start(track); log('live words: started with the microphone handed over'); } catch (e) { log(`live words: start(track) threw ${e?.name}, plain start`); s.start(); }
+      } else { s.start(); log('live words: started'); }
+    }
+}
+
 async function stop() {
   const r = run;
   if (!r) return;
   run = null;
   cancelAnimationFrame(r.raf);
+  r.lock?.release?.().catch(() => {});
   r.ctx?.close().catch(() => {});
-  if (r.sr) { try { r.sr.stop(); } catch {} await new Promise(res => { const t = setTimeout(res, 1500); r.sr.addEventListener('end', () => { clearTimeout(t); res(); }, { once: true }); }); }
+  if (r.sr) { try { r.mode === 13 ? r.sr.abort() : r.sr.stop(); } catch {} await new Promise(res => { const t = setTimeout(res, 1500); r.sr.addEventListener('end', () => { clearTimeout(t); res(); }, { once: true }); }); }
   if (r.rec && r.rec.state !== 'inactive') await new Promise(res => { r.rec.onstop = res; r.rec.stop(); });
   if (r.stream && r.stream !== kept) r.stream.getTracks().forEach(t => t.stop());
-  if ((r.mode === 6 || r.mode === 7) && r.chunks?.length) {
+  if (r.mode >= 6 && r.chunks?.length) {
     // As the app does after a talk: the recording goes into a player, ready to play.
     if (player.src) URL.revokeObjectURL(player.src);
     player.src = URL.createObjectURL(new Blob(r.chunks, { type: r.rec.mimeType }));
     player.load();
     log('recording put in the player');
   }
-  const record = r.mode !== 5, words = ![1, 3].includes(r.mode);
+  const record = r.mode !== 5 && r.mode !== 12, words = ![1, 3].includes(r.mode);
   const soundOk = !record || (r.peak > 0.02 && r.bytes > 1000);
   const wordsOk = !words || r.results > 0;
   const summary = `run ${r.n} · way ${r.mode}: ${r.failed ? 'could not start (' + r.failed + ')' : [record && `sound ${r.peak.toFixed(2)}, ${r.bytes} bytes${r.muted ? ', muted' : ''}`, words && `words ${r.results}${r.errors.length ? ' (' + r.errors.join(', ') + ')' : ''}`].filter(Boolean).join(' · ')}`;
   lines.push(`  = ${summary}`);
+  keep();
   const li = document.createElement('li');
   li.className = !r.failed && soundOk && wordsOk ? 'ok' : 'bad';
   li.textContent = summary;
@@ -158,6 +190,7 @@ async function stop() {
 }
 $('stop').onclick = stop;
 
+$('clear').onclick = () => { lines = []; keep(); $('runs').innerHTML = ''; $('sent').textContent = 'cleared.'; };
 $('release').onclick = () => {
   kept?.getTracks().forEach(t => t.stop());
   kept = null;
@@ -176,6 +209,7 @@ $('send').onclick = async () => {
     const out = await r.json().catch(() => ({}));
     if (!r.ok) throw new Error(out.message || `the server answered ${r.status}`);
     $('sent').textContent = 'sent. thank you.';
+    lines = []; keep(); $('runs').innerHTML = '';
   } catch (e) {
     $('sent').textContent = `not sent: ${e?.message || e}`;
   }
