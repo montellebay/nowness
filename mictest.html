@@ -43,6 +43,7 @@
   <label><input type="radio" name="mode" value="14"> 14 · way 10, but live words starts first and the microphone after</label>
   <label><input type="radio" name="mode" value="15"> 15 · live words only, one listener kept and reused (language switches English / 中文 each run)</label>
   <label><input type="radio" name="mode" value="16"> 16 · way 10 with one listener kept and reused (language switches each run)</label>
+  <label><input type="radio" name="mode" value="17"> 17 · way 10, then the page reloads itself after each run (no need to close the app between runs)</label>
 </fieldset>
 
 <button id="start" class="go">start</button><button id="stop" disabled>stop</button>
@@ -70,6 +71,7 @@ const ms = () => Math.round(performance.now() - t0);
 const log = s => { lines.push(`+${ms()}ms ${s}`); };
 const standalone = window.matchMedia?.('(display-mode: standalone)').matches || navigator.standalone === true;
 for (const l of lines) if (l.startsWith('  = ')) { const li = document.createElement('li'); li.textContent = l.slice(4) + ' (earlier opening)'; document.getElementById('runs').append(li); }
+try { const w = sessionStorage.getItem('nowness.mictest.way'); if (w) { const el = document.querySelector(`input[name=mode][value="${w}"]`); if (el) el.checked = true; sessionStorage.removeItem('nowness.mictest.way'); } } catch {}
 lines.push(`=== microphone test · version ${VERSION} · ${standalone ? 'home screen' : 'browser tab'}`, `    ${navigator.userAgent}`);
 
 let kept = null;
@@ -83,8 +85,8 @@ function pickMime() {
 
 $('start').onclick = async () => {
   const mode = Number(document.querySelector('input[name=mode]:checked').value);
-  const record = ![5, 12, 15].includes(mode), words = [2, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16].includes(mode), keep = [3, 4, 6, 7, 8, 9, 10, 11, 13, 14, 16].includes(mode);
-  const awake = [8, 10, 11, 13, 14, 16].includes(mode), handTrack = mode === 8 || mode === 9;
+  const record = ![5, 12, 15].includes(mode), words = [2, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17].includes(mode), keep = [3, 4, 6, 7, 8, 9, 10, 11, 13, 14, 16, 17].includes(mode);
+  const awake = [8, 10, 11, 13, 14, 16, 17].includes(mode), handTrack = mode === 8 || mode === 9;
   if (mode === 11 && navigator.audioSession) navigator.audioSession.type = 'play-and-record';
   const wordsFirst = mode === 14;
   if (mode >= 8) {
@@ -193,6 +195,14 @@ async function stop() {
   $('runs').append(li);
   $('now').textContent = '';
   $('start').disabled = false; $('stop').disabled = true; $('modes').disabled = false;
+  if (r.mode === 17) {
+    // A fresh page, as if the app were reopened. The kept microphone goes with it.
+    kept?.getTracks().forEach(t => t.stop());
+    lines.push('  (page reloads)');
+    keep();
+    try { sessionStorage.setItem('nowness.mictest.way', '17'); } catch {}
+    location.reload();
+  }
 }
 $('stop').onclick = stop;
 
