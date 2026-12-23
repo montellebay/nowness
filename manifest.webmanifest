@@ -25,6 +25,28 @@
       "purpose": "maskable"
     }
   ],
+  "share_target": {
+    "action": "./share-in",
+    "method": "POST",
+    "enctype": "multipart/form-data",
+    "params": {
+      "title": "title",
+      "text": "text",
+      "url": "url",
+      "files": [
+        {
+          "name": "media",
+          "accept": [
+            "image/*",
+            "video/*",
+            "audio/*",
+            "text/plain",
+            ".txt"
+          ]
+        }
+      ]
+    }
+  },
   "shortcuts": [
     {
       "name": "Think out loud",
@@ -49,14 +71,14 @@
       "sizes": "780x1688",
       "type": "image/jpeg",
       "form_factor": "narrow",
-      "label": "A blank card in the morning sky"
+      "label": "A blank card in the mountain morning"
     },
     {
       "src": "icons/screen-night.jpg",
       "sizes": "780x1688",
       "type": "image/jpeg",
       "form_factor": "narrow",
-      "label": "The same card at night"
+      "label": "The same card under the stars"
     }
   ],
   "categories": [

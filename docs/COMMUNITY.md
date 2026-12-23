@@ -26,7 +26,7 @@ Everything is stored on the phone in IndexedDB (store `vibes`), so it works offl
   "words": {
     "title": "one line" /* or */ { "night": "…", "dawn": "…", "morning": "…", "afternoon": "…", "evening": "…", "late": "…" },
     "call": "…",
-    "buttons": { "listening": "…", "resting": "…", "rest": "…", "keepGoing": "…", "photo": "…", "write": "…", "settle": "…", "letGo": "…", "settled": "…", "earlier": "…" }
+    "buttons": { "listening": "…", "resting": "…", "talk": "…", "photo": "…", "write": "…", "settle": "…", "letGo": "…", "settled": "…", "earlier": "…" }
   },
   "images": { "cover": "data:image/jpeg;base64,…", "card": "data:image/jpeg;base64,…", "thumb": "data:image/jpeg;base64,…" }
 }

@@ -80,7 +80,7 @@ function draw() {
     <p class="small">What you see when the app opens, before anything is said.</p>
     ${picRow('cover')}
     ${dayWords('title', 'the title', 'the light is here')}
-    ${dayWords('call', 'the words under the light', 'touch the light')}
+    ${dayWords('call', 'the prompt on a blank card', 'speak to the light')}
   </section>
 
   <section class="mk-sec"><h3>inside a card · behind your words</h3>
@@ -147,10 +147,10 @@ async function preview() {
   const say = v => typeof v === 'string' ? v : (v[DAYPARTS.filter(([, , h]) => h <= new Date().getHours()).pop()[0]] || Object.values(v).find(Boolean) || '');
   const b = m.words.buttons, w = k => esc(b[k] && b[k] !== OLD_PLAIN[k] ? b[k] : PLAIN[k]);
   ph.querySelector('.mk-face').innerHTML = view === 'cover'
-    ? `<p class="mk-t">${esc(say(m.words.title))}</p><span class="mk-sun big"></span><p class="mk-c">${esc(say(m.words.call))}</p>
-       <div class="mk-pills"><span>${w('photo')}</span><span>${w('write')}</span></div><div class="mk-foot"><span>${w('earlier')}</span><span>vibes</span><span>settings</span></div>`
+    ? `<p class="mk-t">${esc(say(m.words.title))}</p><p class="mk-c">${esc(say(m.words.call))}</p>
+       <div class="mk-pills"><span>${w('photo')}</span><span>${w('talk')}</span><span>${w('write')}</span></div><div class="mk-foot"><span>${w('earlier')}</span><span>now</span><span>settings</span></div>`
     : `<p class="mk-t small">${esc(say(m.words.title))}</p><div class="mk-words">so I was thinking about the river this morning, 河边的风很轻</div>
-       <div class="mk-pills"><span>${w('keepGoing')}</span><span class="mk-sun"></span><span>${w('photo')}</span></div><p class="mk-c">${w('resting')}</p>
+       <div class="mk-pills"><span>${w('photo')}</span><span>${w('talk')}</span><span>${w('write')}</span></div>
        <div class="mk-pills"><span>${w('letGo')}</span><span class="strong">${w('settle')}</span></div>`;
   // swatches beside the picture buttons
   for (const k of ['cover', 'card']) {

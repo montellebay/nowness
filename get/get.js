@@ -63,7 +63,7 @@
   const show = id => { $(id).hidden = false; document.body.dataset.way = id; };
   if (standalone) {
     show('installed');
-    const a = document.querySelector('.foot .link');
+    const a = document.querySelector('.getfoot .link');
     a.textContent = say('open', 'open Nowness');
   } else if (inApp) {
     show('inapp');
@@ -120,5 +120,5 @@
   });
 
   // The foot link always goes to the app itself.
-  document.querySelector('.foot .link').href = app.href;
+  document.querySelector('.getfoot .link').href = app.href;
 })();

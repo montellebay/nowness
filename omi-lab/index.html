@@ -1,0 +1,171 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Omi lab</title>
+<style>
+  :root { --ink: #222; --muted: #777; --line: #e4e0d8; --bg: #faf8f4; --rec: #c0392b; --pause: #b9770e; --ok: #1e8449; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 16px/1.45 system-ui, sans-serif; color: var(--ink); background: var(--bg); }
+  main { max-width: 640px; margin: 0 auto; padding: 16px 16px 48px; }
+  h1 { font-size: 1.4rem; margin: 8px 0 2px; }
+  h2 { font-size: 1.1rem; margin: 0 0 8px; }
+  section { background: #fff; border: 1px solid var(--line); border-radius: 12px; padding: 14px; margin: 14px 0; }
+  button, select, input[type=number] { font: inherit; padding: 10px 14px; border-radius: 10px; border: 1px solid #bbb; background: #fff; }
+  button.primary { background: var(--ink); color: #fff; border-color: var(--ink); }
+  button:disabled { opacity: .45; }
+  dl { display: grid; grid-template-columns: max-content 1fr; gap: 4px 12px; margin: 8px 0 0; }
+  dt { color: var(--muted); } dd { margin: 0; word-break: break-word; }
+  .muted, .note { color: var(--muted); font-size: .9rem; }
+  .state { font-size: 1.6rem; font-weight: 700; padding: 14px; border-radius: 10px; text-align: center; background: #eee; color: var(--muted); }
+  .state.recording { background: #fdecea; color: var(--rec); }
+  .state.paused { background: #fef5e7; color: var(--pause); }
+  .state.waiting, .state.connecting { background: #eef2f7; color: #34495e; font-size: 1.1rem; }
+  label.opt { display: block; margin: 6px 0; }
+  .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin: 8px 0; }
+  ul.list { list-style: none; padding: 0; margin: 8px 0 0; }
+  ul.list li { border-top: 1px solid var(--line); padding: 10px 0; }
+  ul.list audio { width: 100%; margin: 6px 0 2px; }
+  #log { list-style: none; padding: 0; margin: 0; font: 13px/1.5 ui-monospace, monospace; max-height: 260px; overflow: auto; }
+  #read-stats { white-space: pre-line; }
+  progress { width: 100%; height: 14px; }
+  .warn { background: #fef9e7; border-color: #f4d03f; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Omi lab</h1>
+  <div class="muted" id="version"></div>
+  <p class="note">A test bench for the Omi pendant, separate from Nowness. It records what the pendant streams, shows its button taps,
+    and looks at the audio waiting in the pendant's own storage. <b>It only reads the storage</b>, so the Omi app still syncs
+    everything later, unless you use "Clear pendant storage" in section 3, which deletes it.</p>
+
+  <section id="support" class="warn" hidden>
+    This browser can't use Bluetooth. Open this page in <b>Chrome on Android</b>.
+  </section>
+
+  <section>
+    <h2>1 · Connect</h2>
+    <p class="note">First free the pendant from the Omi app: on Android, Settings → Apps → Omi → Force stop.
+      The pendant talks to one app at a time.</p>
+    <div class="row">
+      <button id="connect" class="primary">Connect pendant</button>
+      <button id="disconnect" hidden>Disconnect</button>
+    </div>
+    <div id="device" hidden>
+      <dl>
+        <dt>name</dt><dd id="dev-name"></dd>
+        <dt>device</dt><dd id="dev-model"></dd>
+        <dt>firmware</dt><dd id="dev-fw"></dd>
+        <dt>battery</dt><dd id="battery"></dd>
+        <dt>audio</dt><dd id="dev-codec"></dd>
+        <dt>pendant mute</dt><dd id="dev-mute"></dd>
+        <dt>storage</dt><dd id="dev-storage"></dd>
+      </dl>
+    </div>
+  </section>
+
+  <section>
+    <h2>2 · Live recording</h2>
+    <div id="live-state" class="state">not connected</div>
+    <p class="note">A session starts when the pendant connects and ends when it disconnects (turned off or out of range),
+      or when you tap "end session". <b>Double tap</b> pauses and resumes: audio while paused is thrown away.
+      Single taps are only logged. Sessions live in this page until you close it, so download what you want to keep.</p>
+    <dl>
+      <dt>kept</dt><dd id="live-kept">0s</dd>
+      <dt>paused</dt><dd id="live-paused">0s</dd>
+      <dt>session open</dt><dd id="live-open">0s</dd>
+      <dt>packets</dt><dd id="live-packets">—</dd>
+    </dl>
+    <div class="row"><button id="end-session">End session</button></div>
+    <label class="opt"><input type="checkbox" id="opt-buzz" checked> buzz the pendant on pause (short) and resume (long)</label>
+    <label class="opt"><input type="checkbox" id="opt-reconnect" checked> reconnect by itself when the pendant is turned on again (tries every 5 s)</label>
+    <label class="opt"><input type="checkbox" id="opt-wake" checked> keep the screen on while connected (Bluetooth stops if Chrome is in the background)</label>
+    <label class="opt"><input type="checkbox" id="opt-presses"> also log raw press and release</label>
+    <ul class="list" id="sessions"></ul>
+  </section>
+
+  <section id="storage" hidden>
+    <h2>3 · Pendant storage</h2>
+    <p class="note">Audio recorded while the pendant was away from the phone waits here until an app syncs it.</p>
+    <dl>
+      <dt>waiting to sync</dt><dd id="st-unread">—</dd>
+      <dt>as audio</dt><dd id="st-estimate">—</dd>
+      <dt>space</dt><dd id="st-space">—</dd>
+      <dt>holds up to</dt><dd id="st-capacity">—</dd>
+      <dt>positions</dt><dd id="st-seq">—</dd>
+      <dt>dropped (full)</dt><dd id="st-dropped">—</dd>
+      <dt>pendant clock</dt><dd id="st-clock">—</dd>
+    </dl>
+    <div class="row"><button id="st-refresh">Check again</button> <span class="muted" id="st-note"></span></div>
+
+    <h2 style="margin-top:16px">Sync speed test</h2>
+    <p class="note">Copies the oldest waiting audio to this page and times it. Nothing on the pendant changes.
+      One record is 444 bytes; how much audio that holds is measured as it arrives.</p>
+    <div class="row">
+      <select id="read-count">
+        <option value="200">200 records</option>
+        <option value="1000" selected>1,000 records</option>
+        <option value="5000">5,000 records</option>
+        <option value="all">everything waiting</option>
+      </select>
+      <button id="read-start" class="primary">Start</button>
+      <button id="read-stop" disabled>Stop</button>
+    </div>
+    <progress id="read-progress" value="0" max="1"></progress>
+    <div id="read-stats" class="muted"></div>
+    <div class="row">
+      <label>new stretch after a gap of <input type="number" id="gap" value="30" min="1" style="width:5.5em"> seconds</label>
+    </div>
+    <ul class="list" id="read-results"></ul>
+
+    <h2 style="margin-top:16px">Clear pendant storage</h2>
+    <p class="note">Deletes all audio waiting on the pendant, without syncing it anywhere. It cannot be undone, and the
+      Omi app will never get that audio.</p>
+    <div class="row"><button id="clear-ask">Clear pendant storage…</button></div>
+    <div id="clear-confirm" class="warn" hidden style="border:1px solid #f4d03f;border-radius:10px;padding:10px">
+      <div id="clear-what"></div>
+      <div class="row"><button id="clear-yes" class="primary">Yes, delete it</button> <button id="clear-no">Cancel</button></div>
+    </div>
+    <div class="muted" id="clear-note"></div>
+  </section>
+
+  <section id="stt">
+    <h2>4 · Transcribe a clip (test)</h2>
+    <p class="note">Tries speech-to-text engines on pendant clips. Pick a file you downloaded earlier, or tap "transcribe" on a clip above.
+      <b>Whisper</b> runs entirely on this phone: free, private, no account. The first use downloads the model once (the browser keeps it);
+      after that it works offline. <b>Chrome</b> is kept for reference only: on Android it listens to the microphone, not the clip.</p>
+    <div class="row">
+      <label>engine <select id="stt-engine">
+        <option value="onnx-community/whisper-base">Whisper base (about 80 MB download)</option>
+        <option value="onnx-community/whisper-small">Whisper small (about 250 MB download)</option>
+        <option value="chrome">Chrome recognizer (microphone only)</option>
+      </select></label>
+    </div>
+    <div class="row">
+      <label>language <select id="stt-lang">
+        <option value="auto">detect (Whisper only)</option>
+        <option value="en-US">English</option>
+        <option value="zh-TW">中文 (Taiwan)</option>
+        <option value="zh-CN">中文 (Mainland)</option>
+      </select></label>
+      <label class="opt" style="display:inline"><input type="checkbox" id="stt-hear"> play it aloud too (Chrome only)</label>
+    </div>
+    <div class="row">
+      <input type="file" id="stt-file" accept="audio/*,.ogg,.wav">
+      <button id="stt-stop" disabled>Stop</button>
+    </div>
+    <progress id="stt-progress" value="0" max="1" hidden></progress>
+    <div id="stt-state" class="muted">idle</div>
+    <div id="stt-words" style="white-space:pre-wrap;margin-top:8px"></div>
+  </section>
+
+  <section>
+    <h2>Log</h2>
+    <ul id="log"></ul>
+  </section>
+</main>
+<script type="module" src="app.js"></script>
+</body>
+</html>

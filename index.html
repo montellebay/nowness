@@ -23,18 +23,19 @@
 <!-- One screen: the card you are in. Blank, it is just the light. As you speak, it fills. -->
 <main id="card" class="view">
   <header class="when">
-    <div class="toprow"><p id="cardTime" class="small"></p><button id="langChip" class="chip" hidden></button></div>
+    <div class="toprow"><p id="cardTime" class="small"></p></div>
     <h1 id="title">the light is here</h1>
   </header>
 
   <section id="flow" class="flow" hidden>
     <div id="before" class="before" hidden></div>
+    <p id="cardNote" class="small cardnote" hidden></p>
     <div id="player" class="player" hidden>
       <button id="playBtn" class="play" aria-label="Play"><span></span></button>
       <div class="track"><input id="scrub" type="range" min="0" max="1000" value="0" aria-label="Position"><div id="markDots" class="dots"></div></div>
       <span id="pos" class="small">0:00</span>
     </div>
-    <p id="noSound" class="small" hidden>The recording of this card is not on this phone.</p>
+    <p id="noSound" class="small" hidden>The audio of this card is not on this phone.</p>
     <div id="loose" class="strip" hidden></div>
     <textarea id="typed" class="typed" placeholder="write what is here…" rows="1" hidden></textarea>
     <article id="words" class="words" spellcheck="true"></article>
@@ -44,46 +45,66 @@
       <textarea id="margin" rows="2" placeholder="#tags, a focus, a hint for later, by you or your AI"></textarea>
     </label>
     <nav id="tools" class="tools">
-      <button id="editBtn" class="link small">edit</button>
       <button id="marginLink" class="link small">annotation</button>
       <button id="voiceBtn" class="link small" hidden>keep the voice</button>
       <button id="readBtn" class="link small" hidden>read the words in the photo</button>
+      <button id="shareAllBtn" class="link small" hidden>share photos</button>
     </nav>
   </section>
 
   <p id="note" class="small note" hidden></p>
 
   <section class="stage">
-    <button id="leftBtn" class="pill">photo</button>
-    <button id="sun" class="sun" aria-label="Speak"><span class="core"></span></button>
-    <button id="rightBtn" class="pill">write</button>
     <p id="hint" class="hint">touch the light</p>
+    <!-- One bar: photo, talk, write. While talking, the middle shows that it is listening (a light that moves
+         with the voice, not a button) and the square beside it ends this clip. No word ever flips meaning. -->
+    <!-- Which language the live words listen for. It sits on the talk bar because it is about speaking, not about the app.
+         Every picked language is shown; the softly filled one is on. Shown only when live words are on, two or more are picked,
+         and the card has started (styles.css hides it on the blank home screen). -->
+    <div id="speakIn" class="speakin" role="group" aria-labelledby="speakInLead" hidden><span id="speakInLead">speaking in</span><span id="speakLangs" class="seg"></span></div>
+    <div class="bar">
+      <button id="photoBtn" class="pill">photo</button>
+      <button id="talkBtn" class="pill talk"><span id="sun" class="sun" aria-hidden="true"><span class="core"></span></span><span id="talkWord">talk</span></button>
+      <p id="listen" class="listen" role="status" hidden><span class="sun" aria-hidden="true"><span class="core"></span></span><span id="listenWord">listening</span></p>
+      <button id="writeBtn" class="pill">write</button>
+      <!-- While words are being typed on the card, write gives way to "done", which closes the keyboard. -->
+      <button id="doneBtn" class="pill">done</button>
+      <button id="stopBtn" class="pill stop" aria-label="end this clip" title="end this clip" hidden><span class="square"></span></button>
+    </div>
     <div id="ending" class="ending" hidden>
       <button id="forgetBtn" class="pill">delete</button>
-      <button id="continueBtn" class="pill" hidden>new from here</button>
       <button id="settleBtn" class="pill strong">save</button>
     </div>
   </section>
 
-  <p id="resume" class="resume" hidden><button id="resumeBtn" class="link small"></button></p>
 
-  <footer id="foot" class="foot">
-    <button id="earlierBtn" class="link">earlier</button>
-    <button id="tplBtn" class="link">vibes</button>
-    <button id="settingsBtn" class="link" aria-label="Settings">settings</button>
-  </footer>
+  <!-- The same three tabs everywhere, always in the same place: earlier (past cards), now (the card you are making), settings. -->
+  <nav id="foot" class="foot tabs" aria-label="Places">
+    <button class="link" data-tab="earlier">earlier</button>
+    <button class="link" data-tab="now">now</button>
+    <button id="settingsBtn" class="link" data-tab="settings" aria-label="Settings">settings</button>
+  </nav>
 </main>
 
 <main id="earlier" class="view" hidden>
-  <header class="when">
-    <button id="earlierBack" class="link small">back</button>
+  <!-- Search and filters stay folded away behind two small icons; closing one clears it, so nothing hidden ever narrows the list. -->
+  <header class="when earlierhead">
     <h1>earlier</h1>
+    <div id="finderTools" class="tools" hidden>
+      <button id="findBtn" class="iconbtn" aria-label="Search" aria-pressed="false"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6"/><path d="M15 15l5 5"/></svg></button>
+      <button id="filterBtn" class="iconbtn" aria-label="Filters" aria-pressed="false" hidden><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16M7 12h10M10 17h4"/></svg></button>
+    </div>
   </header>
-  <div id="finder" class="finder" hidden>
+  <div id="findRow" class="finder" hidden>
     <input id="find" type="search" placeholder="look for a word, a day, a #tag" autocomplete="off" aria-label="Search earlier moments">
-    <div id="chips" class="chips"></div>
   </div>
+  <div id="chips" class="chips" hidden></div>
   <ol id="list" class="list"></ol>
+  <nav class="foot tabs" aria-label="Places">
+    <button class="link" data-tab="earlier">earlier</button>
+    <button class="link" data-tab="now">now</button>
+    <button class="link" data-tab="settings" aria-label="Settings">settings</button>
+  </nav>
 </main>
 
 <!-- Make your own vibe: filled in by js/maker.js -->
@@ -95,63 +116,70 @@
     <h2>settings</h2>
     <!-- Each group folds away, showing what is chosen on its own line, so no one group crowds out the rest. -->
     <details class="sec" name="settings" open>
-      <summary><b>speaking</b><span id="sumSpeak" class="small"></span></summary>
-      <label class="row"><input type="checkbox" id="optLive" checked> show words while I speak</label>
-      <label class="row"><input type="checkbox" id="optClock"> show how long I've been talking</label>
-      <p class="small">Live words use your phone's own speech service (on Android, Google; on iPhone, Apple). Your recording itself never leaves this phone unless you back it up somewhere yourself.</p>
+      <summary><b>vibe</b><span id="sumVibe" class="small"></span><i class="tag">the place or person you talk to.</i></summary>
+      <p class="small">Changes the art and the cover words. Your cards stay as they are.</p>
+      <div class="actions"><button type="button" id="tplBtn" class="pill">change the vibe</button></div>
     </details>
     <details class="sec" name="settings">
-      <summary><b>languages</b><span id="sumLangs" class="small"></span></summary>
-      <p class="small">The languages you speak. Tap the chip on the cover to switch, even mid-talk.</p>
+      <summary><b>transcription</b><span id="sumSpeak" class="small"></span><i class="tag">your voice, written down.</i></summary>
+      <label class="row"><input type="checkbox" id="optLive" checked> show words while I speak</label>
+      <p class="small">Uses your phone's own speech service. The audio is always kept.</p>
+      <p id="liveNeedsUpdate" class="small" hidden></p>
+      <h3 class="sub">languages</h3>
+      <p class="small">The ones you speak, so the words come out right. With two or more, switch above the talk button.</p>
       <div id="optLangs" class="langs"></div>
       <label class="field">another, by code <input id="optLangOther" placeholder="e.g. ja-JP" autocomplete="off"></label>
     </details>
+    <!-- Sync and storage together: where cards are kept. Google Drive (sync, what is in Drive, recordings kept there) and this phone. -->
     <details class="sec" name="settings">
-      <summary><b>AI</b><span id="sumAI" class="small"></span></summary>
-      <label class="field">Claude API key, for reading the words in photos <input id="optKey" type="password" autocomplete="off" placeholder="sk-ant-…"></label>
-      <p class="small">Photos are read only when you tap "read the words". The key stays in this browser and is sent only to Anthropic, along with that photo.</p>
-    </details>
-    <details class="sec" name="settings">
-      <summary><b>backup files</b><span id="sumData" class="small">kept on this phone</span></summary>
-      <p id="bkLine" class="small"></p>
-      <div class="actions">
-        <button type="button" id="backupBtn" class="pill strong">back up</button>
-        <button type="button" id="restoreBtn" class="pill">restore</button>
-        <button type="button" id="checkBtn" class="pill">check a backup</button>
-      </div>
-      <p id="undoLine" class="small" hidden><span id="undoText"></span> · <button type="button" id="undoBtn" class="link small">undo</button></p>
-      <ul id="bkList" class="bklist small"></ul>
-      <p id="keepLine" class="small"></p>
-    </details>
-    <details class="sec" name="settings">
-      <summary><b>sync</b><span id="sumDrive" class="small">not connected</span></summary>
+      <summary><b>data</b><span id="sumDrive" class="small">this phone only</span><i class="tag">where your cards are kept.</i></summary>
+      <h3 class="sub">Google Drive</h3>
       <p id="drLine" class="small" role="status"></p>
       <div class="actions">
-        <button type="button" id="drConnect" class="pill strong">connect Google Drive</button>
+        <button type="button" id="drConnect" class="pill strong">sign in with Google</button>
         <button type="button" id="drSync" class="pill" hidden>sync now</button>
-        <button type="button" id="drOff" class="link small" hidden>disconnect</button>
+        <button type="button" id="drOff" class="link small" hidden>sign out</button>
       </div>
-    </details>
-    <details class="sec" name="settings">
-      <summary><b>storage</b><span id="sumStore" class="small"></span></summary>
       <p id="stLine" class="small"></p>
-      <label class="field">recordings kept in Google Drive
-        <select id="optKeepAudio">
-          <option value="all">all recordings</option>
-          <option value="marked">only cards marked "keep the voice"</option>
-          <option value="none">none</option>
-        </select>
-      </label>
-      <p class="small">Words and photos are always kept. This choice is for recordings made from now on; it never removes anything.</p>
+      <!-- What goes to Drive and in what form: a fold of its own inside the Google Drive part. -->
+      <details class="inner"><summary>sync settings</summary>
+        <p class="small"><b>words</b> · always</p>
+        <p class="small"><b>photos</b> · <span id="ssPhoto"></span></p>
+        <p class="small"><b>videos</b> · <span id="ssVideo"></span></p>
+        <label class="field"><span><b>audio</b> · new clips only</span>
+          <select id="optKeepAudio">
+            <option value="all">all audio</option>
+            <option value="marked">only cards marked "keep the voice"</option>
+            <option value="none">none</option>
+          </select>
+        </label>
+      </details>
       <div class="actions"><button type="button" id="stFree" class="pill" hidden>free up space</button></div>
+      <!-- What this phone itself holds, shown the same way as what is in Drive, and what it means to have no other copy. -->
+      <h3 class="sub">this phone</h3>
+      <p id="phLine" class="small" role="status"></p>
     </details>
     <details class="sec" name="settings">
-      <summary><b>home screen</b><span id="sumHome" class="small"></span></summary>
+      <summary><b>home screen</b><span id="sumHome" class="small"></span><i class="tag">Nowness as an app on your phone.</i></summary>
       <p id="homeLine" class="small"></p>
       <div class="actions">
         <a id="homeBtn" class="pill" href="get/">add to home screen</a>
         <button type="button" id="shareBtn" class="pill">share Nowness</button>
       </div>
+    </details>
+    <!-- Export is one button; its choices open in their own sheet. -->
+    <div class="sec secrow"><button type="button" id="exOpen" class="rowbtn"><b>export</b><span class="small"></span><i class="tag">a zip of your cards.</i></button></div>
+    <details class="sec" name="settings">
+      <summary><b>advanced</b><span id="sumAdv" class="small"></span><i class="tag">extras. Safe to skip.</i></summary>
+      <h3 class="sub">AI API</h3>
+      <label class="field">Claude API key, for reading the words in photos <input id="optKey" type="password" autocomplete="off" placeholder="sk-ant-…"></label>
+      <p class="small">Lets Nowness read the words in a photo, when you ask. The key stays on this phone and goes only to Anthropic.</p>
+      <h3 class="sub">for developers</h3>
+      <label class="row"><input type="checkbox" id="optLog"> keep a log</label>
+      <p class="small">Writes down what the microphone, the recorder and live words do in each talk, to send with a bug report. It holds no words you said, and it stays on this phone until you send it.</p>
+      <div class="actions"><button type="button" id="bugOpen" class="pill">send a bug report</button><button type="button" id="logCopy" class="link small">copy the log</button><button type="button" id="logClear" class="link small">clear the log</button><a href="mictest.html" class="link small">microphone test</a></div>
+      <p id="logLine" class="small" role="status"></p>
+      <textarea id="logText" class="logtext" readonly hidden></textarea>
     </details>
     <p id="versionLine" class="small version"><span id="versionText"></span> · <button type="button" id="refreshBtn" class="link small">refresh</button></p>
     <div class="actions">
@@ -160,76 +188,50 @@
   </form>
 </dialog>
 
+<dialog id="bugSheet" class="sheet">
+  <form method="dialog">
+    <h2>send a bug report</h2>
+    <label class="field">what went wrong <textarea id="bugNote" rows="5" maxlength="4000" placeholder="what you did, and what happened"></textarea></label>
+    <label class="row small"><input type="checkbox" id="bugLog" checked> <span id="bugLogLabel">include the log</span></label>
+    <p class="small">Goes to the people who make Nowness, with the app version and phone type. If you are signed in with Google, your email goes with it so we can answer.</p>
+    <p id="bugLine" class="small" role="status"></p>
+    <div class="actions"><button type="button" id="bugSend" class="pill strong">send</button><button value="close" class="pill">close</button></div>
+  </form>
+</dialog>
+
+<dialog id="exportSheet" class="sheet">
+  <form method="dialog">
+    <h2>export</h2>
+    <p class="small">Each card as a readable file, with its photos and audio. For a notes app or an AI tool. Not a backup: Nowness can't read it back.</p>
+    <label class="field">which days
+      <select id="exRange">
+        <option value="all">everything</option>
+        <option value="month">this month</option>
+        <option value="last">last month</option>
+        <option value="dates">between two dates</option>
+      </select>
+    </label>
+    <div id="exDates" class="dates" hidden><label class="field">from <input type="date" id="exFrom"></label><label class="field">to <input type="date" id="exTo"></label></div>
+    <label class="row small"><input type="checkbox" id="exAudio" checked> include audio</label>
+    <p id="exSize" class="small" role="status"></p>
+    <div class="actions"><button type="button" id="exMake" class="pill strong">make the zip</button><button type="button" id="exSave" class="pill strong" hidden>save the zip</button><button value="close" class="pill">close</button></div>
+  </form>
+</dialog>
+
 <dialog id="freeup" class="sheet">
   <form method="dialog">
     <h2>free up space</h2>
-    <p class="small">Removes recordings from your Google Drive and from every phone that syncs with it. Words and photos stay. Removed recordings wait in your Drive's trash for 30 days, then Google deletes them.</p>
-    <label class="field">which recordings
+    <p class="small">Removes audio from your Google Drive and from every phone that syncs with it. Words and photos stay. Removed audio waits in your Drive's trash for 30 days, then Google deletes it.</p>
+    <label class="field">which audio
       <select id="fuWhich">
         <option value="unmarked">all except cards marked "keep the voice"</option>
-        <option value="before">recordings of cards made before a date</option>
-        <option value="all">all recordings</option>
+        <option value="before">audio of cards made before a date</option>
+        <option value="all">all audio</option>
       </select>
     </label>
     <label class="field" id="fuDateRow" hidden>before <input type="date" id="fuDate"></label>
     <p id="fuCount" class="small" role="status"></p>
     <div class="actions"><button type="button" id="fuGo" class="pill strong" disabled>remove them</button><button value="close" class="pill">close</button></div>
-  </form>
-</dialog>
-
-<dialog id="backup" class="sheet">
-  <form method="dialog">
-    <h2>back up</h2>
-    <div id="bkPick" class="step">
-      <p class="small">One zip file to save wherever you like: Drive, iCloud, Files. It holds the words of every card, and the recordings and photos of the days you choose.</p>
-      <label class="field">which days
-        <select id="bkRange">
-          <option value="since">what is not backed up yet</option>
-          <option value="month">this month</option>
-          <option value="last">last month</option>
-          <option value="all">everything</option>
-          <option value="dates">between two dates</option>
-        </select>
-      </label>
-      <div class="dates"><label class="field">from <input type="date" id="bkFrom"></label><label class="field">to <input type="date" id="bkTo"></label></div>
-      <p id="bkSize" class="small"></p>
-      <div class="actions"><button type="button" id="bkMake" class="pill strong">make the backup</button><button value="close" class="pill">close</button></div>
-    </div>
-    <div id="bkBusy" class="step" hidden><p id="bkBusyText" class="small" role="status"></p></div>
-    <div id="bkReady" class="step" hidden>
-      <p id="bkReadyText"></p>
-      <div class="actions"><button type="button" id="bkSave" class="pill strong">save it</button></div>
-      <div id="bkAsk" hidden>
-        <p>saved it?</p>
-        <p class="small">Nowness cannot see whether the file reached its place, so it asks once.</p>
-        <div class="actions"><button type="button" id="bkYes" class="pill strong">yes</button><button type="button" id="bkNo" class="pill">not now</button></div>
-      </div>
-    </div>
-  </form>
-</dialog>
-
-<dialog id="restore" class="sheet">
-  <form method="dialog">
-    <h2 id="rsTitle">restore</h2>
-    <p id="rsIntro" class="small"></p>
-    <input type="file" id="rsFiles" accept=".zip,.json,application/zip,application/json" multiple hidden>
-    <div class="actions"><button type="button" id="rsChoose" class="pill strong">choose backup files</button></div>
-    <p id="rsBusy" class="small" role="status" hidden></p>
-    <ul id="rsPacks" class="bklist small"></ul>
-    <div id="rsOptions" hidden>
-      <label class="field">recordings and photos
-        <select id="rsRange">
-          <option value="all">all that these files hold</option>
-          <option value="dates">only between two dates</option>
-        </select>
-      </label>
-      <div id="rsDates" class="dates" hidden><label class="field">from <input type="date" id="rsFrom"></label><label class="field">to <input type="date" id="rsTo"></label></div>
-      <ul id="rsSummary" class="summary"></ul>
-      <label id="rsGoneRow" class="row small" hidden><input type="checkbox" id="rsGone"> <span id="rsGoneText"></span></label>
-      <p id="rsNote" class="small"></p>
-    </div>
-    <p id="rsDone" role="status" hidden></p>
-    <div class="actions"><button type="button" id="rsGo" class="pill strong" hidden>restore</button><button value="close" class="pill">close</button></div>
   </form>
 </dialog>
 
@@ -261,9 +263,11 @@
 <dialog id="lightbox" class="lightbox">
   <form method="dialog">
     <img id="lbImg" alt="">
+    <video id="lbVideo" controls playsinline hidden></video>
     <p id="lbSeen" class="lbseen" hidden></p>
     <div class="actions">
       <button type="button" id="lbRead" class="pill">read the words</button>
+      <button type="button" id="lbShare" class="pill" hidden>share</button>
       <button type="button" id="lbForget" class="pill">remove photo</button>
       <button value="close" class="pill strong">close</button>
     </div>
@@ -274,13 +278,13 @@
   <video id="viewfinder" playsinline muted autoplay></video>
   <div id="camFlash" class="flash"></div>
   <div class="cambar">
-    <button id="camLibrary" class="link">from photos</button>
+    <button id="camLibrary" class="libbox" aria-label="from library: photos and videos already on the phone"><span class="libicon" aria-hidden="true"><svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"><rect x="3" y="5" width="15" height="13" rx="2.5"/><path d="M6 3h13a2 2 0 0 1 2 2v10"/><path d="M3.5 15.5l4.2-4.2 3.3 3.3 2.2-2.2 4.3 4.3"/><circle cx="13.5" cy="9" r="1.3"/></svg></span><span class="libword">library</span></button>
     <button id="shutter" class="shutter" aria-label="Take photo"></button>
     <button id="camFlip" class="link">flip</button>
   </div>
   <button id="camClose" class="link camclose">close</button>
 </div>
-<input type="file" id="photoFile" accept="image/*" hidden>
+<input type="file" id="photoFile" accept="image/*,video/*" hidden>
 
 <dialog id="confirm" class="sheet">
   <form method="dialog">

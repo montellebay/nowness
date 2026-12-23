@@ -1,13 +1,18 @@
-import { TEMPLATES, getTemplate, applyTemplate, say, thumb } from './templates.js';
-import { Listening, liveWordsSupported } from './session.js';
-import { takePhoto } from './camera.js';
+import { TEMPLATES, DEFAULT_VIBE, getTemplate, applyTemplate, say, thumb } from './templates.js';
+import { Listening, liveWordsSupported, liveWordsNeedsUpdate, IOS_LIVE_WORDS_FROM, releaseMic } from './session.js';
+import { takePhoto, byTimeTaken } from './camera.js';
+import { prepare, isVideo, PHOTO_SIDE, VIDEO_SECONDS, VIDEO_BYTES, shareParts, audioLength, isClip, clipParts } from './media.js';
+import { extOf, picKind } from './format.js';
 import * as db from './db.js';
 import { VERSION } from './version.js';
+import { log, newTake, opened, logText, logLines, clearLog, logOn, setLogOn } from './reclog.js';
+import { API } from './drive/auth.js';
 import { readPhoto, MODEL } from './claude.js';
 import { asTemplate, unpackVibe, communityList, fetchCommunityVibe, freeURLs } from './vibes.js';
 import { openMaker, closeMaker } from './maker.js';
-import { initBackup, refreshBackupLine } from './backup/ui.js';
-import { initDrive, renderDrive, VOICE_TAG, voiceKept } from './drive/ui.js';
+import { openSheet, sheetsStepped, leaveStaleSheet } from './sheets.js';
+import { initExport, refreshExport } from './export/ui.js';
+import { initDrive, renderDrive, VOICE_TAG, voiceKept, editedInDrive } from './drive/ui.js';
 
 const $ = id => document.getElementById(id);
 const body = document.body;
@@ -17,10 +22,15 @@ const LANGS = [
   ['en-US', 'English'], ['zh-CN', '中文 普通话 (简体)'], ['zh-TW', '中文 國語 (繁體)'], ['zh-HK', '粵語'],
   ['en-GB', 'English (UK)'], ['ja-JP', '日本語'], ['ko-KR', '한국어'], ['es-ES', 'Español'], ['fr-FR', 'Français'],
 ];
-const chipName = code => ({ en: 'English', zh: '中文', ja: '日本語', ko: '한국어', es: 'Español', fr: 'Français' }[code.split('-')[0]] || code);
+// Short names for the "speaking in" row. Each code has its own, so two picked languages never read the same.
+const SHORT = { 'en-US': 'English', 'en-GB': 'English UK', 'zh-CN': '中文', 'zh-TW': '國語', 'zh-HK': '粵語', 'ja-JP': '日本語', 'ko-KR': '한국어', 'es-ES': 'Español', 'fr-FR': 'Français' };
+const shortName = code => SHORT[code] || code;
 
 const SKEY = 'nowness.settings';
-const settings = Object.assign({ live: true, clock: false, lang: '', langs: null, key: '', template: 'sky', keepAudio: 'all' }, safeJSON(localStorage.getItem(SKEY)));
+const settings = Object.assign({ live: true, lang: '', langs: null, key: '', template: DEFAULT_VIBE, keepAudio: 'all' }, safeJSON(localStorage.getItem(SKEY)));
+// Once (2026.12.20.8): Sky was the default every phone saved without asking, so a phone on Sky moves to Mt Shasta, the new default.
+// After that, Sky stays if picked again.
+if (!settings.shastaOnce) { if (settings.template === 'sky') settings.template = DEFAULT_VIBE; settings.shastaOnce = true; }
 if (!Array.isArray(settings.langs)) settings.langs = [...new Set([settings.lang || 'en-US', 'en-US', 'zh-CN'])];
 if (!settings.langs.includes(settings.lang)) settings.lang = settings.langs[0];
 function safeJSON(s) { try { return JSON.parse(s) || {}; } catch { return {}; } }
@@ -50,46 +60,52 @@ function paragraphs(items) {
   }
   return ps;
 }
-// A card made from this version on is a plain sequence: each recording and photo has a number (`seq`) given when it was added,
-// and the card reads in that order, each recording followed by its own words. Nothing is placed by timing.
+// A card made from 2026.12.19.2 on is a plain sequence: each clip (recording), photo and written section has a number (`seq`)
+// given when it was added, and the card reads in that order, each clip followed by its own words. Nothing is placed by timing.
 const sequenced = c => [...c.recordings, ...(c.photos || [])].every(x => x.seq != null);
-function sequence(c, phrases) {
-  const parts = [...c.recordings.map(r => ({ r, seq: r.seq })), ...(c.photos || []).map(p => ({ p, seq: p.seq }))].sort((a, b) => a.seq - b.seq);
-  const items = [];
-  for (const x of parts) {
-    if (x.p) items.push({ kind: 'p', ...x.p });
-    else phrases.forEach((w, i) => { if (w.rec === x.r.id) items.push({ kind: 'w', i, ...w }); });
+// The card's sections in reading order: { kind: 'clip', r, items } (its words, and on older cards the photos taken during it),
+// { kind: 'photo', p }, { kind: 'writing', w }.
+function sections(c, phrases) {
+  const words = phrases.map((w, i) => ({ kind: 'w', i, ...w }));
+  const ws = c.writings || [];
+  if (sequenced(c)) {
+    return [...c.recordings.map(r => ({ kind: 'clip', r, seq: r.seq, items: words.filter(w => w.rec === r.id) })),
+      ...(c.photos || []).map(p => ({ kind: 'photo', p, seq: p.seq })),
+      ...ws.map(w => ({ kind: 'writing', w, seq: w.seq }))].sort((a, b) => a.seq - b.seq);
   }
-  return items;
+  // Cards made before that: each clip in recording order with its words and the photos taken during it, by time
+  // (a photo comes before words of the same instant). Photos taken while not talking sit above (#loose). Written sections follow.
+  const out = c.recordings.map(r => ({ kind: 'clip', r, items: [...words.filter(w => w.rec === r.id),
+    ...(c.photos || []).filter(p => p.rec === r.id).map(p => ({ kind: 'p', ...p }))]
+    .sort((a, b) => a.t - b.t || (a.kind === b.kind ? 0 : a.kind === 'p' ? -1 : 1)) }));
+  const lost = words.filter(w => !c.recordings.some(r => r.id === w.rec));   // words whose recording is not in the card
+  if (lost.length) out.push({ kind: 'clip', r: null, items: lost });
+  return out.concat([...ws].sort((a, b) => a.seq - b.seq).map(w => ({ kind: 'writing', w })));
 }
-// Cards made before that: phrases and photos ordered by recording, then time. A photo comes before words of the same instant.
-function timeline(c, phrases) {
-  if (sequenced(c)) return sequence(c, phrases);
-  const order = Object.fromEntries(c.recordings.map((r, i) => [r.id, i]));
-  const items = phrases.map((w, i) => ({ kind: 'w', i, ...w }));
-  for (const p of c.photos || []) if (p.rec && p.rec in order) items.push({ kind: 'p', ...p });
-  return items.sort((a, b) => (order[a.rec] ?? 1e9) - (order[b.rec] ?? 1e9) || a.t - b.t || (a.kind === b.kind ? 0 : a.kind === 'p' ? -1 : 1));
-}
-const shot = (id, cls = 'shot') => `<button class="${cls}" data-photo-id="${esc(id)}" contenteditable="false" aria-label="Photo"><img data-photo="${esc(id)}" alt=""></button>`;
+// A photo, or a video (its first frame with a play mark; touching it opens the player).
+const pic = p => isVideo(p) ? `<video data-photo="${esc(p.id)}" muted playsinline preload="metadata"></video><span class="playmark" aria-hidden="true">▶</span>`
+  : `<img data-photo="${esc(p.id)}" alt="">`;
+const shot = (p, cls = 'shot') => `<button class="${cls}${isVideo(p) ? ' vid' : ''}" data-photo-id="${esc(p.id)}" contenteditable="false" aria-label="${isVideo(p) ? 'Video' : 'Photo'}">${pic(p)}</button>`;
 // Words read from a photo sit under it as a quiet caption: their own layer, not part of what was spoken.
 const seen = p => p.seen?.text ? `<p class="seen" contenteditable="false" lang="${CJK.test(p.seen.text) ? 'zh-Hans' : 'en'}">${esc(p.seen.text).replace(/\n/g, '<br>')}</p>` : '';
 const flowHTML = (items, span) => paragraphs(items).map(p => p[0].kind === 'p'
-  ? shot(p[0].id) + seen(p[0])
+  ? shot(p[0]) + seen(p[0])
   : '<p>' + p.map((w, k) => (k ? gap(p[k - 1].text, w.text) : '') + span(w)).join('') + '</p>').join('');
 
-const photoURLs = new Map();
+// Can this browser hand files to the phone's Share menu?
+const canShareFiles = !!navigator.canShare && (() => { try { return navigator.canShare({ files: [new File([''], 'x.jpg', { type: 'image/jpeg' })] }); } catch { return false; } })();
+const photoURLs = new Map(), photoBlobs = new Map();   // blobs are kept so sharing can start at once, inside the tap
 async function photoURL(id) {
-  if (!photoURLs.has(id)) { const b = await db.getPhoto(id); photoURLs.set(id, b ? URL.createObjectURL(b) : ''); }
+  if (!photoURLs.has(id)) { const b = await db.getPhoto(id); if (b) photoBlobs.set(id, b); photoURLs.set(id, b ? URL.createObjectURL(b) : ''); }
   return photoURLs.get(id);
 }
 async function fillPhotos(root) {
-  for (const img of root.querySelectorAll('img[data-photo]:not([src])')) {
+  for (const img of root.querySelectorAll('img[data-photo]:not([src]), video[data-photo]:not([src])')) {
     const url = await photoURL(img.dataset.photo);
-    if (url) img.src = url; else img.parentElement.classList.add('gone');   // restored without its photos: the file is in another backup
+    // A video shows its frame at 0.1 s (Safari shows no frame for a video that is only loaded, not played).
+    if (url) img.src = img.tagName === 'VIDEO' ? url + '#t=0.1' : url;
+    else img.parentElement.classList.add('gone');   // restored without its photos: the file is in another backup
   }
-}
-async function imageSize(blob) {
-  try { const b = await createImageBitmap(blob); const s = { width: b.width, height: b.height }; b.close?.(); return s; } catch { return {}; }
 }
 
 // The template in use: its colours, drawings and wording.
@@ -107,6 +123,9 @@ async function loadVibes() {
 // There is always exactly one card in view. Blank, it is only the light. Speaking, photos and writing fill it.
 // It stays the same card until it is saved (or another is opened from earlier).
 let card = db.newCard();
+// The card you are making is "home": the now tab always leads back to it. A card opened from earlier is only being looked at
+// (`browsing`): the earlier tab stays lit, back returns to the list, and now returns home.
+let home = card, browsing = false;
 // The next place in the card's sequence. Taken the moment something is added, so a recording ended by a photo comes before it.
 let seqTaken = { id: null, n: 0 };
 function nextSeq() {
@@ -116,39 +135,23 @@ function nextSeq() {
 }
 let listening = null;      // the talk under way, if any
 let stopping = false;   // while a stretch is being put away, the buttons wait: the card may look blank until it is kept
-let writing = false, marginOpen = false, editing = false;
+let writing = false;   // a written section has just been added and has no words yet
+let marginOpen = false;
+let fixing = null;     // the id of the clip whose transcription is being edited
 
-const isEmpty = c => !c.recordings.length && !(c.photos || []).length && !(c.text || '').trim() && !(c.margin || '').trim();
+const isEmpty = c => !c.recordings.length && !(c.photos || []).length && !(c.text || '').trim() && !(c.margin || '').trim()
+  && !(c.writings || []).some(w => w.text.trim());
 const phrasesOf = c => c.transcript.edited || c.transcript.live;
 // A card is kept only once something is in it; an emptied card is removed.
 // `content: false` is for a save that only changes the annotation: it does not restart the card's quiet time.
 async function keep(c = card, opts) {
-  if (isEmpty(c) && !db.isSealed(c)) return db.deleteCard(c.id);
+  if (isEmpty(c)) return db.deleteCard(c.id);
   await db.saveCard(c, opts);
 }
 
 // ---------- the cover ----------
-// A new card always starts on the cover: the app opens there, and save and close both lead back to it.
-// A card left open in the last half hour is one touch away from the cover, never reopened by itself.
-const RECENT = 30 * 60e3;
-let recent = null;
-const stillRecent = () => recent && !db.isSealed(recent) && Date.now() - recent.updatedAt < RECENT && recent.id !== card.id;
-async function findRecent() {
-  let found = null;
-  try {
-    const cs = await db.allCards();
-    found = cs.filter(c => !isEmpty({ photos: [], ...c }) && !c.sealedAt && c.id !== card.id).sort((a, b) => b.updatedAt - a.updatedAt)[0] || null;
-  } catch {}
-  recent = found;
-  renderResume();
-}
-function renderResume() {
-  const show = isEmpty(card) && !card.parent && !writing && !listening && !stopping && !!stillRecent();
-  $('resume').hidden = !show;
-  if (!show) return;
-  const m = Math.round((Date.now() - recent.updatedAt) / 60e3);
-  $('resumeBtn').textContent = 'back to the card from ' + (m < 1 ? 'a moment ago' : m === 1 ? 'a minute ago' : `${m} minutes ago`);
-}
+// A new card always starts on the cover: the app opens there, and save leads back to it.
+// An earlier card is reached from the earlier tab; the cover never offers one.
 
 // ---------- the cards a card continues ----------
 // Above a card that continues another, the earlier ones are shown, oldest first, dimmed, to scroll back through.
@@ -169,8 +172,8 @@ async function renderBefore(c) {
   el.innerHTML = (more ? '<p class="small">and more before these</p>' : '') + chain.reverse().map(p => {
     if (p.missing) return '<p class="prior gone small">an earlier moment, not on this phone</p>';
     const d = new Date(p.createdAt);
-    const words = [joinWords(phrasesOf(p)), p.text].filter(s => s && s.trim()).join('\n\n');
-    const pics = (p.photos || []).map(x => `<span class="pshot"><img data-photo="${esc(x.id)}" alt=""></span>`).join('');
+    const words = [p.text, joinWords(phrasesOf(p)), ...(p.writings || []).map(w => w.text)].filter(s => s && s.trim()).join('\n\n');
+    const pics = (p.photos || []).map(x => `<span class="pshot${isVideo(x) ? ' vid' : ''}">${pic(x)}</span>`).join('');
     return `<div class="prior" role="button" tabindex="0" data-open="${esc(p.id)}"><span class="small">${esc(fmtDay(d))} · ${esc(fmtTime(d))}</span>`
       + (pics ? `<span class="pshots">${pics}</span>` : '')
       + (words ? `<span class="pwords">${esc(words).replace(/\n/g, '<br>')}</span>` : '') + '</div>';
@@ -192,18 +195,9 @@ $('before').onclick = async e => {
   const id = e.target.closest('[data-open]')?.dataset.open;
   if (!id || listening || stopping) return;
   const c = await db.getCard(id);
-  if (c) setCard(c);
+  if (c) openEarlierCard(c);
 };
 $('before').onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.target.click(); } };
-
-// ---------- sealing ----------
-// Nobody seals a card by hand. Left untouched for 24 hours it seals by itself: its recordings, photos and words
-// then never change, and only its annotation stays open. It never seals mid-thought.
-async function sealIfDue() {
-  if (listening || stopping || editing || isEmpty(card)) return;
-  if (document.activeElement === $('typed')) return;
-  if (await db.seal(card)) { writing = false; render(); }
-}
 
 function showNote(text, ms) {
   const el = $('note');
@@ -214,22 +208,24 @@ function showNote(text, ms) {
 }
 
 let scrollTopNext = false;
-function setCard(c) {
+function setCard(c, { browse = false } = {}) {
   flushSave();
   stopAudio();
   showNote('');
   $('noSound').hidden = true;
   scrollTopNext = true;
   c.photos ||= [];
+  if (c.writings) c.writings = c.writings.filter(w => w.text.trim());   // a written section left without words is not kept
   card = c;
-  writing = marginOpen = editing = false;
+  browsing = browse;
+  if (!browse) home = c;
+  writing = marginOpen = false;
+  fixing = null;
   recIdx = 0;
   render();
   if (c.recordings.length) loadRec(0);
   $('flow').scrollTop = 0;
   renderBefore(c);
-  sealIfDue();
-  if (isEmpty(c)) findRecent();
 }
 
 function render() {
@@ -237,11 +233,9 @@ function render() {
   const on = !!listening || stopping;   // still the talk until it has been put away
   const fresh = isEmpty(c) && !writing && !on;   // nothing in it yet
   const blank = fresh && !c.parent;              // a card that continues another shows that one above it, so it is never bare
-  const shut = db.isSealed(c);   // sealed: only delete, close and the annotation remain
   body.classList.toggle('blank', blank);
   body.classList.toggle('listening', on);
-  body.classList.toggle('sealed', shut && !blank);
-  body.classList.toggle('opencard', !shut && !blank);
+  body.classList.toggle('opencard', !blank);
 
   const d = new Date(c.createdAt);
   $('title').textContent = say(T.title, d);
@@ -249,68 +243,93 @@ function render() {
   $('cardTime').textContent = !blank && old ? `${fmtDay(d)} · ${fmtTime(d)}` : '';
 
   $('flow').hidden = blank;
-  $('player').hidden = !c.recordings.length || on;
-  $('typed').hidden = !(writing || c.text);
-  $('typed').readOnly = shut;
+  // Quiet lines from sync: a second copy kept when two phones changed this card apart, and a copy edited in Drive.
+  const notes = [c.copyOf ? 'this card was changed on another phone at the same time as another; both versions are kept, and this is the second' : '',
+    editedInDrive(c.id) ? 'a copy of this card edited in Google Drive is kept there beside it' : ''].filter(Boolean);
+  $('cardNote').textContent = notes.join('. ');
+  $('cardNote').hidden = !notes.length;
+  $('player').hidden = c.recordings.length < 2 || on;   // one clip: its own player is enough
+  $('typed').hidden = !c.text && document.activeElement !== $('typed');   // typed words from older versions, above the rest
   if ($('typed').value !== (c.text || '')) $('typed').value = c.text || '';
   fitTyped();
   $('marginWrap').hidden = !(marginOpen || c.margin);
   if ($('margin').value !== (c.margin || '')) $('margin').value = c.margin || '';
   const loose = sequenced(c) ? [] : c.photos.filter(p => !p.rec);   // older cards only: photos taken while not talking sit above the words
   $('loose').hidden = !loose.length;
-  $('loose').innerHTML = loose.map(p => shot(p.id, '')).join('');
+  $('loose').innerHTML = loose.map(p => shot(p, '')).join('');
   fillPhotos($('loose'));
   renderWords();
   if (!on) { $('live').innerHTML = ''; $('live').dataset.html = ''; }
 
   $('tools').hidden = on;
-  $('editBtn').hidden = shut || (!c.text && !c.recordings.length && !editing);
-  $('editBtn').textContent = editing ? 'done' : 'edit';
   $('marginLink').hidden = !$('marginWrap').hidden;
   // "keep the voice": shown when only marked cards send their recordings to Drive. The mark is a tag in the annotation.
   $('voiceBtn').hidden = on || !c.recordings.length || !(settings.keepAudio === 'marked' || voiceKept(c));
   $('voiceBtn').textContent = voiceKept(c) ? 'voice kept ✓' : 'keep the voice';
-  const unread = c.photos.filter(p => !p.seen).length;
-  $('readBtn').hidden = !unread || reading || shut;
+  const unread = c.photos.filter(p => !p.seen && !isVideo(p)).length;
+  const vids = c.photos.filter(isVideo).length, pics = c.photos.length - vids;
+  $('shareAllBtn').hidden = !canShareFiles || !c.photos.length || on;
+  $('shareAllBtn').textContent = 'share ' + (vids && pics ? 'photos and videos' : vids ? (vids > 1 ? 'videos' : 'video') : (pics > 1 ? 'photos' : 'photo'));
+  $('readBtn').hidden = !unread || reading;
   $('readBtn').textContent = unread > 1 ? `read the words in ${unread} photos` : 'read the words in the photo';
 
-  // The three controls around the light.
-  $('leftBtn').textContent = on ? T.w.rest : fresh ? T.w.photo : T.w.keepGoing;
-  $('rightBtn').textContent = on || !fresh ? T.w.photo : T.w.write;
-  for (const id of ['leftBtn', 'rightBtn', 'sun', 'hint']) $(id).hidden = shut;
-  $('langChip').hidden = shut;   // nothing more is spoken into a sealed card
-  $('settleBtn').textContent = shut ? 'close' : T.w.settle;
+  // The bar: photo · talk · write. While talking: photo · "listening" (not a button) · the square that ends this clip.
+  $('photoBtn').textContent = T.w.photo;
+  $('talkWord').textContent = T.w.talk;
+  $('writeBtn').textContent = T.w.write;
+  $('talkBtn').hidden = $('writeBtn').hidden = on;
+  $('listen').hidden = $('stopBtn').hidden = !on;
+  $('stopBtn').disabled = stopping;   // the clip is being put away
+  $('settleBtn').textContent = T.w.settle;
   $('forgetBtn').textContent = T.w.letGo;
-  $('earlierBtn').textContent = T.w.earlier;
+  for (const b of document.querySelectorAll('[data-tab=earlier]')) b.textContent = T.w.earlier;
   $('ending').hidden = on || fresh;
-  $('continueBtn').hidden = !shut;
-  $('sun').setAttribute('aria-label', on ? 'Rest' : 'Speak');
   renderHint();
-  renderResume();
   $('foot').hidden = on;
 }
 
+// The prompt shows only on an empty card. While talking, the bar says "listening"; while a clip is put away, "resting".
 function renderHint() {
-  const on = !!listening;
-  $('hint').textContent = on
-    ? T.w.listening + (settings.clock ? ' · ' + mmss(listening.now()) : '')
-    : stopping ? T.w.resting
-    : isEmpty(card) && !writing ? say(T.call) : T.w.resting;
+  $('hint').textContent = say(T.call);
+  $('hint').hidden = !isEmpty(card) || writing || !!listening || stopping;
+  $('listenWord').textContent = stopping ? T.w.resting : T.w.listening;
 }
 
+// The card's sections: each clip with its own player, its words, and "edit transcription"; photos; written sections.
+// Written words are set after the layout, so typing never redraws the card (and never loses the cursor).
 function renderWords() {
   const c = card;
   const el = $('words');
-  el.contentEditable = editing ? 'true' : 'false';
-  const list = phrasesOf(c);
-  const items = timeline(c, list);
-  let html = flowHTML(items, w => `<span class="ph" data-i="${w.i}"${langAttr(w)}>${esc(w.text)}</span>`);
-  if (!list.length && c.recordings.length && !listening) {
-    html += editing ? '<p></p>' : `<p class="empty">no words were caught as you spoke. your voice is kept${db.isSealed(c) ? '.' : ': play it, or edit to write them.'}</p>`;
+  const on = !!listening || stopping;
+  const ph = w => `<span class="ph" data-i="${w.i}"${langAttr(w)}>${esc(w.text)}</span>`;
+  const html = sections(c, phrasesOf(c)).map(x => {
+    if (x.kind === 'photo') return shot(x.p) + seen(x.p);
+    if (x.kind === 'writing') return `<textarea class="typed writing" data-w="${esc(x.w.id)}" rows="1" placeholder="write what is here…" aria-label="Written words"></textarea>`;
+    const id = x.r?.id || '';
+    const mine = fixing != null && fixing === id;
+    const words = flowHTML(x.items, ph)
+      || (mine ? '<p></p>' : x.r?.from === 'shared'
+        ? `<p class="empty" contenteditable="false">shared in${x.r.name ? ' as ' + esc(x.r.name) : ''}, without words. play it, or edit the transcription to write them.</p>`
+        : (liveWordsNeedsUpdate ? `<p class="empty" contenteditable="false">no transcription for this clip. the audio is kept. update to iOS ${IOS_LIVE_WORDS_FROM.join('.')} or later to fix this.</p>` : ''));
+    const player = x.r ? `<div class="player mini" data-clip="${esc(id)}">
+        <button class="play" data-play="${esc(id)}" aria-label="Play this clip"><span></span></button>
+        <div class="track"><input type="range" min="0" max="1000" value="0" data-scrub="${esc(id)}" aria-label="Position in this clip"></div>
+        <span class="small" data-pos="${esc(id)}">0:00 / ${mmss(x.r.duration)}</span></div>` : '';
+    const fix = x.r && !on ? `<button class="link small fix" data-fix="${esc(id)}">${mine ? 'done' : 'edit transcription'}</button>` : '';
+    return `<section class="clip${mine ? ' fixing' : ''}">${player}<div class="clipwords" data-words="${esc(id)}"${mine ? ' contenteditable="true"' : ''}>${words}</div>${fix}</section>`;
+  }).join('');
+  if (el.dataset.html !== html) {
+    el.dataset.html = html;
+    el.innerHTML = html;
+    fillPhotos(el);
   }
-  el.innerHTML = html;
+  for (const t of el.querySelectorAll('textarea[data-w]')) {
+    const w = (c.writings || []).find(x => x.id === t.dataset.w);
+    if (w && t.value !== w.text) t.value = w.text;
+    fit(t);
+  }
   el.hidden = !html;
-  fillPhotos(el);
+  updatePos();
 }
 
 // ---------- sky, title and language ----------
@@ -318,24 +337,22 @@ function tick() {
   applyTemplate(T, new Date());
   if (isEmpty(card) && !listening) { card.createdAt = Date.now(); $('title').textContent = say(T.title); }
   renderHint();
-  renderResume();
-  sealIfDue();
 }
 setInterval(tick, 30000);
-setInterval(() => { if (listening && settings.clock) renderHint(); }, 1000);
 
+// The "speaking in" row above the talk bar: one button per picked language, the one in use pressed.
+// It only sets the language of the live words, so it shows only when there is something to choose:
+// live words on, this browser can do them, and two or more languages picked in settings.
 function renderLang() {
-  const chip = $('langChip');
-  chip.hidden = db.isSealed(card);   // always there on an open card, so switching language is never hidden away
-  chip.textContent = chipName(settings.lang);
-  chip.setAttribute('aria-label', settings.langs.length > 1
-    ? `Speaking ${chipName(settings.lang)}. Tap to switch.`
-    : `Speaking ${chipName(settings.lang)}. Tap to pick more languages in settings.`);
+  const row = $('speakIn');
+  row.hidden = !(settings.live && liveWordsSupported && settings.langs.length > 1);
+  $('speakLangs').innerHTML = settings.langs.map(code =>
+    `<button type="button" data-lang="${esc(code)}" aria-pressed="${code === settings.lang}"${code.startsWith('zh') ? ` lang="${code === 'zh-CN' ? 'zh-Hans' : 'zh-Hant'}"` : ''}>${esc(shortName(code))}</button>`).join('');
 }
-$('langChip').onclick = () => {
-  if (settings.langs.length < 2) return $('settingsBtn').click();   // only one picked: choose more in settings
-  const i = settings.langs.indexOf(settings.lang);
-  settings.lang = settings.langs[(i + 1) % settings.langs.length];
+$('speakLangs').onclick = e => {
+  const code = e.target.closest('button[data-lang]')?.dataset.lang;
+  if (!code || code === settings.lang) return;
+  settings.lang = code;
   saveSettings();
   renderLang();
   listening?.setLang(settings.lang);
@@ -356,40 +373,79 @@ const toEnd = (smooth = true) => requestAnimationFrame(() => $('flow').scrollTo(
 
 let starting = false;   // the microphone is being reached: a second touch in that moment must not start a second talk
 async function begin() {
-  if (listening || starting || db.isSealed(card)) return;
+  if (listening || starting) return;
   starting = true;
   try { return await beginTalk(); } finally { starting = false; }
 }
 async function beginTalk() {
-  if (editing) await doneFixing();
+  if (fixing) await doneFixing();
+  newTake(`live words ${settings.live ? (liveWordsSupported ? 'on' : liveWordsNeedsUpdate ? 'on, needs a newer iOS' : 'on, not supported here') : 'off'} · ${settings.lang || navigator.language}`);
   stopAudio();
   showNote('');
   const l = new Listening({
     lang: settings.lang || navigator.language || 'en-US',
     liveWords: settings.live,
     onWords: () => renderLive(),
-    onLevel: v => document.documentElement.style.setProperty('--level', v.toFixed(3)),
+    onLevel: v => { document.documentElement.style.setProperty('--level', v.toFixed(3)); drawVoice(v); },
     onNote: t => showNote(t, 6000),
   });
   try {
     await l.start();
   } catch (e) {
     showNote(e?.name === 'NotAllowedError'
-      ? 'The microphone needs your yes. Allow it for this site, then touch the light again.'
+      ? 'The microphone needs your yes. Allow it for this site, then tap talk again.'
       : 'Could not reach the microphone on this device.', 8000);
     return false;
   }
   listening = l;
   stickToEnd = true;
+  voiceLevels = [];
   render();
-  if (settings.live && !liveWordsSupported) showNote('this browser cannot show words as you speak. your voice is being kept.', 6000);
+  renderLive();
+  if (settings.live && liveWordsNeedsUpdate) showNote(`words while you speak need iOS ${IOS_LIVE_WORDS_FROM.join('.')} or later. your voice is being kept.`, 6000);
+  else if (settings.live && !liveWordsSupported) showNote('this browser cannot show words as you speak. your voice is being kept.', 6000);
   toEnd(false);
   return true;
+}
+
+// With no live words, the card shows a line that moves with the voice where the words would be, so it is plain
+// that the audio is being recorded. It shows the same voice level as the light in the bar; no timer.
+let voiceLevels = [];
+const VOICE_SAMPLES = 90;
+function audioOnly() { return !(settings.live && liveWordsSupported); }
+function drawVoice(v) {
+  if (!listening || !audioOnly()) return;
+  voiceLevels.push(v);
+  if (voiceLevels.length > VOICE_SAMPLES) voiceLevels.shift();
+  const cv = $('voiceLine');
+  if (!cv) return;
+  const dpr = window.devicePixelRatio || 1;
+  const w = cv.clientWidth, h = cv.clientHeight;
+  if (cv.width !== Math.round(w * dpr) || cv.height !== Math.round(h * dpr)) { cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr); }
+  const g = cv.getContext('2d');
+  g.setTransform(dpr, 0, 0, dpr, 0, 0);
+  g.clearRect(0, 0, w, h);
+  g.fillStyle = getComputedStyle(cv).color;
+  const step = w / VOICE_SAMPLES, bar = Math.max(1.5, step * 0.55);
+  voiceLevels.forEach((lv, i) => {
+    const bh = Math.max(2, Math.min(1, lv * 1.6) * h);
+    const x = w - (voiceLevels.length - i) * step;
+    g.beginPath();
+    g.roundRect ? g.roundRect(x, (h - bh) / 2, bar, bh, bar / 2) : g.rect(x, (h - bh) / 2, bar, bh);
+    g.fill();
+  });
 }
 
 function renderLive() {
   if (!listening) return;
   const el = $('live');
+  if (audioOnly()) {
+    if (el.dataset.html === 'voice') return;
+    el.dataset.html = 'voice';
+    el.innerHTML = '<div class="voiceline"><canvas id="voiceLine" aria-hidden="true"></canvas><p class="small">recording audio</p></div>';
+    if (stickToEnd) toEnd();
+    return;
+  }
   const items = settings.live ? listening.words.map(w => ({ kind: 'w', rec: 'now', ...w })) : [];
   const html = flowHTML(items, w => `<span class="${w.final ? '' : 'interim'}"${langAttr(w)}>${esc(w.text)}</span>`);
   if (html === el.dataset.html) return;
@@ -409,8 +465,10 @@ async function finish() {
   const seq = nextSeq();   // before anything else: a photo that ended this recording comes after it
   try {
     listening = null;
+    render();   // the bar says "resting" and the square waits while the last words come in
     const out = await l.stop();
     document.documentElement.style.setProperty('--level', 0);
+    if (!out || out.duration < 400) log('too short to keep');
     if (out && out.duration >= 400) {
       const recId = db.uid();
       await db.putAudio(recId, out.blob);
@@ -419,7 +477,11 @@ async function finish() {
       c.transcript.live.push(...heard);
       if (c.transcript.edited) c.transcript.edited.push(...heard);
       await keep(c);
+      log(`kept on the card: ${out.blob.size} bytes, ${heard.length} phrases`);
     }
+  } catch (e) {
+    log(`putting the talk away failed: ${e?.name || ''} ${e?.message || e}`);
+    throw e;
   } finally {
     stopping = false;
   }
@@ -428,21 +490,34 @@ async function finish() {
   toEnd(false);
 }
 
-$('sun').onclick = () => stopping ? null : listening ? finish() : begin();
+$('talkBtn').onclick = () => {
+  if (stopping || listening) return log(`talk touched but ignored: ${stopping ? 'still putting the last talk away' : 'already talking'}`);
+  endTyping(); begin();
+};
+document.addEventListener('visibilitychange', () => {
+  if (listening || stopping) log(`app ${document.visibilityState}`);
+  // Away from the app and not talking: let the microphone go, so the phone no longer shows it in use.
+  else if (document.hidden && !starting) releaseMic();
+});
+$('stopBtn').onclick = () => stopping || !listening ? null : finish();
 
 // ---------- photos ----------
-async function storePhoto(blob, extra) {
+// A prepared photo or video (see media.js) kept on this phone; returns its entry for the card.
+async function storePhoto(m) {
   const id = db.uid();
-  await db.putPhoto(id, blob);
-  photoURLs.set(id, URL.createObjectURL(blob));
-  return { id, mime: blob.type || 'image/jpeg', takenAt: blob.takenAt || Date.now(), ...(await imageSize(blob)), ...extra };
+  await db.putPhoto(id, m.blob);
+  photoURLs.set(id, URL.createObjectURL(m.blob));
+  photoBlobs.set(id, m.blob);
+  const out = { id, mime: m.mime, takenAt: m.takenAt };
+  if (m.width && m.height) Object.assign(out, { width: m.width, height: m.height });
+  if (m.duration) out.duration = Math.round(m.duration * 1000);   // ms, as for recordings
+  return out;
 }
 
 // A photo while talking first ends the recording (as resting does), then the camera opens at once.
 // The recording and its words are put away in the background; the photo always comes after it on the card.
 // Talking starts again only when the light is touched.
 async function photo() {
-  if (db.isSealed(card)) return;
   const c = card;
   const ending = listening ? finish() : null;
   const blobs = [await takePhoto()].flat().filter(Boolean);
@@ -450,10 +525,16 @@ async function photo() {
   if (blobs.length && card === c) await loosePhotos(blobs);
 }
 
+// Photos and videos go to the end of the card, in the order given (the library's are ordered by when they were taken).
 async function loosePhotos(blobs) {
-  for (const b of blobs) card.photos.push({ ...(await storePhoto(b)), seq: nextSeq() });
-  await keep();
+  const c = card;
+  if (blobs.length > 1) showNote(`adding ${blobs.length}…`);
+  const { ready, refused } = await prepare(blobs);
+  if (card !== c) return;
+  for (const m of ready) card.photos.push({ ...(await storePhoto(m)), seq: nextSeq() });
+  if (ready.length) await keep();
   render();
+  showNote(refused.length ? `left out: ${refused.join('; ')}.` : '', 12000);
 }
 
 let shown = null;
@@ -462,15 +543,52 @@ async function showPhoto(id) {
   if (!shown) return;
   const url = await photoURL(id);
   if (!url) return;   // the photo itself is not on this phone
-  $('lbImg').src = url;
+  const vid = isVideo(shown);
+  stopAudio(true);
+  $('lbImg').hidden = vid;
+  $('lbVideo').hidden = !vid;
+  if (vid) { $('lbImg').removeAttribute('src'); $('lbVideo').src = url; }
+  else { $('lbVideo').removeAttribute('src'); $('lbImg').src = url; }
+  $('lbForget').textContent = vid ? 'remove video' : 'remove photo';
   $('lbSeen').textContent = shown.seen ? (shown.seen.text || 'no words were found in this photo') : '';
   $('lbSeen').hidden = !shown.seen;
   $('lbRead').textContent = shown.seen ? 'read again' : 'read the words';
-  $('lbRead').hidden = $('lbForget').hidden = db.isSealed(card);
+  $('lbRead').hidden = vid;
+  $('lbForget').hidden = false;
+  $('lbShare').hidden = !canShareFiles;
   $('lightbox').showModal();
 }
+// ---------- sharing out ----------
+// Photos and videos go to the phone's own Share menu (Google Photos, "Save Image" / "Save Video" into Apple Photos, any app).
+// What goes out is what the card keeps: photos at their kept size, videos as they were picked.
+function shareFile(c, p, index) {
+  const blob = photoBlobs.get(p.id);
+  if (!blob) return null;
+  const d = new Date(c.createdAt), pad = n => String(n).padStart(2, '0');
+  const name = `nowness ${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}${pad(d.getMinutes())} ${picKind(p)} ${index}.${extOf(p.mime || blob.type)}`;
+  return new File([blob], name, { type: p.mime || blob.type, lastModified: p.takenAt || c.createdAt });
+}
+async function shareOut(items) {
+  const files = items.filter(Boolean);
+  if (!files.length) return showNote('these are not on this phone, so they cannot be shared from here.', 6000);
+  if (!navigator.canShare({ files })) return showNote('this phone cannot share these files from the app.', 6000);
+  try { await navigator.share({ files }); }
+  catch (e) { if (e?.name !== 'AbortError') showNote('sharing did not work: ' + (e?.message || e), 8000); }
+}
+$('lbShare').onclick = () => {
+  const p = shown;
+  if (!p) return;
+  const kind = picKind(p), same = card.photos.filter(x => picKind(x) === kind);
+  shareOut([shareFile(card, p, same.indexOf(p) + 1)]);
+};
+$('shareAllBtn').onclick = () => {
+  const n = { photo: 0, video: 0 };
+  shareOut([...card.photos].sort((a, b) => (a.seq ?? 0) - (b.seq ?? 0)).map(p => shareFile(card, p, ++n[picKind(p)])));
+};
+
+$('lightbox').addEventListener('close', () => $('lbVideo').pause());
 $('lbForget').onclick = async () => {
-  if (!shown || db.isSealed(card)) return;
+  if (!shown) return;
   card.photos = card.photos.filter(p => p.id !== shown.id);
   await db.deletePhoto(shown.id);
   await keep();
@@ -485,7 +603,7 @@ async function readPhotos(list) {
     $('settingsBtn').click();
     return;
   }
-  if (reading || !list.length || db.isSealed(card)) return;
+  if (reading || !list.length) return;
   reading = true;
   const c = card;
   let found = 0, done = 0;
@@ -507,34 +625,49 @@ async function readPhotos(list) {
     if (c === card) render();
   }
 }
-$('readBtn').onclick = () => readPhotos(card.photos.filter(p => !p.seen));
+$('readBtn').onclick = () => readPhotos(card.photos.filter(p => !p.seen && !isVideo(p)));
 $('lbRead').onclick = () => { const p = shown; $('lightbox').close(); if (p) readPhotos([p]); };
 
 $('loose').onclick = e => { const b = e.target.closest('[data-photo-id]'); if (b) showPhoto(b.dataset.photoId); };
 
-// ---------- the controls around the light ----------
-const isBlank = () => isEmpty(card) && !writing && !listening;
-$('leftBtn').onclick = () => stopping ? null : listening ? finish() : isBlank() ? photo() : begin();
-$('rightBtn').onclick = () => stopping ? null : isBlank() ? write() : photo();
+// ---------- the bar ----------
+$('photoBtn').onclick = () => { if (stopping) return; endTyping(); photo(); };   // while talking, a photo ends the clip first
+$('writeBtn').onclick = () => stopping || listening ? null : write();
 $('settleBtn').onclick = settle;
-// Continue: a new card that points back to this one. It holds only what is new; the earlier card stays as it was.
-$('continueBtn').onclick = () => {
-  const from = card;
-  if (!db.isSealed(from)) return;
-  const c = db.newCard();
-  c.parent = from.id;
-  setCard(c);
-};
-$('resumeBtn').onclick = async () => {
-  const c = recent && await db.getCard(recent.id);
-  if (c && !listening) setCard(c);
-};
 
-function write() {
+// Write adds a written section at the end of the card, as talk adds a clip and photo adds a photo.
+// Touching write again while the last section is an empty written one just returns to it.
+async function write() {
+  if (fixing) await doneFixing();
+  const last = sections(card, phrasesOf(card)).at(-1);
+  let w = last?.kind === 'writing' && !last.w.text.trim() ? last.w : null;
+  if (!w) {
+    w = { id: db.uid(), seq: nextSeq(), at: Date.now(), text: '' };
+    (card.writings ||= []).push(w);
+  }
   writing = true;
   render();
-  $('typed').focus();
+  const t = $('words').querySelector(`textarea[data-w="${CSS.escape(w.id)}"]`);
+  t?.focus();
+  t?.scrollIntoView({ block: 'nearest' });
 }
+// ---------- typing on the card ----------
+// While a text field on the card has focus (a written section, the annotation, a clip's words being edited), the keyboard is up
+// and the foot of the card shrinks to one bar: photo · talk · done. The state is exactly "a text field on the card has focus".
+const isTextField = el => !!el && $('card').contains(el) && (el.tagName === 'TEXTAREA' || el.isContentEditable);
+function syncTyping() { body.classList.toggle('typing', isTextField(document.activeElement)); }
+$('card').addEventListener('focusin', syncTyping);
+$('card').addEventListener('focusout', () => setTimeout(syncTyping, 0));   // after focus has landed wherever it goes next
+// The short bar's buttons keep the text field's focus when pressed, so nothing moves under the finger before the tap lands;
+// each button then closes the keyboard itself.
+for (const id of ['photoBtn', 'talkBtn', 'doneBtn']) $(id).addEventListener('mousedown', e => { if (body.classList.contains('typing')) e.preventDefault(); });
+function endTyping() {
+  const el = document.activeElement;
+  if (isTextField(el)) el.blur();
+  syncTyping();
+}
+// done: the words are kept as typed (they save as you type); a clip being edited is put back as with its own "done".
+$('doneBtn').onclick = () => fixing != null ? doneFixing() : endTyping();
 $('marginLink').onclick = () => { marginOpen = true; render(); $('margin').focus(); };
 $('voiceBtn').onclick = async () => {
   card.margin = voiceKept(card) ? (card.margin || '').split(/(\s+)/).filter(w => w !== VOICE_TAG).join('').trim() : [(card.margin || '').trim(), VOICE_TAG].filter(Boolean).join(' ');
@@ -542,65 +675,110 @@ $('voiceBtn').onclick = async () => {
   render();
 };
 
-// Save: put the card away for now and bring up a blank one. Saving does not seal: the card can be opened again
-// from earlier and added to, until its quiet time passes. On a sealed card this button only closes it.
+// Save: put the card away for now and bring up a blank one. The card can be opened again from earlier and added to, any time.
+// A card opened from earlier goes back to the list once saved.
 async function settle() {
-  if (db.isSealed(card)) return setCard(db.newCard());
   if (listening) await finish();
-  if (editing) await doneFixing();
+  if (fixing) await doneFixing();
   stopAudio();
   const had = !isEmpty(card);
   if (had) { card.settledAt = Date.now(); await keep(card, { content: false }); }
+  if (browsing) return go('earlier');
   setCard(db.newCard());
   if (had) showNote(T.w.settled, 3500);
 }
 
-// ---------- editing ----------
-// One action: type new text, or correct the words that were heard. Only while the card is open.
-// Read the edited words back, keeping each phrase's place in the audio. Photos are not text and are skipped.
-function readEdits() {
+// ---------- editing a clip's transcription ----------
+// One clip at a time: its words become editable where they are. Each phrase keeps its place in the audio;
+// words typed between phrases belong to the phrase before them. Photos are not text and are skipped.
+function readEdits(recId) {
   const c = card;
+  const el = [...$('words').querySelectorAll('[data-words]')].find(x => x.dataset.words === recId);
+  if (!el) return;
   const before = phrasesOf(c);
-  const fallback = before[0] || { rec: c.recordings[0]?.id, t: 0 };
+  const fallback = { rec: recId, t: 0, lang: c.recordings.find(r => r.id === recId)?.lang };
   const out = [];
   let lastEl;
-  const walk = document.createTreeWalker($('words'), NodeFilter.SHOW_TEXT);
+  const walk = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
   for (let n = walk.nextNode(); n; n = walk.nextNode()) {
-    if (n.parentElement.closest('[data-photo-id], .seen')) continue;
+    if (n.parentElement.closest('[data-photo-id], .seen, .empty')) continue;
     const ph = n.parentElement.closest('.ph');
     if (ph !== lastEl || !out.length) {
       const base = ph ? before[+ph.dataset.i] : (out[out.length - 1] || fallback);
-      out.push({ rec: base.rec, t: base.t, lang: base.lang, text: '', source: ph ? base.source : 'typed' });
+      out.push({ rec: recId, t: base.t, lang: base.lang, text: '', source: ph ? base.source : 'typed' });
       lastEl = ph;
     }
     out[out.length - 1].text += n.textContent;
   }
-  c.transcript.edited = out.map(w => ({ ...w, text: w.text.replace(/\s+/g, ' ').trim() })).filter(w => w.text);
+  const fixed = out.map(w => ({ ...w, text: w.text.replace(/\s+/g, ' ').trim() })).filter(w => w.text);
+  const mine = before.filter(w => w.rec === recId);
+  if (JSON.stringify(fixed.map(w => [w.text, w.t])) === JSON.stringify(mine.map(w => [w.text, w.t]))) return;   // nothing changed
+  // The clip's phrases are replaced where they were; every other clip's words stay exactly as they are.
+  const at = before.findIndex(w => w.rec === recId);
+  const rest = before.filter(w => w.rec !== recId);
+  rest.splice(at < 0 ? rest.length : before.slice(0, at).filter(w => w.rec !== recId).length, 0, ...fixed);
+  c.transcript.edited = rest;
 }
 async function doneFixing() {
-  if (card.recordings.length) readEdits();
-  editing = writing = false;
+  if (fixing != null) readEdits(fixing);
+  fixing = null;
   flushSave();
   await keep();
   render();
 }
-$('editBtn').onclick = () => {
-  if (editing) return doneFixing();
-  if (db.isSealed(card)) return;
+async function startFixing(recId) {
+  if (fixing != null) await doneFixing();
   stopAudio(true);
-  editing = writing = true;
+  fixing = recId;
   render();
-  (phrasesOf(card).length ? $('words') : $('typed')).focus();
-};
+  const el = [...$('words').querySelectorAll('[data-words]')].find(x => x.dataset.words === recId);
+  if (!el) return;
+  el.focus();
+  const r = document.createRange();   // the cursor at the end of the clip's words
+  r.selectNodeContents(el);
+  r.collapse(false);
+  getSelection().removeAllRanges();
+  getSelection().addRange(r);
+}
 
 $('words').addEventListener('click', e => {
   const pic = e.target.closest('[data-photo-id]');
   if (pic) { e.preventDefault(); return showPhoto(pic.dataset.photoId); }
-  if (editing || listening) return;
+  const fix = e.target.closest('[data-fix]');
+  if (fix) return fixing === fix.dataset.fix ? doneFixing() : startFixing(fix.dataset.fix);
+  const play = e.target.closest('[data-play]');
+  if (play) return playClip(play.dataset.play);
+  if (listening || e.target.closest('[contenteditable=true]')) return;
   const ph = e.target.closest('.ph');
   if (!ph) return;
   const w = phrasesOf(card)[+ph.dataset.i];
   playFrom(w.rec, w.t);
+});
+// A clip's own position bar.
+$('words').addEventListener('input', e => {
+  const s = e.target.closest('[data-scrub]');
+  if (s) return seekClip(s.dataset.scrub, s.value / 1000);
+  const t = e.target.closest('textarea[data-w]');
+  if (!t) return;
+  const w = (card.writings || []).find(x => x.id === t.dataset.w);
+  if (!w) return;
+  fit(t);
+  w.text = t.value;
+  if (writing && w.text.trim()) { writing = false; render(); }   // the card is no longer empty: show its save and delete
+  saveSoon(true);
+});
+// A written section left empty goes away.
+$('words').addEventListener('focusout', e => {
+  const t = e.target.closest?.('textarea[data-w]');
+  if (!t || t.value.trim()) return;
+  setTimeout(() => {
+    if (document.activeElement === t) return;
+    const before = (card.writings || []).length;
+    card.writings = (card.writings || []).filter(w => w.id !== t.dataset.w || w.text.trim());
+    writing = false;
+    if (card.writings.length !== before) { flushSave(); keep(); }
+    render();
+  }, 0);
 });
 
 // ---------- player ----------
@@ -624,13 +802,29 @@ function stopAudio(keepSrc) {
   audio.pause();
   $('playBtn').classList.remove('on');
   if (!keepSrc) audio.removeAttribute('src');
+  updatePos();
 }
-async function playFrom(recId, t) {
+// The player at the top plays every clip, one after another. A clip's own player, or a touched phrase, plays that clip only.
+let playAll = false;
+async function playFrom(recId, t, { play = true } = {}) {
   const i = card.recordings.findIndex(r => r.id === recId);
   if (i < 0) return;
+  playAll = false;
   if (i !== recIdx || !audio.src) await loadRec(i);
-  const start = () => { try { audio.currentTime = Math.max(0, t / 1000); } catch {} audio.play().catch(() => {}); };
+  const start = () => { try { audio.currentTime = Math.max(0, t / 1000); } catch {} if (play) audio.play().catch(() => {}); updatePos(); };
   audio.readyState >= 1 ? start() : audio.addEventListener('loadedmetadata', start, { once: true });
+}
+async function playClip(recId) {
+  const r = card.recordings[recIdx];
+  if (r?.id === recId && audio.src) { playAll = false; return audio.paused ? audio.play().catch(() => {}) : audio.pause(); }
+  playFrom(recId, 0);
+}
+function seekClip(recId, frac) {
+  const r = card.recordings.find(x => x.id === recId);
+  if (!r) return;
+  const ms = frac * r.duration;
+  if (card.recordings[recIdx]?.id === recId && audio.src) { try { audio.currentTime = ms / 1000; } catch {} updatePos(); }
+  else playFrom(recId, ms, { play: false });
 }
 const curDur = () => card.recordings[recIdx]?.duration || 0;
 function updatePos() {
@@ -644,16 +838,27 @@ function updatePos() {
   phrasesOf(card).forEach((w, i) => { if (w.rec === rec && w.t <= ms) cur = i; });
   document.querySelectorAll('.words .ph.now').forEach(e => e.classList.remove('now'));
   if (!audio.paused) document.querySelector(`#words .ph[data-i="${cur}"]`)?.classList.add('now');
+  // Each clip's own player: the one playing follows the audio; the others rest at their start.
+  for (const p of $('words').querySelectorAll('[data-clip]')) {
+    const r = card.recordings.find(x => x.id === p.dataset.clip);
+    if (!r) continue;
+    const here = r.id === rec && !!audio.src;
+    const at = here ? ms : 0;
+    p.querySelector('[data-scrub]').value = here && r.duration ? Math.round(at / r.duration * 1000) : 0;
+    p.querySelector('[data-pos]').textContent = `${mmss(at)} / ${mmss(r.duration)}`;
+    p.querySelector('[data-play]').classList.toggle('on', here && !audio.paused);
+  }
 }
 $('playBtn').onclick = () => {
+  playAll = true;
   if (!audio.src) return loadRec(recIdx).then(() => audio.play().catch(() => {}));
   audio.paused ? audio.play().catch(() => {}) : audio.pause();
 };
-audio.onplay = () => $('playBtn').classList.add('on');
+audio.onplay = () => { $('playBtn').classList.add('on'); updatePos(); };
 audio.onpause = () => { $('playBtn').classList.remove('on'); updatePos(); };
 audio.ontimeupdate = updatePos;
 audio.onended = async () => {
-  if (recIdx + 1 < card.recordings.length) { await loadRec(recIdx + 1); audio.play().catch(() => {}); }
+  if (playAll && recIdx + 1 < card.recordings.length) { await loadRec(recIdx + 1); audio.play().catch(() => {}); }
 };
 $('scrub').oninput = e => {
   try { audio.currentTime = e.target.value / 1000 * curDur() / 1000; } catch {}
@@ -676,19 +881,19 @@ const saveSoon = content => {
   typeTimer = setTimeout(flushSave, 400);
 };
 // The typing field has no box and no scrollbar: it is as tall as its words.
-function fitTyped() {
-  const t = $('typed');
+function fit(t) {
   if (t.hidden) return;
   t.style.height = 'auto';
   t.style.height = t.scrollHeight ? t.scrollHeight + 'px' : '';   // measured 0 while the card is out of view: measure again when it is shown
 }
-$('typed').oninput = e => { fitTyped(); if (db.isSealed(card)) return; card.text = e.target.value; saveSoon(true); };
+const fitTyped = () => { fit($('typed')); $('words').querySelectorAll('textarea[data-w]').forEach(fit); };
+$('typed').oninput = e => { fit(e.target); card.text = e.target.value; saveSoon(true); };
 $('margin').oninput = e => { card.margin = e.target.value; saveSoon(false); };
-$('typed').onblur = () => { if (!card.text && !editing) { writing = false; render(); } };
+$('typed').onblur = () => { if (!card.text) render(); };
 $('margin').onblur = () => { if (!card.margin) { marginOpen = false; render(); } };
 
 $('forgetBtn').onclick = () => {
-  $('confirmText').textContent = 'Delete this card? Its recordings, photos and words will be removed from this phone.';
+  $('confirmText').textContent = 'Delete this card? Its audio, photos and words will be removed from this phone.';
   $('confirm').returnValue = '';
   $('confirm').showModal();
 };
@@ -697,24 +902,23 @@ $('confirm').addEventListener('close', async () => {
   stopAudio();
   clearTimeout(typeTimer); pending = null;
   await db.deleteCard(card.id);
+  if (browsing) return go('earlier');   // a card opened from earlier: back to the list
   setCard(db.newCard());
 });
 
 // ---------- earlier ----------
 // Everything a card says, for searching: spoken words, typed words, words read from photos, the annotation.
-const cardText = c => [joinWords(phrasesOf(c)), c.text, c.margin, ...(c.photos || []).map(p => p.seen?.text)].filter(Boolean).join('\n');
+const cardText = c => [c.text, joinWords(phrasesOf(c)), ...(c.writings || []).map(w => w.text), c.margin, ...(c.photos || []).map(p => p.seen?.text)].filter(Boolean).join('\n');
 const tagsOf = c => [...new Set(((c.margin || '').match(/#[^\s#,，。]+/g) || []).map(t => t.toLowerCase()))];
-const FILTERS = { photos: ['with photos', c => (c.photos || []).length], open: ['open', c => !c.sealedAt] };
+const FILTERS = { photos: ['with photos', c => (c.photos || []).length] };
 let earlier = [], pick = new Set();
 
 async function showEarlier() {
   await flushSave();
-  await sealIfDue();
   const all = await db.allCards();
-  for (const c of all) if (c.id !== card.id && !isEmpty(c)) await db.seal(c);
   earlier = all.filter(c => !isEmpty(c));
   for (const c of all) if (!earlier.includes(c) && c.id !== card.id) db.deleteCard(c.id);  // clear empty cards kept by older versions
-  $('finder').hidden = !earlier.length;
+  $('finderTools').hidden = !earlier.length;
   renderEarlier();
 }
 
@@ -732,6 +936,9 @@ function renderEarlier() {
   for (const k of pick) if (!(k in FILTERS) && !tags.includes(k)) pick.delete(k);
   const chips = [...Object.keys(FILTERS).filter(k => earlier.some(FILTERS[k][1])), ...tags];
   $('chips').innerHTML = chips.map(k => `<button class="chip${pick.has(k) ? ' on' : ''}" data-k="${esc(k)}">${esc(FILTERS[k]?.[0] || k)}</button>`).join('');
+  // No filters to offer: no filter icon, and the row closes.
+  $('filterBtn').hidden = !chips.length;
+  if (!chips.length) showFilters(false);
 
   const cards = earlier.filter(c => {
     for (const k of pick) if (k in FILTERS ? !FILTERS[k][1](c) : !tagsOf(c).includes(k)) return false;
@@ -753,12 +960,27 @@ function renderEarlier() {
     let words = esc((from ? '… ' : '') + full.slice(from, from + 220)) || 'a moment without words';
     for (const t of terms) words = words.replace(new RegExp(esc(t).replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'gi'), m => `<mark>${m}</mark>`);
     const dur = c.recordings.reduce((s, r) => s + r.duration, 0);
-    const n = c.photos?.length || 0;
-    const bits = [fmtTime(d), c.parent ? 'from ' + continuesWhat(c) : '', dur ? mmss(dur) : '', n ? `${n} photo${n > 1 ? 's' : ''}` : '', c.id === card.id ? 'the one you are in' : c.sealedAt ? '' : 'open'].filter(Boolean).join(' · ');
-    return `${head}<li class="item"><button data-id="${esc(c.id)}"><span class="small">${c.sealedAt ? '' : '<i class="opendot" aria-hidden="true"></i>'}${bits}</span><span class="first">${words}</span></button><button class="letgo" data-go="${esc(c.id)}" aria-label="Delete this card">delete</button></li>`;
+    const v = (c.photos || []).filter(isVideo).length, n = (c.photos?.length || 0) - v;
+    const bits = [fmtTime(d), c.parent ? 'from ' + continuesWhat(c) : '', dur ? mmss(dur) : '', n ? `${n} photo${n > 1 ? 's' : ''}` : '', v ? `${v} video${v > 1 ? 's' : ''}` : '', c.id === home.id ? 'the one you are making' : '', c.copyOf ? 'second copy' : ''].filter(Boolean).join(' · ');
+    return `${head}<li class="item"><button data-id="${esc(c.id)}"><span class="small">${bits}</span><span class="first">${words}</span></button><button class="letgo" data-go="${esc(c.id)}" aria-label="Delete this card">delete</button></li>`;
   }).join('') : `<li class="small">${earlier.length ? 'nothing here matches. try fewer words.' : 'nothing yet. the first moment is the one you are in.'}</li>`;
 }
 $('find').oninput = renderEarlier;
+// Search and filters open from their icons. Closing either one clears it, so the list is never narrowed by something out of sight.
+function showSearch(on) {
+  $('findRow').hidden = !on;
+  $('findBtn').setAttribute('aria-pressed', on);
+  if (on) $('find').focus();
+  else if ($('find').value) { $('find').value = ''; renderEarlier(); }
+}
+function showFilters(on) {
+  $('chips').hidden = !on;
+  $('filterBtn').setAttribute('aria-pressed', on);
+  if (!on && pick.size) { pick.clear(); renderEarlier(); }
+}
+$('findBtn').onclick = () => showSearch($('findRow').hidden);
+$('filterBtn').onclick = () => showFilters($('chips').hidden);
+$('find').onkeydown = e => { if (e.key === 'Escape') showSearch(false); };
 $('chips').onclick = e => {
   const k = e.target.closest('[data-k]')?.dataset.k;
   if (!k) return;
@@ -777,48 +999,66 @@ $('list').onclick = async e => {
     }
     x.closest('li').classList.add('going');
     await db.deleteCard(x.dataset.go);
-    if (x.dataset.go === card.id) setCard(db.newCard());
+    if (x.dataset.go === home.id) home = db.newCard();
     setTimeout(showEarlier, 250);
     return;
   }
   const b = e.target.closest('button[data-id]');
   if (!b) return;
-  if (b.dataset.id !== card.id) {
-    const c = await db.getCard(b.dataset.id);
-    if (c) setCard(c);
-  }
-  go('now');
+  if (b.dataset.id === home.id) return go('now');   // the card you are making
+  const c = await db.getCard(b.dataset.id);
+  if (c) openEarlierCard(c);
 };
-$('earlierBtn').onclick = () => go('earlier');
-$('earlierBack').onclick = () => go('now');
+// Look at a card from earlier. Back returns to the list; going from it to another earlier card does not stack up.
+function openEarlierCard(c) {
+  if (listening || stopping) return;
+  setCard(c, { browse: true });
+  if (location.hash === '#card') route(); else go('card');
+}
 
 // ---------- settings ----------
-$('settingsBtn').onclick = () => {
+function openSettings() {
   $('optLive').checked = settings.live;
-  $('optClock').checked = settings.clock;
+  $('liveNeedsUpdate').hidden = !liveWordsNeedsUpdate;
+  $('liveNeedsUpdate').textContent = `On iPhone, this needs iOS ${IOS_LIVE_WORDS_FROM.join('.')} or later. Until you update, Nowness keeps your audio without the words.`;
   const known = LANGS.map(l => l[0]);
   $('optLangs').innerHTML = LANGS.map(([code, name]) =>
-    `<label class="row"><input type="checkbox" value="${code}" ${settings.langs.includes(code) ? 'checked' : ''}> ${esc(name)}</label>`).join('');
+    `<label class="row"><input type="checkbox" value="${code}" ${settings.langs.includes(code) ? 'checked' : ''}> <span lang="${code}">${esc(name)}</span></label>`).join('');
   $('optLangOther').value = settings.langs.filter(l => !known.includes(l)).join(', ');
   $('optKey').value = settings.key;
   $('optKeepAudio').value = settings.keepAudio;
   settingsSummaries();
-  refreshBackupLine();
   renderDrive();
-  $('settings').showModal();
-};
+  renderPhone();
+  openSheet($('settings'));
+}
+// Sync and storage → on this phone: what this phone itself holds, counted from its own storage.
+const mb = b => !b ? '0 MB' : b < 1e5 ? 'under 0.1 MB' : b < 1e7 ? (b / 1e6).toFixed(1) + ' MB' : Math.round(b / 1e6) + ' MB';
+const count = (n, one, many = one + 's') => `${n} ${n === 1 ? one : many}`;
+async function renderPhone() {
+  try {
+    const p = await db.phoneSizes();
+    const on = $('drConnect').hidden;   // signed in to Google Drive
+    $('phLine').textContent = `In the app's storage: ${count(p.cards, 'card')} · photos and videos ${mb(p.photos.bytes)} · audio ${mb(p.audio.bytes)}. `
+      + (on ? 'Google Drive holds a copy.' : 'No backup until you sign in.');
+  } catch (e) { $('phLine').textContent = 'Could not read this phone\'s storage: ' + (e?.message || e); }
+}
+// Signing out while settings are open changes what the phone part says.
+new MutationObserver(() => renderPhone()).observe($('drConnect'), { attributes: true, attributeFilter: ['hidden'] });
+// Sync settings: the fixed rules for photos and videos, said with the same numbers the code uses.
+$('ssPhoto').textContent = `always, up to ${PHOTO_SIDE} px`;
+$('ssVideo').textContent = `always, up to ${VIDEO_SECONDS} s and ${Math.round(VIDEO_BYTES / 1024 / 1024)} MB`;
+$('exOpen').onclick = () => { refreshExport(); openSheet($('exportSheet')); };
 // What each folded group shows on its one line.
 const pickedLangs = () => [...new Set([...[...$('optLangs').querySelectorAll('input:checked')].map(i => i.value), ...$('optLangOther').value.split(/[,\s]+/).map(s => s.trim()).filter(Boolean)])];
 function settingsSummaries() {
-  $('sumSpeak').textContent = [$('optLive').checked ? 'live words' : 'no live words', $('optClock').checked ? 'timer' : ''].filter(Boolean).join(' · ');
-  const names = pickedLangs().map(code => LANGS.find(l => l[0] === code)?.[1].split(' (')[0] || code);
-  $('sumLangs').textContent = names.join(', ') || 'none picked';
-  $('sumAI').textContent = $('optKey').value.trim() ? 'Claude key added' : 'no key';
+  $('sumSpeak').textContent = !$('optLive').checked ? 'off' : pickedLangs().map(shortName).join(', ') || 'no language picked';
+  $('sumAdv').textContent = [$('optKey').value.trim() && 'AI API key added', $('optLog').checked && 'log on'].filter(Boolean).join(' · ');
+  $('sumVibe').textContent = T.name;
 }
 $('settings').addEventListener('input', settingsSummaries);
 $('settings').addEventListener('close', () => {
   settings.live = $('optLive').checked;
-  settings.clock = $('optClock').checked;
   settings.langs = pickedLangs();
   if (!settings.langs.length) settings.langs = [navigator.language || 'en-US'];
   if (!settings.langs.includes(settings.lang)) settings.lang = settings.langs[0];
@@ -827,24 +1067,14 @@ $('settings').addEventListener('close', () => {
   saveSettings();
   renderLang();
 });
-// Back up and restore live in js/backup/. After a restore (or its undo) the cover is shown, and everything is read afresh.
-initBackup({
-  busy: () => !!listening,
-  restored: async () => {
-    for (const u of photoURLs.values()) if (u) URL.revokeObjectURL(u);
-    photoURLs.clear();
-    pending = null;
-    setCard(db.newCard());
-    await loadVibes();
-    if (location.hash === '#earlier') showEarlier();
-  },
-});
+// Export (settings → export) lives in js/export/: a zip of cards to use elsewhere. Nothing is ever read back from it.
+initExport({ busy: () => !!listening || stopping });
 // Google Drive sync lives in js/drive/. It never changes the card on screen; after it brings cards in, the list is read afresh.
 initDrive({
   busy: () => !!listening || stopping,
-  current: () => card.id,
+  current: () => card.id,   // a card opened from earlier, while it is in view; else the card being made
   keepAudio: () => settings.keepAudio,
-  changed: async () => { await findRecent(); if (location.hash === '#earlier') showEarlier(); },
+  changed: async () => { if (location.hash === '#earlier') showEarlier(); },
 });
 
 // ---------- vibes ----------
@@ -853,7 +1083,7 @@ function renderTemplates() {
   $('tplList').innerHTML = TEMPLATES.map(tplButton).join('')
     + (customs.length ? `<h3 class="tplhead">yours</h3>` + customs.map(t => `<div class="tplmine">${tplButton(t)}<button type="button" class="link small" data-edit="${esc(t.id)}">change</button></div>`).join('') : '');
 }
-$('tplBtn').onclick = () => { renderTemplates(); $('templates').showModal(); };
+$('tplBtn').onclick = () => { $('settings').close(); renderTemplates(); openSheet($('templates')); };
 function wear(id) {
   T = findTpl(id);
   settings.template = T.id;
@@ -863,7 +1093,7 @@ function wear(id) {
 }
 $('tplList').onclick = async e => {
   const ed = e.target.closest('[data-edit]')?.dataset.edit;
-  if (ed) { $('templates').close(); const vibe = await db.getVibe(ed); if (vibe) { openMaker(vibe, makerHooks); go('make'); } return; }
+  if (ed) { const vibe = await db.getVibe(ed); $('templates').close(); if (vibe) { openMaker(vibe, makerHooks); go('make'); } return; }
   const id = e.target.closest('[data-tpl]')?.dataset.tpl;
   if (!id) return;
   wear(id);
@@ -888,7 +1118,7 @@ $('vibeFile').onchange = async () => {
 // More vibes, made by others and approved, from the community list published with the app.
 $('tplFind').onclick = async () => {
   $('templates').close();
-  $('community').showModal();
+  openSheet($('community'));
   const list = $('comList');
   list.innerHTML = '<p class="small">looking…</p>';
   try {
@@ -920,29 +1150,150 @@ const makerHooks = {
   wear: id => { wear(id); go('now'); },
   deleted: async id => {
     freeURLs(id);
-    if (T.id === id) wear('sky');
+    if (T.id === id) wear(DEFAULT_VIBE);
     await loadVibes();
     closeMaker();
     go('now');
   },
 };
 
-// ---------- views ----------
-function go(view) {
-  const h = '#' + view;
-  if (location.hash === h) route(); else location.hash = h;
+// ---------- shared into Nowness ----------
+// What is shared from another app (photos, videos, audio such as an Omi recording, text such as an Omi transcript) waits in
+// a small inbox that sw.js fills. Each share becomes a new card; the rules for what goes where are in js/media.js (shareParts).
+// A clip from MyOmi leaves the inbox only once its card is kept: that is how MyOmi knows the card was made.
+const INBOX_DB = 'nowness-share';   // also named in sw.js
+function takeInbox() {
+  return new Promise(resolve => {
+    const open = indexedDB.open(INBOX_DB, 1);
+    open.onupgradeneeded = () => open.result.createObjectStore('inbox', { autoIncrement: true });
+    open.onerror = () => resolve([]);
+    open.onsuccess = () => {
+      const t = open.result.transaction('inbox', 'readwrite'), s = t.objectStore('inbox');
+      const shares = [];
+      s.openCursor().onsuccess = e => {
+        const c = e.target.result;
+        if (!c) return;
+        shares.push({ key: c.primaryKey, share: c.value });
+        if (!isClip(c.value)) c.delete();
+        c.continue();
+      };
+      t.oncomplete = () => { open.result.close(); resolve(shares); };
+      t.onerror = () => { open.result.close(); resolve([]); };
+    };
+  });
 }
+function leaveInbox(key) {
+  return new Promise((resolve, reject) => {
+    const open = indexedDB.open(INBOX_DB, 1);
+    open.onerror = () => reject(open.error);
+    open.onsuccess = () => {
+      const t = open.result.transaction('inbox', 'readwrite');
+      t.objectStore('inbox').delete(key);
+      t.oncomplete = () => { open.result.close(); resolve(); };
+      t.onerror = () => { open.result.close(); reject(t.error); };
+    };
+  });
+}
+// Makes the card of a MyOmi clip. Returns why not, if it cannot.
+async function fromClip(key, share) {
+  const f = share.files[0];
+  if (!(await db.getCard(share.clip.id))) {
+    const duration = await audioLength(f);
+    if (!duration) return `${f.name ? `"${f.name}"` : 'a clip'} cannot be played on this phone`;
+    if (!isEmpty(card)) { flushSave(); await keep(); }   // the open card is kept as it is, not saved
+    setCard({ ...db.newCard(), id: share.clip.id });
+    const rec = db.uid();
+    await db.putAudio(rec, f);
+    const { recording, phrases } = clipParts(share, { rec, seq: nextSeq(), duration });
+    card.recordings.push(recording);
+    card.transcript.live.push(...phrases);
+    await keep(card);
+  }
+  await leaveInbox(key);
+}
+async function fromShare() {
+  const shares = await takeInbox();
+  if (!shares.length) return;
+  if (listening) await finish();
+  const left = [];
+  for (const { key, share } of shares) {
+    if (isClip(share)) { const why = await fromClip(key, share); if (why) left.push(why); continue; }
+    const { at, pictures, audio, textFiles, words } = shareParts(share);
+    if (!isEmpty(card)) { flushSave(); await keep(); setCard(db.newCard()); }   // the open card is kept as it is, not saved
+    const c = card;
+    if (pictures.length) {
+      const { ready, refused } = await prepare(await byTimeTaken(pictures));
+      for (const m of ready) c.photos.push({ ...(await storePhoto(m)), seq: nextSeq() });
+      left.push(...refused);
+    }
+    for (const f of audio) {
+      const name = f.name ? `"${f.name}"` : 'a recording';
+      const duration = await audioLength(f);
+      if (!duration) { left.push(`${name} cannot be played on this phone`); continue; }
+      const id = db.uid();
+      await db.putAudio(id, f);
+      c.recordings.push({ id, seq: nextSeq(), mime: f.type, startedAt: null, sharedAt: at, duration, marks: [], lang: null, from: 'shared', name: f.name || '' });
+    }
+    for (const f of textFiles) {
+      let text = '';
+      try { text = await f.text(); } catch { left.push(`${f.name ? `"${f.name}"` : 'a text file'} could not be read`); continue; }
+      if (text.trim()) (c.writings ||= []).push({ id: db.uid(), seq: nextSeq(), at, text, from: 'shared' });
+    }
+    for (const text of words) (c.writings ||= []).push({ id: db.uid(), seq: nextSeq(), at, text, from: 'shared' });
+    await keep(c);
+  }
+  render();
+  if (card.recordings.length) loadRec(card.recordings.length - 1);
+  showNote(left.length ? `left out: ${left.join('; ')}.` : '', 12000);
+}
+
+// ---------- views ----------
+// Three tabs, always the same: earlier · now · settings (a sheet). History never piles up: each entry knows its depth above
+// "now" (history.state.d), so the now tab goes straight back to it, and back from earlier always lands on now.
+//   #now      the card you are making
+//   #earlier  the list of past cards                      (depth 1)
+//   #card     a past card opened from the list           (depth 2; the earlier tab stays lit)
+//   #make     making a vibe
+// Settings and the sheets opened from it add steps of their own on top of these, so back closes them (js/sheets.js).
+const depth = () => history.state?.d || 0;
+function go(view) {
+  const h = location.hash.slice(1) || 'now';
+  if (view === 'now') {
+    if (depth() > 0) return history.go(-depth());
+    history.replaceState({ d: 0 }, '', '#now');
+    return route();
+  }
+  if (view === h) return route();
+  if (view === 'earlier' && h === 'card' && depth() === 2) return history.back();   // the list it was opened from
+  if (view === 'earlier' && h !== 'now') { history.replaceState({ d: depth() || 1 }, '', '#earlier'); return route(); }
+  // From a sheet (making a vibe, from the vibes sheet), the page takes the sheet's place, so back from it does not land on a closed sheet.
+  if (history.state?.sheets) history.replaceState({ d: depth() }, '', '#' + view);
+  else history.pushState({ d: depth() + 1 }, '', '#' + view);
+  route();
+}
+function tab(t) {
+  if (listening || stopping) return;
+  if (t === 'settings') return openSettings();
+  go(t);
+}
+for (const b of document.querySelectorAll('[data-tab]')) b.addEventListener('click', () => tab(b.dataset.tab));
+
 async function route() {
   let h = location.hash.slice(1) || 'now';
+  // Opened by a share from another app (see sw.js): shown as the now tab, then the shared items are taken in.
+  const shared = h === 'shared' || h === 'share-failed' ? h : null;
+  if (shared) { history.replaceState({ d: 0 }, '', '#now'); h = 'now'; }
   if (h.startsWith('card-')) {   // links from older versions
     const c = await db.getCard(h.slice(5));
     if (c && c.id !== card.id && !listening) setCard(c);
-    history.replaceState(null, '', '#now');
+    history.replaceState({ d: 0 }, '', '#now');
     h = 'now';
   }
+  if (h === 'card' && !browsing) { history.replaceState(history.state, '', '#now'); h = 'now'; }   // opened afresh: nothing to look at
   if (h === 'earlier' && listening) await finish();
   if (h === 'make' && listening) await finish();
-  if (h !== 'now' && h !== 'listen') stopAudio(true);
+  if (h !== 'now' && h !== 'card' && h !== 'listen') stopAudio(true);
+  if (h === 'now' && browsing) setCard((await db.getCard(home.id)) || db.newCard());   // back to the card you are making
   if (h !== 'make' && $('maker').childElementCount) { await closeMaker(); $('maker').innerHTML = ''; }
   if (h === 'make' && !$('maker').childElementCount) openMaker(null, makerHooks);
   $('card').hidden = h === 'earlier' || h === 'make';
@@ -951,26 +1302,30 @@ async function route() {
   $('maker').hidden = h !== 'make';
   body.classList.toggle('making', h === 'make');
   body.classList.toggle('past', h === 'earlier');
+  const lit = h === 'card' ? 'earlier' : h === 'listen' ? 'now' : h;
+  for (const b of document.querySelectorAll('[data-tab]')) {
+    if (b.dataset.tab === lit) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current');
+  }
   if (h !== 'earlier' && scrollTopNext) { scrollTopNext = false; $('flow').scrollTop = 0; alignBefore(); }
   if (h === 'earlier' || h === 'make') window.scrollTo(0, 0);
   if (h === 'earlier') showEarlier();
+  if (shared === 'shared') await fromShare();
+  if (shared === 'share-failed') showNote('what was shared could not be taken in. try again, or use "from library".', 9000);
   if (h === 'listen') {
     // From a home-screen or lock-screen shortcut: start right away if the browser lets us.
-    history.replaceState(null, '', '#now');
+    history.replaceState({ d: 0 }, '', '#now');
     begin();
   }
 }
-addEventListener('hashchange', route);
+addEventListener('popstate', () => { if (!sheetsStepped()) route(); });
 
 // Start: the sky, then the cover. A card left open a little while ago is offered there, not reopened.
 tick();
 renderLang();
 render();
 loadVibes();
-db.allCards().then(async cs => {
-  for (const c of cs) if (!isEmpty({ photos: [], ...c })) await db.seal(c);
-  await findRecent();
-}).catch(() => {}).finally(route);
+route();
+leaveStaleSheet();   // reloaded while settings were open
 
 // Leaving mid-thought: keep what we have.
 addEventListener('pagehide', () => { if (listening) finish(); });
@@ -1008,10 +1363,63 @@ const newer = (a, b) => {   // is a newer than b?
 async function latestVersion() {
   try { return (await (await fetch('version.json?' + Date.now(), { cache: 'no-store' })).json()).version; } catch { return null; }
 }
+// Log and bug reports (settings > advanced > for developers).
+opened(VERSION);
+$('optLog').checked = logOn();
+$('optLog').onchange = () => {
+  setLogOn($('optLog').checked);
+  if (logOn()) opened(VERSION);
+  $('logLine').textContent = logOn() ? 'the log is on. it starts with your next talk.' : 'the log is off. what it holds stays until you clear it.';
+};
+$('bugOpen').onclick = () => {
+  const n = logLines();
+  $('bugLog').checked = n > 0;
+  $('bugLog').disabled = n === 0;
+  $('bugLogLabel').textContent = n ? `include the log (${n} lines)` : 'include the log (empty: turn on "keep a log" first)';
+  $('bugLine').textContent = '';
+  $('bugSend').disabled = false;
+  openSheet($('bugSheet'));
+};
+$('bugSend').onclick = async () => {
+  const note = $('bugNote').value.trim();
+  const withLog = $('bugLog').checked && logLines() > 0;
+  if (!note && !withLog) return void ($('bugLine').textContent = 'write what went wrong first.');
+  $('bugSend').disabled = true;
+  $('bugLine').textContent = 'sending…';
+  try {
+    const r = await fetch(API + '/reports', {
+      method: 'POST', credentials: 'include', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ note, log: withLog ? logText().slice(-48000) : '', version: VERSION }),
+    });
+    const out = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(out.message || `the server answered ${r.status}`);
+    $('bugNote').value = '';
+    $('bugLine').textContent = 'sent. thank you.';
+  } catch (e) {
+    $('bugSend').disabled = false;
+    $('bugLine').textContent = `not sent: ${e?.message || e}. try again, or copy the log instead.`;
+  }
+};
+$('logCopy').onclick = async () => {
+  const text = logText();
+  if (!text) return void ($('logLine').textContent = 'the log is empty.');
+  try {
+    await navigator.clipboard.writeText(text);
+    $('logLine').textContent = 'copied. paste it in a message.';
+    $('logText').hidden = true;
+  } catch {
+    // The phone would not copy: show the log so it can be selected by hand.
+    $('logText').value = text;
+    $('logText').hidden = false;
+    $('logLine').textContent = 'this phone would not copy it. select the text below and copy it.';
+  }
+};
+$('logClear').onclick = () => { clearLog(); $('logText').hidden = true; $('logLine').textContent = 'cleared.'; };
+
 function versionLine(text, fresh) {
   $('versionText').textContent = text;
   $('versionLine').classList.toggle('fresh', !!fresh);
-  $('settingsBtn').classList.toggle('fresh', !!fresh);
+  for (const b of document.querySelectorAll('[data-tab=settings]')) b.classList.toggle('fresh', !!fresh);
 }
 async function checkVersion() {
   const v = await latestVersion();

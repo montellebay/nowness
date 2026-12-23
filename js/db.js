@@ -1,4 +1,5 @@
 // Local storage for cards and their raw audio (IndexedDB).
+import { bodyOf, bump } from './versions.js';
 // Nothing here organizes anything: a card is a moment, kept as it was made.
 
 const DB_NAME = 'nowness';
@@ -18,8 +19,8 @@ function open() {
       if (!db.objectStoreNames.contains('photos')) db.createObjectStore('photos', { keyPath: 'id' });
       if (!db.objectStoreNames.contains('vibes')) db.createObjectStore('vibes', { keyPath: 'id' });   // vibes people make themselves
       if (!db.objectStoreNames.contains('deleted')) db.createObjectStore('deleted', { keyPath: 'id' });   // a small record of each deleted card, so an old backup cannot bring it back
-      if (!db.objectStoreNames.contains('packs')) db.createObjectStore('packs', { keyPath: 'id' });   // the backups made here that the person said were saved
-      if (!db.objectStoreNames.contains('undo')) db.createObjectStore('undo', { keyPath: 'id' });     // what the last restore replaced, kept a week
+      if (!db.objectStoreNames.contains('packs')) db.createObjectStore('packs', { keyPath: 'id' });   // no longer used (manual backups, until 2026.12.20)
+      if (!db.objectStoreNames.contains('undo')) db.createObjectStore('undo', { keyPath: 'id' });     // no longer used (restore undo, until 2026.12.20)
     };
     req.onsuccess = () => resolve(req.result);
     req.onerror = () => reject(req.error);
@@ -57,11 +58,7 @@ export function deviceId() {
   return device;
 }
 
-// A card seals once it has been left untouched this long. Sealed, its content never changes; its annotation still can.
-export const SEAL_AFTER = 24 * 3600e3;
 export const quietSince = c => c.touchedAt || c.updatedAt || c.createdAt;
-export const isSealed = c => !!c.sealedAt;
-export const sealDue = (c, now = Date.now()) => !c.sealedAt && now - quietSince(c) >= SEAL_AFTER;
 
 export function newCard() {
   const now = Date.now();
@@ -70,8 +67,8 @@ export function newCard() {
     kind: 'moment',
     createdAt: now,          // when the card was opened (the "now")
     updatedAt: now,
-    touchedAt: now,          // when the card's own content last changed; 24 quiet hours after this it seals
-    margin: '',              // the annotation: tags, focus, processing hints. Text only. The one part that stays editable after sealing.
+    touchedAt: now,          // when the card's own content last changed (annotation edits don't count)
+    margin: '',              // the annotation: tags, focus, processing hints. Text only.
     recordings: [],          // [{id, seq, mime, startedAt, duration, marks:[ms], lang}]; raw audio lives in the audio store
     photos: [],              // [{id, seq, mime, takenAt, width, height}]; seq is its place in the card, shared with recordings (older cards: rec/t instead)
     transcript: {
@@ -84,34 +81,25 @@ export function newCard() {
   };
 }
 
-// Save a card. `content` says the card's own content changed (not only its annotation), which restarts its quiet time.
-// A sealed card's content is never written again: only its annotation, and the stamp that versions it, may change.
+// Save a card. `content` says the card's own content changed (not only its annotation).
+// The card itself and its annotation each have their own version (js/versions.js): a save that changes one makes a new
+// version of that part on this phone, which is how other phones tell which copy is newer. A save that changes nothing makes none.
 export async function saveCard(card, { content = true } = {}) {
   const now = Date.now();
   const before = await getCard(card.id);
-  if (before?.sealedAt) {
-    const kept = { ...before, margin: card.margin };
-    if ((before.margin || '') !== (card.margin || '')) stampMargin(kept, now);
-    Object.assign(card, kept);
-  } else {
-    if ((before?.margin || '') !== (card.margin || '')) stampMargin(card, now);
+  if ((before?.margin || '') !== (card.margin || '')) stampMargin(card, now);
+  if (!before || bodyOf(before) !== bodyOf(card)) {
     if (content || !card.touchedAt) card.touchedAt = content ? now : quietSince(card);
+    bump(card, deviceId(), now);
   }
   card.updatedAt = now;
   await tx('cards', 'readwrite', s => { s.put(card); });
 }
-// The annotation's version stamp: one counter per device, raised by one on each save that changes it.
+// The annotation's own version: one counter per phone, raised by one on each save that changes it.
 function stampMargin(card, now) {
   const d = deviceId();
   card.marginStamp = { ...card.marginStamp, [d]: (card.marginStamp?.[d] || 0) + 1 };
   card.marginAt = now;
-}
-// Seal a card whose quiet time has passed. Returns true if it was sealed just now.
-export async function seal(card) {
-  if (!sealDue(card)) return false;
-  card.sealedAt = quietSince(card) + SEAL_AFTER;
-  await tx('cards', 'readwrite', s => { s.put(card); });
-  return true;
 }
 export const getCard = id => tx('cards', 'readonly', s => req2p(s.get(id)));
 // Delete a card with its audio and photos. A card that was stored leaves a small record behind (its id, no content).
@@ -138,15 +126,17 @@ export const getVibe = id => tx('vibes', 'readonly', s => req2p(s.get(id)));
 export const allVibes = () => tx('vibes', 'readonly', s => req2p(s.getAll())).then(a => a.sort((x, y) => x.createdAt - y.createdAt));
 export const deleteVibe = id => tx('vibes', 'readwrite', s => { s.delete(id); });
 
-// ---------- for back up and restore (js/backup/) ----------
+// ---------- recordings and photos as stored, for sync and export ----------
 const mediaStore = kind => kind === 'audio' ? 'audio' : 'photos';
-// A recording or photo as stored: { id, blob, sha256, crc }. The fingerprints are worked out once, at the first backup.
+// A recording or photo as stored: { id, blob, sha256, crc }. The fingerprints are worked out once, at the first sync.
 export const getMedia = (kind, id) => tx(mediaStore(kind), 'readonly', s => req2p(s.get(id)));
 export const putMedia = (kind, id, blob, sha256) => tx(mediaStore(kind), 'readwrite', s => { s.put(sha256 ? { id, blob, sha256 } : { id, blob }); });
 export const rememberMedia = async (kind, id, marks) => {
   const rec = await getMedia(kind, id);
   if (rec) await tx(mediaStore(kind), 'readwrite', s => { s.put({ ...rec, ...marks }); });
 };
+// A recording removed to free space: the file goes, its fingerprint stays.
+export const letGoMedia = (kind, id, sha256) => tx(mediaStore(kind), 'readwrite', s => { s.put({ id, sha256 }); });
 export const deleteMedia = (kind, id) => tx(mediaStore(kind), 'readwrite', s => { s.delete(id); });
 // The size of every recording and photo on the phone, by id.
 export async function mediaSizes() {
@@ -154,17 +144,17 @@ export async function mediaSizes() {
   for (const store of ['audio', 'photos']) for (const r of await tx(store, 'readonly', s => req2p(s.getAll()))) if (r.blob) out.set(r.id, r.blob.size);
   return out;
 }
-// Restore writes cards as the backup holds them, so these skip the checks saveCard makes.
+// What this phone holds, for settings: exact counts and sizes of the stored files (a record without a blob was let go).
+export async function phoneSizes() {
+  const out = { cards: (await allCards()).length };
+  for (const store of ['audio', 'photos']) {
+    const blobs = (await tx(store, 'readonly', s => req2p(s.getAll()))).filter(r => r.blob).map(r => r.blob);
+    out[store] = { count: blobs.length, bytes: blobs.reduce((n, b) => n + b.size, 0) };
+  }
+  return out;
+}
+// Sync writes cards exactly as Drive holds them, version and all.
 export const putCardAsIs = card => tx('cards', 'readwrite', s => { s.put(card); });
-export const removeCardOnly = id => tx('cards', 'readwrite', s => { s.delete(id); });
-export const stampMarginOf = card => stampMargin(card, Date.now());
-export const forgetDeleted = id => tx('deleted', 'readwrite', s => { s.delete(id); });
-export const putDeleted = rec => tx('deleted', 'readwrite', s => { s.put(rec); });
-export const putPack = rec => tx('packs', 'readwrite', s => { s.put(rec); });
-export const allPacks = () => tx('packs', 'readonly', s => req2p(s.getAll())).then(a => a.sort((x, y) => y.madeAt - x.madeAt));
-export const getUndo = () => tx('undo', 'readonly', s => req2p(s.get('last')));
-export const putUndo = rec => tx('undo', 'readwrite', s => { s.put(rec); });
-export const clearUndo = () => tx('undo', 'readwrite', s => { s.clear(); });
 
 export const blobToDataURL = b => new Promise(res => { const f = new FileReader(); f.onload = () => res(f.result); f.readAsDataURL(b); });
 

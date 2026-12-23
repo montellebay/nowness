@@ -11,9 +11,9 @@ export const FORMAT = 'nowness-vibe/1';
 export const DAYPARTS = [['night', 'night', 0], ['dawn', 'dawn', 5], ['morning', 'morning', 8], ['afternoon', 'afternoon', 12], ['evening', 'evening', 17], ['late', 'late night', 21]];
 // Button and status words, grouped by the moment they appear.
 export const WORD_GROUPS = [
-  ['on a blank card', [['photo', 'the photo button'], ['write', 'the write button']]],
-  ['while you speak', [['listening', 'under the light'], ['rest', 'the pause button']]],
-  ['after you speak', [['resting', 'under the light'], ['keepGoing', 'to speak again'], ['settle', 'to save the card'], ['letGo', 'to delete the card'], ['settled', 'after the card is saved']]],
+  ['the bar', [['photo', 'the photo button'], ['talk', 'the talk button'], ['write', 'the write button']]],
+  ['while you speak', [['listening', 'beside the moving light'], ['resting', 'as a clip ends']]],
+  ['after you speak', [['settle', 'to save the card'], ['letGo', 'to delete the card'], ['settled', 'after the card is saved']]],
   ['at the foot', [['earlier', 'past cards']]],
 ];
 
@@ -66,7 +66,7 @@ export function blankVibe() {
     colors: { top: '#c9d6df', bottom: '#e8e4dc', sun: '#fff8e6', glow: '.65', ink: '#2b2e33', accent: '#4a5a6a', accentInk: '#fbfaf6' },
     lightCover: false,      // light words on a dark cover
     font: { title: 'cormorant', cjk: 'wenkai', italic: true, size: 1, words: false },
-    words: { title: 'the light is here', call: 'touch the light', buttons: { ...PLAIN } },
+    words: { title: 'the light is here', call: 'speak to the light', buttons: { ...PLAIN } },
     shared: null,           // { at } once packed to send to the community
   };
 }
@@ -88,6 +88,7 @@ export function asTemplate(m) {
   return {
     id: m.id, custom: true, name: m.name || 'my vibe', blurb: m.blurb || '',
     images: cover ? { cover, card, thumb } : null,
+    swatch: [m.colors.top, m.colors.bottom],   // its small picture in the list when it has no cover
     colors: m.colors, lightCover: !!m.lightCover,
     font: { href: fs.href, display: fs.display, upright: fs.upright, scale: fs.scale, words: fs.words, kai: fs.kai },
     title: d => say(m.words.title, d), call: d => say(m.words.call, d),

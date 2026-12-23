@@ -1,0 +1,132 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>MyOmi</title>
+<meta name="theme-color" content="#f3f5f0">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main>
+  <p id="message" role="status" hidden></p>
+
+  <div id="view-list">
+    <div class="top"><h1>MyOmi</h1><button id="select" class="quiet" hidden>Select</button></div>
+    <section class="pendant-line" aria-label="Pendant">
+      <div>
+        <b id="p-title">Pendant</b>
+        <div id="p-note" class="muted"></div>
+      </div>
+      <button id="sync" class="primary">Sync</button>
+      <button id="sync-stop" hidden>Stop</button>
+      <progress id="sync-bar" max="1" hidden></progress>
+    </section>
+    <p id="support" class="muted" hidden>This browser can't talk to the pendant. Use Chrome on Android or on a Mac. Audio already here still works.</p>
+    <p id="empty" class="muted">No audio yet. Tap Sync to copy what is on the pendant.</p>
+    <div id="recordings"></div>
+  </div>
+
+  <div id="view-rec" hidden>
+    <button id="back" class="quiet">‹ Audio</button>
+    <input id="r-title" type="text" maxlength="120" placeholder="Add a title" aria-label="Title" enterkeyhint="done">
+    <p id="r-sub" class="muted"></p>
+    <canvas id="wave" role="slider" tabindex="0" aria-label="Position in the audio"></canvas>
+    <div class="row">
+      <button id="play" class="primary">Play</button>
+      <span id="r-time" class="muted"></span>
+      <span id="zoomed" hidden><button id="earlier" aria-label="Earlier">‹</button> <button id="later" aria-label="Later">›</button></span>
+      <button id="zoom">Zoom in</button>
+    </div>
+    <audio id="audio" preload="auto"></audio>
+
+    <details id="r-transcription">
+      <summary>Transcription</summary>
+      <div class="row">
+        <label>Language <select id="r-language"></select></label>
+        <label>Model <select id="r-model"></select></label>
+        <button id="r-transcribe"></button>
+      </div>
+    </details>
+    <details id="r-editing">
+      <summary>Audio editing</summary>
+      <div id="edit-main" class="row"><button id="e-split">Split here</button><button id="e-select">Remove a part</button><button id="e-silences" hidden></button><button id="e-undo" hidden></button></div>
+      <p id="e-looking" class="muted" hidden></p>
+      <div id="edit-part" hidden>
+        <p id="e-range"></p>
+        <div class="row"><button id="e-play">Play this part</button><button id="e-remove" class="danger">Remove it</button><button id="e-cancel">Cancel</button></div>
+      </div>
+      <div class="row"><button id="r-save">Save a copy</button><button id="r-delete" class="danger">Delete audio</button></div>
+    </details>
+
+    <details id="r-nowness">
+      <summary>Send to Nowness</summary>
+      <p id="n-status" class="muted"></p>
+      <label id="n-with"><input type="checkbox" id="n-words" checked> <span id="n-words-text"></span></label>
+      <div class="row"><button id="n-send"></button><a id="n-open" class="button" href="../#shared" target="_blank" hidden>Open Nowness</a></div>
+    </details>
+
+    <h2>Words</h2>
+    <div id="r-job" hidden><p id="r-job-text"></p><progress id="r-job-bar" max="1"></progress><button id="r-job-stop">Stop</button></div>
+    <div id="r-words"></div>
+  </div>
+
+  <div id="view-settings" hidden>
+    <h1>Settings</h1>
+    <section>
+      <h2>Transcription</h2>
+      <div class="row">
+        <label>Default spoken language <select id="language"></select></label>
+        <label>Default model <select id="model"></select></label>
+        <label>Chinese words <select id="script"><option value="traditional">Traditional (繁體)</option><option value="asis">As Whisper wrote them</option></select></label>
+      </div>
+      <p class="muted">New audio is transcribed by itself, on this device. The model downloads the first time. Each audio clip's page can use a different language or model.</p>
+    </section>
+    <section>
+      <h2>Your Mac</h2>
+      <p class="muted">Whisper large on your Mac makes fewer mistakes than the models here. Your audio goes straight to the Mac.</p>
+      <label>Private address <input id="mac-address" type="text" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="https://studio.your-network.ts.net"></label>
+      <div class="row"><button id="mac-save">Save and check</button></div>
+      <p id="mac-state" class="muted" role="status"></p>
+    </section>
+    <section>
+      <h2>Pendant</h2>
+      <button id="connect">Connect to manage the pendant</button>
+      <div id="pendant" hidden>
+        <div class="row">
+          <span class="state"><i id="light"></i><b id="rec-state"></b></span>
+          <button id="rec-toggle"></button>
+        </div>
+        <p id="storage" class="muted"></p>
+        <div class="row">
+          <button id="free">Remove synced audio from the pendant</button>
+          <button id="clear" class="danger">Delete everything on the pendant</button>
+        </div>
+        <div id="confirm" class="confirm" hidden>
+          <p id="confirm-text"></p>
+          <div class="row"><button id="confirm-yes" class="danger">Yes, delete</button><button id="confirm-no">Cancel</button></div>
+        </div>
+        <p id="about" class="muted"></p>
+        <button id="disconnect" class="quiet">Disconnect</button>
+      </div>
+    </section>
+    <section>
+      <h2>This device</h2>
+      <p id="device-storage" class="muted"></p>
+    </section>
+    <p id="version-line" class="muted"><span id="version"></span> · <button id="refresh" class="quiet">refresh</button></p>
+  </div>
+</main>
+<div id="pickbar" hidden>
+  <span id="pick-note"></span><button id="pick-cancel">Cancel</button><button id="pick-mac" hidden>Transcribe on my Mac</button><button id="combine" class="primary">Combine</button>
+</div>
+<nav aria-label="Screens">
+  <a href="#" data-tab="list">Audio</a>
+  <a href="#settings" data-tab="settings">Settings</a>
+</nav>
+<script type="module" src="app.js"></script>
+</body>
+</html>

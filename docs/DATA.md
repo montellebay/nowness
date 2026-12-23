@@ -1,8 +1,8 @@
 # Nowness data format (v1)
 
-Everything lives on the phone in IndexedDB (`nowness` database). Backups (settings → your data → back up) are plain zip files that other apps and AI agents can read: see [BACKUP.md](BACKUP.md). Inside a backup each card is one JSON file with the fields below, minus the annotation (`margin`, `marginStamp`, `marginAt`, `updatedAt`), which lives in `margins.json`; each recording and photo carries `sha256` and `file` instead of `data`.
+Everything lives on the phone in IndexedDB (`nowness` database), and in the person's Google Drive once they sign in ([DRIVE.md](DRIVE.md)): there each card is one data file, in Drive's hidden app folder, with the fields below (format `nowness-card/1`, without `updatedAt`), each recording and photo carrying `sha256` and `bytes`. An export (settings → export) holds the same fields for every exported card in `cards.json` (format `nowness-export/1`). Manual backup packs (`nowness-pack/1`) were removed in 2026.12.20.
 
-The shape below is also the old **export everything** file (`nowness/1`), which the app no longer writes but still restores.
+The shape below is also the old **export everything** file (`nowness/1`), which the app no longer writes or reads.
 
 ```jsonc
 {
@@ -14,10 +14,20 @@ The shape below is also the old **export everything** file (`nowness/1`), which 
     "createdAt": 1797463322391,      // when the card opened (epoch ms)
     "updatedAt": 1797463328964,
     "touchedAt": 1797463328964,       // when the card's own content last changed (annotation edits don't count)
-    "settledAt": 1797463400000,       // when the person tapped "save"; saving puts the card away but does not seal it
-    "sealedAt": 1797549728964,        // set by the app 24 quiet hours after touchedAt; from then on only "margin" can change
-    "text": "",                        // typed main content, if any
-    "parent": "mxo2aa71k0p3d1",        // the card this one continues ("continue" on a sealed card); absent if none. Holds only the new content.
+    "settledAt": 1797463400000,       // when the person tapped "save" (puts the card away; it can be opened and added to any time)
+    "v": { "k3f9": 3, "x2ab": 1 },     // the version of the card itself (everything but the annotation): one counter per phone, raised by one on each save that changes it
+    "changedAt": 1797463400000,       // when the last such save happened
+    "copyOf": "mxqr93x3brql14",       // only on a second card kept because two phones changed the same card apart
+    "sealedAt": 1797549728964,        // older cards only: sealing is gone, and the app ignores it
+    "text": "",                        // typed words from versions before 2026.12.20.5 (shown above the rest of the card)
+    "writings": [{                     // written sections (from 2026.12.20.5): each tap of "write" adds one at the end of the card
+      "id": "mxw4ccuqjcus58",
+      "seq": 4,                        // its place in the card, shared with recordings and photos
+      "at": 1797787639826,             // when it was added
+      "text": "a note after the second clip",
+      "from": "shared"                 // only on a section that came in a share from another app (from 2026.12.20.27)
+    }],
+    "parent": "mxo2aa71k0p3d1",        // older cards only: the card this one continued ("new from here", now gone)
     "margin": "#river slowness",       // shown in the app as "annotation": free text for #tags, focus and hints, written by the person or by an AI agent; editable at any time
     "marginStamp": { "k3f9": 2 },      // version of the annotation: one counter per device, raised by one on each save that changes it
     "marginAt": 1797463390000,         // when the annotation last changed
@@ -29,7 +39,10 @@ The shape below is also the old **export everything** file (`nowness/1`), which 
       "startedAt": 1797463323680,       // epoch ms when this recording began
       "duration": 2526,                 // ms of audio, pauses excluded
       "marks": [1695],                  // ms offsets where the person tapped "mark"
-      "lang": "en-US",                  // live-words language when the recording started
+      "lang": "en-US",                  // live-words language when the recording started (null for a shared clip)
+      "from": "shared",                 // only on a clip that came in a share from another app (from 2026.12.20.27);
+      "sharedAt": 1797787639826,        //   such a clip has startedAt null (when it was recorded is not known; a clip from MyOmi has it),
+      "name": "recording.wav",          //   the time it was shared, and the file name it came with
       "data": "data:audio/webm;base64,…" // raw audio, untouched (export only)
     }],
     "photos": [{
@@ -40,6 +53,7 @@ The shape below is also the old **export everything** file (`nowness/1`), which 
       "rec": "mxqr96vinho2yn",          // older cards only: recording it was taken during, or null
       "t": 1200,                        // ms into that recording, or null
       "width": 1920, "height": 1440,
+      "duration": 12400,                // videos only: length in ms
       "seen": { "text": "…", "model": "claude-opus-5-5", "at": 1797463500000 }, // words read from the photo on request; absent until asked
       "data": "data:image/jpeg;base64,…" // export only
     }],
@@ -52,8 +66,14 @@ The shape below is also the old **export everything** file (`nowness/1`), which 
 }
 ```
 
-**Sealing.** A card is open while it is being made. Once its content has been left untouched for 24 hours the app seals it (`sealedAt`): recordings, photos, text and transcript never change again, and only `margin` stays editable. A deleted card leaves a small record (`{ id, at, device }`, no content) in the `deleted` store, so a later restore cannot bring it back by accident.
+**Versions.** Any card can be changed at any time, on any phone. The card itself and its annotation are versioned separately: a save that changes the card itself raises this phone's counter in `v`, and a save that changes the annotation raises it in `marginStamp` (see [DRIVE.md](DRIVE.md) for how phones compare them). `v` exists from 2026.12.19.7; older cards carried `sealedAt` (sealing, now gone). A deleted card leaves a small record (`{ id, at, device }`, no content) in the `deleted` store, so a later restore cannot bring it back by accident.
 
 Layers never replace each other: `live` is what the recognizer heard, `edited` is the person's own fixes, `tidy` is reserved for a cleaned copy later. `t` is the approximate ms offset into the recording where the phrase began (used to jump the audio to that phrase).
 
-**Order of a card.** From version 2026.12.19.2 every recording and photo gets `seq`, a number counting up as things are added, and the card reads in that order: each recording followed by its own words, photos where they were taken. Taking a photo while talking ends the recording first, so nothing is ever placed inside a recording by timing. Cards made earlier have no `seq` and keep their old layout (photos taken while talking placed by `rec`/`t`, other photos above the words).
+**Photos and videos.** `photos` holds pictures and short videos, told apart by `mime` (`image/…` or `video/…`). From 2026.12.20.9 every new photo (camera, library or shared in) is redrawn at most 2048 px on its longest side as JPEG (quality 0.85), which also drops what the file carried inside, such as location. A video is kept exactly as picked, only if it is at most 60 s and 100 MB and the phone can play it; otherwise it is left out and the app says which one and why. In Drive and exports a video is named "video N" and linked with its length; only photos get "read the words".
+
+**Order of a card.** From version 2026.12.19.2 every recording and photo gets `seq` (and from 2026.12.20.5 every written section), a number counting up as things are added, and the card reads in that order: each recording followed by its own words, photos where they were taken. Taking a photo while talking ends the recording first, so nothing is ever placed inside a recording by timing. Cards made earlier have no `seq` and keep their old layout (photos taken while talking placed by `rec`/`t`, other photos above the words); written sections added to them later follow the rest.
+
+**Shared in from another app** (Android, once Nowness is on the home screen). Each share becomes one new card; nothing in two different shares is ever paired. Photos and videos go in as with "from library" (sorted by when they were taken); then each audio file as one clip, kept exactly as it came (Omi's "Share Audio" sends a WAV or MP3), in the order shared, refused only if this phone's player cannot read its length; then each plain-text file as one written section, its words exactly as in the file (Omi's transcript export is a `.txt` file); then the shared text, then the shared link if the text does not already hold it. The shared title is used only when nothing else came with the share (apps send it as the subject of a file or link). The rules are in `js/media.js` (`shareParts`).
+
+**Clips from MyOmi** (`myomi/`, same site) come through the same inbox but bring their recorded time and words: `startedAt` is set, and the words go into `transcript.live` with `source: "whisper"`. The inbox entry carries the new card's id and is removed only once that card is kept (`clipParts`).

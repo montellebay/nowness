@@ -1,0 +1,172 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Nowness · microphone test</title>
+<style>
+  body { font: 16px/1.45 -apple-system, system-ui, sans-serif; margin: 0; padding: 20px 18px 60px; background: #f4f1ea; color: #1f2c44; }
+  h1 { font-size: 22px; margin: 0 0 6px; }
+  p { margin: 6px 0; }
+  .small { font-size: 14px; color: #55607a; }
+  fieldset { border: 1px solid #ccc6b8; border-radius: 12px; margin: 14px 0; padding: 8px 12px; }
+  label { display: block; padding: 8px 0; }
+  button { font: inherit; padding: 12px 20px; border-radius: 999px; border: 1px solid #1f2c44; background: #fff; color: #1f2c44; margin: 4px 8px 4px 0; }
+  button.go { background: #2f4a3a; color: #fff; border-color: #2f4a3a; }
+  button:disabled { opacity: .4; }
+  #runs { margin: 14px 0; padding: 0; list-style: none; }
+  #runs li { padding: 8px 10px; border-radius: 10px; margin: 6px 0; background: #fff; font-size: 14px; }
+  #runs li.ok { border-left: 6px solid #3d8b55; }
+  #runs li.bad { border-left: 6px solid #c0392b; }
+  #now { font-size: 14px; min-height: 1.4em; }
+  a { color: inherit; }
+</style>
+</head>
+<body>
+<h1>microphone test</h1>
+<p class="small">Checks whether live words keeps working after the first time (an iPhone bug in iOS 27 stops it, and silences the microphone, after one use). Close Nowness fully and reopen it before each test. For each test, tap start, say a few words, tap stop, and do that 3 times. Then send the results. Nothing you say is kept or sent, only whether sound and words arrived.</p>
+
+<fieldset id="modes">
+  <label><input type="radio" name="mode" value="words" checked> A · live words only</label>
+  <label><input type="radio" name="mode" value="app"> B · as the app does: recording + live words</label>
+</fieldset>
+
+<button id="start" class="go">start</button><button id="stop" disabled>stop</button>
+<p id="now" role="status"></p>
+<ol id="runs"></ol>
+<button id="send">send the results</button><button id="clear">clear the results</button>
+<p id="sent" class="small" role="status"></p>
+<p class="small"><a href="./">back to Nowness</a></p>
+
+<script type="module">
+import { VERSION } from './js/version.js';
+import { API } from './js/drive/auth.js';
+const $ = id => document.getElementById(id);
+const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+
+// Results are kept on the phone across app openings (each test needs a fresh opening), until sent or cleared.
+const KEY = 'nowness.mictest';
+let lines = [];
+try { lines = JSON.parse(localStorage.getItem(KEY) || '[]'); } catch {}
+if (!Array.isArray(lines)) lines = [];
+const keep = () => { try { localStorage.setItem(KEY, JSON.stringify(lines.slice(-600))); } catch {} };
+addEventListener('pagehide', keep);
+for (const l of lines) if (l.startsWith('  = ')) { const li = document.createElement('li'); li.textContent = l.slice(4) + ' (earlier opening)'; $('runs').append(li); }
+
+const t0 = performance.now();
+const log = s => { lines.push(`+${Math.round(performance.now() - t0)}ms ${s}`); keep(); };
+const standalone = window.matchMedia?.('(display-mode: standalone)').matches || navigator.standalone === true;
+lines.push(`=== microphone test · version ${VERSION} · ${standalone ? 'home screen' : 'browser tab'}`, `    ${navigator.userAgent}`);
+keep();
+
+let mic = null;     // test B keeps one microphone open between runs, as the app does
+let run = null, count = 0;
+const player = new Audio();   // test B puts each recording in a player afterwards, as the app does
+const pickMime = () => ['audio/webm;codecs=opus', 'audio/mp4', 'audio/webm'].find(m => window.MediaRecorder?.isTypeSupported?.(m)) || '';
+
+$('start').onclick = async () => {
+  const mode = document.querySelector('input[name=mode]:checked').value;
+  const record = mode === 'app';
+  count += 1;
+  const r = run = { n: count, mode, record, peak: 0, bytes: 0, results: 0, errors: [], chunks: [] };
+  $('start').disabled = true; $('stop').disabled = false; $('modes').disabled = true;
+  lines.push(`— run ${r.n} · test ${mode === 'app' ? 'B' : 'A'}`);
+  $('now').textContent = 'listening…';
+  try {
+    if (record) {
+      player.pause(); player.removeAttribute('src');
+      if (mic && mic.getAudioTracks().every(t => t.readyState === 'live')) log('using the microphone already open');
+      else {
+        mic = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
+        log('microphone given');
+      }
+      const tr = mic.getAudioTracks()[0];
+      log(`track state=${tr.readyState} muted=${tr.muted}`);
+      tr.onmute = () => log('track muted');
+      try {
+        r.ctx = new (window.AudioContext || window.webkitAudioContext)();
+        const an = r.ctx.createAnalyser(); an.fftSize = 512;
+        r.ctx.createMediaStreamSource(mic).connect(an);
+        const buf = new Uint8Array(512);
+        const tick = () => {
+          an.getByteTimeDomainData(buf);
+          let s = 0; for (const v of buf) s += ((v - 128) / 128) ** 2;
+          r.peak = Math.max(r.peak, Math.min(1, Math.sqrt(s / buf.length) * 4));
+          $('now').textContent = `listening… level ${r.peak.toFixed(2)}`;
+          r.raf = requestAnimationFrame(tick);
+        };
+        tick();
+      } catch (e) { log(`no level: ${e?.name}`); }
+      const mime = pickMime();
+      r.rec = new MediaRecorder(mic, mime ? { mimeType: mime } : undefined);
+      r.rec.ondataavailable = e => { r.bytes += e.data.size; r.chunks.push(e.data); };
+      r.rec.start(1000);
+      log(`recorder started (${r.rec.mimeType})`);
+      try { r.lock = await navigator.wakeLock?.request('screen'); } catch {}
+    }
+    if (SR) {
+      const s = r.sr = new SR();
+      s.lang = 'en-US'; s.continuous = true; s.interimResults = true;
+      s.onresult = () => { if (!r.results++) log('live words: first words'); };
+      s.onerror = e => { r.errors.push(e.error); log(`live words: error ${e.error}${e.message ? ' · ' + e.message : ''}`); };
+      s.onend = () => log('live words: ended');
+      s.start();
+      log('live words: started');
+    } else log('live words: not in this browser');
+  } catch (e) {
+    log(`failed: ${e?.name} ${e?.message || ''}`);
+    r.failed = `${e?.name}`;
+    await stop();
+  }
+};
+
+async function stop() {
+  const r = run;
+  if (!r) return;
+  run = null;
+  cancelAnimationFrame(r.raf);
+  r.lock?.release?.().catch(() => {});
+  r.ctx?.close().catch(() => {});
+  if (r.sr) { try { r.sr.stop(); } catch {} await new Promise(res => { const t = setTimeout(res, 1500); r.sr.addEventListener('end', () => { clearTimeout(t); res(); }, { once: true }); }); }
+  if (r.rec && r.rec.state !== 'inactive') await new Promise(res => { r.rec.onstop = res; r.rec.stop(); });
+  if (r.record && r.chunks.length) {
+    if (player.src) URL.revokeObjectURL(player.src);
+    player.src = URL.createObjectURL(new Blob(r.chunks, { type: r.rec.mimeType }));
+    player.load();
+  }
+  const soundOk = !r.record || (r.peak > 0.02 && r.bytes > 1000);
+  const wordsOk = r.results > 0;
+  const summary = `run ${r.n} · test ${r.mode === 'app' ? 'B' : 'A'}: ${r.failed ? 'could not start (' + r.failed + ')' : [r.record && `sound ${r.peak.toFixed(2)}, ${r.bytes} bytes`, `words ${r.results}${r.errors.length ? ' (' + r.errors.join(', ') + ')' : ''}`].filter(Boolean).join(' · ')}`;
+  lines.push(`  = ${summary}`);
+  keep();
+  const li = document.createElement('li');
+  li.className = !r.failed && soundOk && wordsOk ? 'ok' : 'bad';
+  li.textContent = summary;
+  $('runs').append(li);
+  $('now').textContent = '';
+  $('start').disabled = false; $('stop').disabled = true; $('modes').disabled = false;
+}
+$('stop').onclick = stop;
+
+$('clear').onclick = () => { lines = []; keep(); $('runs').innerHTML = ''; $('sent').textContent = 'cleared.'; };
+
+$('send').onclick = async () => {
+  $('send').disabled = true;
+  $('sent').textContent = 'sending…';
+  try {
+    const r = await fetch(API + '/reports', {
+      method: 'POST', credentials: 'include', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ note: 'microphone test results', log: lines.join('\n').slice(-48000), version: VERSION }),
+    });
+    const out = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(out.message || `the server answered ${r.status}`);
+    $('sent').textContent = 'sent. thank you.';
+    lines = []; keep(); $('runs').innerHTML = '';
+  } catch (e) {
+    $('sent').textContent = `not sent: ${e?.message || e}`;
+  }
+  $('send').disabled = false;
+};
+</script>
+</body>
+</html>

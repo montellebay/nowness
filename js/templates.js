@@ -10,7 +10,7 @@ const paint = id => ({ art: `art/${id}` });
 
 // The words on the buttons are the same in every vibe, so the controls are easy to follow.
 // Only the title and the prompt under the light change with the vibe.
-export const PLAIN = { listening: 'listening', resting: 'resting', rest: 'rest', keepGoing: 'keep going', photo: 'photo', write: 'write',
+export const PLAIN = { listening: 'listening', resting: 'resting', talk: 'talk', photo: 'photo', write: 'write',
   settle: 'save', letGo: 'delete', settled: 'saved', earlier: 'earlier' };
 // Action words from before they were made plain. A vibe that still carries one of these gets today's word.
 export const OLD_PLAIN = { settle: 'let it settle', letGo: 'let go', settled: 'it has settled' };
@@ -20,7 +20,6 @@ export const TEMPLATES = [
   {
     id: 'sky', name: 'Sky', blurb: 'the light of the hour',
     swatch: ['#7fb2e5', '#d7e9f7'],
-    orb: '<span class="core"></span>',
     title: lightWords, call: lightCall,
     w: PLAIN,
   },
@@ -68,7 +67,9 @@ export const TEMPLATES = [
   },
 ];
 
-export const getTemplate = id => TEMPLATES.find(t => t.id === id) || TEMPLATES[0];
+// The vibe a new phone starts with (Hoshun, 2026-12-20), and the one used when a vibe is missing.
+export const DEFAULT_VIBE = 'shasta';
+export const getTemplate = id => TEMPLATES.find(t => t.id === id) || TEMPLATES.find(t => t.id === DEFAULT_VIBE);
 export const say = (v, d) => typeof v === 'function' ? v(d) : v;
 
 const VARS = ['--top', '--bottom', '--sun', '--glow', '--ink', '--display', '--sans', '--serif', '--display-style', '--display-weight', '--display-scale', '--display-case', '--accent', '--accent-ink', '--kai'];
@@ -89,9 +90,6 @@ export function applyTemplate(t, date = new Date()) {
     document.getElementById('scene').innerHTML = pic
       ? `<div class="paint cover" style="background-image:url('${pic.cover}')"></div><div class="paint card" style="background-image:url('${pic.card}')"></div>`
       : '';
-    const sun = document.getElementById('sun');
-    sun.innerHTML = t.orb || '<span class="core"></span>';
-    sun.classList.remove('art');
     const f = t.font || {};
     if (f.href && !document.querySelector(`link[href="${f.href}"]`)) {
       document.head.append(Object.assign(document.createElement('link'), { rel: 'stylesheet', href: f.href }));
