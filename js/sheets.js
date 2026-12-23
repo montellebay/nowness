@@ -32,6 +32,11 @@ export function openSheet(dlg) {
   if (now.length && !isOpen(now.at(-1))) history.replaceState({ d, sheets: [...now.slice(0, -1), dlg.id] }, '');
   else history.pushState({ d: d + 1, sheets: [...now, dlg.id] }, '');
   dlg.showModal();
+  // The browser puts focus on the first thing that can be tapped, and iPhone draws the focus ring around it. Focus starts on the
+  // sheet's title instead (screen readers read it first); the ring still shows when moving through the sheet with a keyboard.
+  const title = dlg.querySelector('h2');
+  title.tabIndex = -1;
+  title.focus();
 }
 
 // After any step through history: close what the entry no longer lists. True when that was all there was to do.
