@@ -270,7 +270,7 @@ function render() {
   const vids = c.photos.filter(isVideo).length, pics = c.photos.length - vids;
   $('shareAllBtn').hidden = !canShareFiles || !c.photos.length || on;
   $('shareAllBtn').textContent = 'share ' + (vids && pics ? 'photos and videos' : vids ? (vids > 1 ? 'videos' : 'video') : (pics > 1 ? 'photos' : 'photo'));
-  $('readBtn').hidden = !unread || reading;
+  $('readBtn').hidden = !settings.key || !unread || reading;   // offered only once a Claude API key is filled in
   $('readBtn').textContent = unread > 1 ? `read the words in ${unread} photos` : 'read the words in the photo';
 
   // The bar: photo · talk · write. While talking: photo · "listening" (not a button) · the square that ends this clip.
@@ -563,7 +563,7 @@ async function showPhoto(id) {
   $('lbSeen').textContent = shown.seen ? (shown.seen.text || 'no words were found in this photo') : '';
   $('lbSeen').hidden = !shown.seen;
   $('lbRead').textContent = shown.seen ? 'read again' : 'read the words';
-  $('lbRead').hidden = vid;
+  $('lbRead').hidden = vid || !settings.key;
   $('lbForget').hidden = false;
   $('lbShare').hidden = !canShareFiles;
   $('lightbox').showModal();
@@ -608,12 +608,7 @@ $('lbForget').onclick = async () => {
 // Reading the words in photos, only when asked.
 let reading = false;
 async function readPhotos(list) {
-  if (!settings.key) {
-    showNote('add your Claude API key in settings to read photos.', 6000);
-    $('settingsBtn').click();
-    return;
-  }
-  if (reading || !list.length) return;
+  if (!settings.key || reading || !list.length) return;
   reading = true;
   const c = card;
   let found = 0, done = 0;
@@ -1076,6 +1071,7 @@ $('settings').addEventListener('close', () => {
   settings.keepAudio = $('optKeepAudio').value;
   saveSettings();
   renderLang();
+  render();   // the photo reading link comes and goes with the API key
 });
 // Export (settings → export) lives in js/export/: a zip of cards to use elsewhere. Nothing is ever read back from it.
 initExport({ busy: () => !!listening || stopping });

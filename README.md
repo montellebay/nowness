@@ -10,7 +10,7 @@ It is a static web app (no build step, no server). Data stays on the phone in In
 - **Live words** via the phone's own speech service (Web Speech API). Best effort: if the phone can't do it, the recording still happens. Your raw audio is always kept.
 - **Continue from a card.** A sealed card has "new from here": a new card that points back to it and holds only what is new. While you build it, the earlier cards in the chain sit above it, dimmed, to scroll back through.
 - **Photos like a blog post.** "photo" opens a camera inside the app. Mid-talk, a photo ends the clip first and the photo lands below it; talking starts again only when you tap "talk".
-- **Read the words in a photo** (optional): with your Claude API key in settings → advanced, "read the words" on a card or a photo asks Claude to write out the text it sees (中文 and English). Only on request; the words are kept beside the photo as their own layer.
+- **Read the words in a photo** (optional): with your Claude API key in settings → advanced, "read the words" on a card or a photo asks Claude to write out the text it sees (中文 and English). Without a key it is not shown. Only on request; the words are kept beside the photo as their own layer.
 - **Speaking languages**: pick the languages you speak in settings; a "speaking in" row above the talk button chooses which one the live words listen for (for example English and 中文), even mid-talk. The app itself stays in English.
 - **On the card**: tap a phrase to hear it from there, "edit" to type or correct the words, annotation, "delete".
 - **Afterglow**: a hidden-by-default note on each card for `#tags`, a focus, or notes from you or an AI agent (stored as `margin`).
