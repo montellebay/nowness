@@ -34,6 +34,9 @@
   <label><input type="radio" name="mode" value="5"> 5 · live words only, no recording</label>
   <label><input type="radio" name="mode" value="6"> 6 · as the app does now: way 4, and each recording is put in a player afterwards</label>
   <label><input type="radio" name="mode" value="7"> 7 · way 6, telling the iPhone first that this page plays and records</label>
+  <label><input type="radio" name="mode" value="8"> 8 · everything the app does: way 6, plus keeping the screen awake, plus handing the microphone to live words</label>
+  <label><input type="radio" name="mode" value="9"> 9 · way 8 without keeping the screen awake</label>
+  <label><input type="radio" name="mode" value="10"> 10 · way 8 without handing the microphone to live words</label>
 </fieldset>
 
 <button id="start" class="go">start</button><button id="stop" disabled>stop</button>
@@ -65,7 +68,12 @@ function pickMime() {
 
 $('start').onclick = async () => {
   const mode = Number(document.querySelector('input[name=mode]:checked').value);
-  const record = mode !== 5, words = [2, 4, 5, 6, 7].includes(mode), keep = [3, 4, 6, 7].includes(mode);
+  const record = mode !== 5, words = [2, 4, 5, 6, 7, 8, 9, 10].includes(mode), keep = [3, 4, 6, 7, 8, 9, 10].includes(mode);
+  const awake = mode === 8 || mode === 10, handTrack = mode === 8 || mode === 9;
+  if (mode >= 8) {
+    // As the app does at the start of a talk: the player is paused and emptied.
+    player.pause(); player.removeAttribute('src');
+  }
   if (mode === 7) {
     // Audio Session API (Safari 17+): one audio session for both playing and recording.
     if (navigator.audioSession) { navigator.audioSession.type = 'play-and-record'; }
@@ -112,14 +120,17 @@ $('start').onclick = async () => {
       r.rec.start(1000);
       log(`recorder started (${r.rec.mimeType})`);
     }
+    if (awake) { try { r.lock = await navigator.wakeLock?.request('screen'); log(`screen kept awake: ${!!r.lock}`); } catch (e) { log(`screen wake lock: ${e?.name}`); } }
     if (words && SR) {
       const s = r.sr = new SR();
       s.lang = 'en-US'; s.continuous = true; s.interimResults = true;
       s.onresult = () => { if (!r.results++) log('live words: first words'); };
       s.onerror = e => { r.errors.push(e.error); log(`live words: error ${e.error}${e.message ? ' · ' + e.message : ''}`); };
       s.onend = () => log('live words: ended');
-      s.start();
-      log('live words: started');
+      if (handTrack) {
+        const track = r.stream?.getAudioTracks()[0];
+        try { s.start(track); log('live words: started with the microphone handed over'); } catch (e) { log(`live words: start(track) threw ${e?.name}, plain start`); s.start(); }
+      } else { s.start(); log('live words: started'); }
     }
   } catch (e) {
     log(`failed: ${e?.name} ${e?.message || ''}`);
@@ -133,11 +144,12 @@ async function stop() {
   if (!r) return;
   run = null;
   cancelAnimationFrame(r.raf);
+  r.lock?.release?.().catch(() => {});
   r.ctx?.close().catch(() => {});
   if (r.sr) { try { r.sr.stop(); } catch {} await new Promise(res => { const t = setTimeout(res, 1500); r.sr.addEventListener('end', () => { clearTimeout(t); res(); }, { once: true }); }); }
   if (r.rec && r.rec.state !== 'inactive') await new Promise(res => { r.rec.onstop = res; r.rec.stop(); });
   if (r.stream && r.stream !== kept) r.stream.getTracks().forEach(t => t.stop());
-  if ((r.mode === 6 || r.mode === 7) && r.chunks?.length) {
+  if (r.mode >= 6 && r.chunks?.length) {
     // As the app does after a talk: the recording goes into a player, ready to play.
     if (player.src) URL.revokeObjectURL(player.src);
     player.src = URL.createObjectURL(new Blob(r.chunks, { type: r.rec.mimeType }));
