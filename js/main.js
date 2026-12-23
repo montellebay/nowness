@@ -1094,20 +1094,22 @@ function vibesInOrder() {
   const order = settings.vibeOrder || [], all = [...customs, ...TEMPLATES];
   return [...customs.filter(t => !order.includes(t.id)), ...order.map(id => all.find(t => t.id === id)).filter(Boolean), ...TEMPLATES.filter(t => !order.includes(t.id))];
 }
-// "edit list": simpler rows, each with a grip to move it. Your own also have edit and delete.
+// "edit list": simpler rows, each with a grip to move it. Your own also have delete.
 let arranging = false;
 let removing = null;   // the vibe whose delete was tapped: { id, everywhere, busy, said }, until deleted or kept
 const icon = d => `<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${d}"/></svg>`;   // drawn like the search icon
 const PENCIL = icon('M4 20l1-4L16.5 4.5a2.1 2.1 0 0 1 3 3L8 19zM14.5 6.5l3 3'), BIN = icon('M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13M10.5 11v5M13.5 11v5'), GRIP = icon('M5 9h14M5 15h14');
 function editRow(t) {
   const name = esc(t.name), head = `<div class="tpl mover" data-move="${esc(t.id)}">${thumb(t)}`;
-  if (removing?.id !== t.id) return `${head}<b>${name}</b><span class="acts">${customs.includes(t) ? `<button type="button" class="iconbtn" data-edit="${esc(t.id)}" aria-label="edit ${name}">${PENCIL}</button><button type="button" class="iconbtn" data-delete="${esc(t.id)}" aria-label="delete ${name}">${BIN}</button>` : ''}<button type="button" class="iconbtn grip" aria-label="move ${name}: drag, or use the up and down keys">${GRIP}</button></span></div>`;
+  if (removing?.id !== t.id) return `${head}<b>${name}</b><span class="acts">${customs.includes(t) ? `<button type="button" class="iconbtn" data-delete="${esc(t.id)}" aria-label="delete ${name}">${BIN}</button>` : ''}<button type="button" class="iconbtn grip" aria-label="move ${name}: drag, or use the up and down keys">${GRIP}</button></span></div>`;
   const off = removing.busy ? 'disabled' : '';
   return `${head.replace('tpl mover', 'tpl mover asking')}<b>delete “${name}”?</b>${isLive(shareOf(t.id)) ? `<label class="small under"><input type="checkbox" id="rmAll" ${removing.everywhere ? 'checked' : ''} ${off}> also from the community</label>` : ''}${removing.said ? `<span class="small under" role="status">${esc(removing.said)}</span>` : ''}
     <span class="under"><button type="button" class="pill strong" data-remove="yes" ${off}>delete</button><button type="button" class="pill" data-remove="no" ${off}>keep</button></span></div>`;
 }
+// Your own have a pencil right in the list: one tap to change that vibe.
+const listRow = t => customs.includes(t) ? `<div class="tplmine">${tplButton(t)}<button type="button" class="iconbtn" data-edit="${esc(t.id)}" aria-label="edit ${esc(t.name)}">${PENCIL}</button></div>` : tplButton(t);
 function renderTemplates() {
-  $('tplList').innerHTML = vibesInOrder().map(arranging ? editRow : tplButton).join('');
+  $('tplList').innerHTML = vibesInOrder().map(arranging ? editRow : listRow).join('');
   $('tplList').classList.toggle('arranging', arranging);
   for (const id of ['tplMore', 'tplArrange', 'tplIntro']) $(id).hidden = arranging;
   for (const id of ['tplArranged', 'tplHow']) $(id).hidden = !arranging;

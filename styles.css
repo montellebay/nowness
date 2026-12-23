@@ -409,6 +409,9 @@ html[data-custom='1'] .pill.strong { background: var(--accent); border-color: va
 html[data-lightcover='1'] body.blank .when h1, html[data-lightcover='1'] body.blank .hint { color: #fff8ee; text-shadow: 0 1px 10px #0009, 0 0 3px #0007; }
 html[data-lightcover='1'] body.blank { --band: #000a; }
 html[data-lightcover='1'] body.blank .foot .link { color: #fff8ee; }
+.tplmine { position: relative; display: grid; }
+.tplmine .tpl { padding-right: 52px; }
+.tplmine .iconbtn { position: absolute; right: 4px; top: calc(50% - 22px); }
 /* "edit list": simple rows, all one height. The icons keep their place; a long name takes two lines, then ends in "…". */
 .tpl.mover { grid-template-columns: 40px minmax(0, 1fr) auto; column-gap: 12px; min-height: 58px; padding: 6px 4px 6px 8px; }
 .tpl.mover .thumb { grid-row: 1; width: 40px; height: 40px; border-radius: 10px; }

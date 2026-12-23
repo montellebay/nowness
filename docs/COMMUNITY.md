@@ -13,7 +13,7 @@ vibes → **make your own**. The editor is the cover itself, a little smaller, w
 
 Pictures go through **crop and soften**: drag to move, pinch to zoom, then light, colour, warmth, fade (toward paper, mist or dusk) and soften. The original (resized to 2400 px) is kept so the crop can be changed later; the finished 768×1376 pictures are what the app shows.
 
-The vibes list holds your own and the built-in ones together. **edit list** gives every vibe a grip to drag it into any order, and your own also a pencil (edit) and a bin (delete). The order is kept on this phone; until you arrange it, and for new ones, your own come first. Deleting asks once more; for a shared vibe a ticked box, "also from the community", decides whether the public one goes too.
+The vibes list holds your own and the built-in ones together. Your own have a pencil that opens the editor. **edit list** gives every vibe a grip to drag it into any order, and your own also a bin to delete it. The order is kept on this phone; until you arrange it, and for new ones, your own come first. Deleting asks once more; for a shared vibe a ticked box, "also from the community", decides whether the public one goes too.
 
 Everything is stored on the phone in IndexedDB (store `vibes`), so it works offline.
 
