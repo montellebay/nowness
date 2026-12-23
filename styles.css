@@ -409,15 +409,19 @@ html[data-custom='1'] .pill.strong { background: var(--accent); border-color: va
 html[data-lightcover='1'] body.blank .when h1, html[data-lightcover='1'] body.blank .hint { color: #fff8ee; text-shadow: 0 1px 10px #0009, 0 0 3px #0007; }
 html[data-lightcover='1'] body.blank { --band: #000a; }
 html[data-lightcover='1'] body.blank .foot .link { color: #fff8ee; }
-.tpl.mover { grid-template-columns: 40px minmax(0, 1fr) auto; gap: 0 12px; min-height: 58px; padding: 4px 4px 4px 8px; }
-.tpl.mover .thumb { grid-row: 1; width: 40px; height: 40px; border-radius: 10px; }
-.tpl.mover b { align-self: center; overflow-wrap: anywhere; line-height: 1.25; }
-.tpl.mover .acts { display: flex; align-items: center; }
-.tpl.mover .under { grid-column: 2 / -1; padding: 2px 8px 8px 0; display: flex; align-items: center; gap: 8px; }
-.under input { width: 20px; height: 20px; accent-color: var(--ink); }
+/* "edit list": the same rows with the app's own icon buttons at the end. */
+.tpl.mover { grid-template-columns: 56px minmax(0, 1fr) auto; padding-right: 4px; }
+.tpl.mover b { line-height: 1.25; }
+.tpl.mover b:not(:has(+ .small)) { grid-row: 1 / 3; align-self: center; }
+.tpl.mover .acts { grid-row: 1 / 3; grid-column: 3; display: flex; }
+.tpl.mover .iconbtn { width: 36px; }
+.tpl.mover.asking { align-items: start; }
+.tpl.mover.asking b { grid-row: auto; grid-column: 2 / -1; padding: 8px 8px 0 0; }
+.tpl.mover .under { grid-column: 2 / -1; padding: 6px 8px 0 0; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.under input { width: 22px; height: 22px; accent-color: var(--ink); }
+@media (max-width: 389px) { .tpl.mover { grid-template-columns: 40px minmax(0, 1fr) auto; column-gap: 8px; } .tpl.mover .thumb { width: 40px; height: 40px; border-radius: 10px; } }
+@media (max-width: 359px) { .tpl.mover b { font-size: 14px; } .tpl.mover .iconbtn { width: 30px; } .tpl.mover .pill { padding: 10px 14px; } }
 .tpl.mover.held { border-color: var(--ink); background: var(--veil); }
-.ic { width: 44px; height: 48px; border: 0; background: none; padding: 11px 10px; color: var(--soft); }
-.ic svg { display: block; width: 24px; height: 24px; }
 .grip { touch-action: none; cursor: grab; }
 .arranging { user-select: none; -webkit-user-select: none; }
 .tplhead { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
