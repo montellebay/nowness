@@ -36,6 +36,9 @@ function pickMime() {
 // (bug report r_2shv66ez62cjzivzc3ru: every talk after the first had level 0 and a 5-byte recording).
 // So the microphone is asked for once and kept between talks; each talk gets its own recorder on it.
 // It is let go when the app goes to the background (releaseMic), and asked for again at the next talk.
+// Only while live words runs: on iOS 27.2 with live words off (report r_ej565myargg3u1hom42p), the kept microphone
+// gave silence on every second talk, while a fresh one worked each time. So a talk without live words lets the
+// microphone go when it ends, and the next talk asks for a new one.
 let mic = null;
 const usable = s => s && s.getAudioTracks().length > 0 && s.getAudioTracks().every(t => t.readyState === 'live' && !t.muted);
 async function getMic() {
@@ -148,7 +151,8 @@ export class Listening {
     return new Promise(resolve => {
       this.rec.onstop = async () => {
         log(`recorder stopped: ${this.chunks.length} pieces, ${this.bytes || 0} bytes`);
-        // The microphone itself stays open for the next talk (see getMic).
+        // With live words, the microphone stays open for the next talk; without, it is let go (see getMic).
+        if (!(this.liveWords && liveWordsSupported)) releaseMic();
         const blob = new Blob(this.chunks, { type: this.mime });
         await settled;
         log(`talk put away: ${this.words.length} phrases heard`);
