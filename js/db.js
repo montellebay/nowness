@@ -18,9 +18,8 @@ function open() {
       if (!db.objectStoreNames.contains('audio')) db.createObjectStore('audio', { keyPath: 'id' });
       if (!db.objectStoreNames.contains('photos')) db.createObjectStore('photos', { keyPath: 'id' });
       if (!db.objectStoreNames.contains('vibes')) db.createObjectStore('vibes', { keyPath: 'id' });   // vibes people make themselves
-      if (!db.objectStoreNames.contains('deleted')) db.createObjectStore('deleted', { keyPath: 'id' });   // a small record of each deleted card, so an old backup cannot bring it back
-      if (!db.objectStoreNames.contains('packs')) db.createObjectStore('packs', { keyPath: 'id' });   // no longer used (manual backups, until 2026.12.20)
-      if (!db.objectStoreNames.contains('undo')) db.createObjectStore('undo', { keyPath: 'id' });     // no longer used (restore undo, until 2026.12.20)
+      if (!db.objectStoreNames.contains('deleted')) db.createObjectStore('deleted', { keyPath: 'id' });   // a small record of each deleted card, so another phone cannot bring it back
+      // Phones from before 2026.12.20.3 also have 'packs' and 'undo' (manual backups, now gone). Nothing reads them.
     };
     req.onsuccess = () => resolve(req.result);
     req.onerror = () => reject(req.error);
@@ -58,7 +57,7 @@ export function deviceId() {
   return device;
 }
 
-export const quietSince = c => c.touchedAt || c.updatedAt || c.createdAt;
+const quietSince = c => c.touchedAt || c.updatedAt || c.createdAt;
 
 export function newCard() {
   const now = Date.now();
@@ -69,15 +68,14 @@ export function newCard() {
     updatedAt: now,
     touchedAt: now,          // when the card's own content last changed (annotation edits don't count)
     margin: '',              // the annotation: tags, focus, processing hints. Text only.
-    recordings: [],          // [{id, seq, mime, startedAt, duration, marks:[ms], lang}]; raw audio lives in the audio store
+    recordings: [],          // [{id, seq, mime, startedAt, duration, lang}]; raw audio lives in the audio store
     photos: [],              // [{id, seq, mime, takenAt, width, height}]; seq is its place in the card, shared with recordings (older cards: rec/t instead)
     transcript: {
       live: [],              // raw words as heard live: [{rec, t, text, source}]
       edited: null,          // the person's own fixes: same shape as live, or null if untouched
       tidy: null,            // {text, model, at}: optional AI tidy layer, never replaces the others
     },
-    retranscribe: false,     // no longer set by the app; kept so older cards read the same
-    text: '',                // typed main content, if any
+    text: '',                // typed words above the rest, on older cards; written sections are in `writings`
   };
 }
 

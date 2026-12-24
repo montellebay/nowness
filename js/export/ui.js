@@ -1,14 +1,13 @@
 // Settings → export: pick the days, make the zip, then save it (the share sheet, or a download where there is none).
 // Saving is its own tap because phones only open the share sheet straight from a tap, not after a long wait.
 import * as db from '../db.js';
-import { dayOf } from '../format.js';
+import { dayOf, hasContent } from '../format.js';
 import { buildExport, estimate } from './build.js';
 
 const $ = id => document.getElementById(id);
 const BIG = 400e6;   // above this, share sheets start to fail
 const size = b => b < 1e5 ? 'under 0.1 MB' : b < 1e7 ? (b / 1e6).toFixed(1) + ' MB' : Math.round(b / 1e6) + ' MB';
 const plural = (n, one, many = one + 's') => `${n} ${n === 1 ? one : many}`;
-const hasContent = c => !!(c.text?.trim() || c.recordings?.length || c.photos?.length || c.margin?.trim() || c.writings?.some(w => w.text?.trim()));
 
 let hooks = { busy: () => false }, made = null;
 

@@ -139,7 +139,7 @@ export function shareParts(share) {
 export const isClip = share => typeof share?.clip?.id === 'string' && share.files?.length === 1 && isAudio(share.files[0]);
 export function clipParts({ at, files: [f], clip }, { rec, seq, duration }) {
   return {
-    recording: { id: rec, seq, mime: f.type, startedAt: clip.startedAt || null, sharedAt: at, duration, marks: [], lang: clip.phrases[0]?.lang || null, from: 'shared', name: f.name || '' },
+    recording: { id: rec, seq, mime: f.type, startedAt: clip.startedAt || null, sharedAt: at, duration, lang: clip.phrases[0]?.lang || null, from: 'shared', name: f.name || '' },
     phrases: clip.phrases.map(p => ({ rec, t: p.t, text: p.text, lang: p.lang, source: 'whisper' })),
   };
 }

@@ -15,16 +15,15 @@ const MONTH = '2026-12';
 const md5 = async blob => createHash('md5').update(Buffer.from(await blob.arrayBuffer())).digest('hex');
 
 class FakeDrive {
-  constructor() { this.files = new Map(); this.n = 0; this.calls = { create: 0, update: 0, rename: 0, read: 0, trash: 0, remove: 0 }; this.oldFolder = null; }
+  constructor() { this.files = new Map(); this.n = 0; this.calls = { create: 0, update: 0, rename: 0, read: 0, trash: 0, remove: 0 }; }
   async shape(f) { return { id: f.id, name: f.name, props: { ...f.props }, type: f.type, size: String(f.blob.size), md5: f.md5, created: f.created }; }
-  // Hidden files have the path 'hidden'; as in Drive, a kind kept hidden is listed apart from the same kind in the person's Drive.
+  // Hidden files have the path 'hidden'; as in Drive, each kind is listed only from where it is kept.
   async list() {
-    const out = { ...Object.fromEntries([...SHOWN, ...HIDDEN].map(k => [k, []])), old: Object.fromEntries(HIDDEN.map(k => [k, []])) };
+    const out = Object.fromEntries([...SHOWN, ...HIDDEN].map(k => [k, []]));
     for (const f of this.files.values()) {
       if (f.trashed) continue;
       const k = f.props.nowness, hidden = f.path === 'hidden';
-      if (SHOWN.includes(k) && !hidden) out[k].push(await this.shape(f));
-      else if (HIDDEN.includes(k)) (hidden ? out : out.old)[k].push(await this.shape(f));
+      if ((hidden ? HIDDEN : SHOWN).includes(k)) out[k].push(await this.shape(f));
     }
     return out;
   }
@@ -39,7 +38,6 @@ class FakeDrive {
   }
   async createHidden(name, body, type, props) { return this.create('hidden', name, body, type, props); }
   async remove(id) { this.calls.remove++; if (this.files.get(id).path !== 'hidden') throw new Error('remove is only for hidden files'); this.files.delete(id); }
-  async markOldFolder() { if (this.oldFolder === 'moved') return false; this.oldFolder = 'moved'; return true; }
   async update(id, { name, body, type, props }) {
     this.calls.update++;
     const f = this.files.get(id);
@@ -480,61 +478,6 @@ test('free up space: counted first, then recordings leave Drive and every phone,
   const nc = await sync(drive, c);
   assert.equal(nc.freed, 1); assert.equal(nc.mediaUp, 0);
   assert.equal(drive.live('media').length, 2);
-});
-
-test('data files kept in the person\'s Drive by the earlier version move to the hidden folder; the old ones go to the trash', async () => {
-  const drive = new FakeDrive(), a = new Phone('aaaa'), b = new Phone('bbbb');
-  a.add('c1', T0, { text: 'kept before', photo: 'pic' });
-  a.add('c2', T0 + 1, { text: 'deleted before' });
-  await sync(drive, a);
-  // Make Drive look as the earlier version left it: data files in Nowness/app data/…, nothing hidden.
-  for (const f of drive.files.values()) if (f.path === 'hidden') f.path = f.props.nowness === 'card' ? `data/${MONTH}` : `data/${f.props.nowness}`;
-  a.remove('c2', T0 + 5);
-  await sync(drive, a);
-  // c2 deleted on a: its old data file goes to the trash, a hidden record goes up.
-  assert.deepEqual(drive.live('deleted').map(f => f.path), ['hidden']);
-  assert.deepEqual(drive.live('card').map(f => [f.props.card, f.path]), [['c1', 'hidden']]);
-  const trashed = [...drive.files.values()].filter(f => f.trashed && f.path.startsWith('data/'));
-  assert.equal(trashed.length, 2);
-  assert.equal(drive.oldFolder, 'moved');
-  // A second phone sees only the hidden files and gets everything.
-  await sync(drive, b);
-  assert.equal(b.cardMap.get('c1').text, 'kept before');
-  assert.ok(b.mediaMap.get('c1p')?.blob);
-  assert.ok(!b.cardMap.has('c2'));
-  drive.reset();
-  await both(drive, a, b);
-  assert.deepEqual(drive.calls, { create: 0, update: 0, rename: 0, read: 0, trash: 0, remove: 0 });
-});
-
-test('an old data file another phone wrote is brought in before it moves', async () => {
-  const drive = new FakeDrive(), a = new Phone('aaaa'), b = new Phone('bbbb');
-  a.add('c1', T0, { text: 'first words' });
-  await both(drive, a, b);
-  // b, still on the earlier version, changed the card and wrote its data file in the person's Drive.
-  b.change('c1', c => { c.text = 'changed on b'; });
-  for (const f of drive.files.values()) if (f.path === 'hidden') drive.files.delete(f.id);
-  const copy = { format: FORMAT, ...b.cardMap.get('c1') }; delete copy.updatedAt;
-  await drive.create(`data/${MONTH}`, 'c1.json', JSON.stringify(copy), 'application/json', { nowness: 'card', card: 'c1', sha: 'b' });
-  await sync(drive, a);
-  assert.equal(a.cardMap.get('c1').text, 'changed on b');
-  assert.deepEqual(drive.live('card').map(f => f.path), ['hidden']);
-  assert.match(await drive.text('print', 'c1'), /changed on b/);
-});
-
-test('an old data file of the card on screen waits until it is put away', async () => {
-  const drive = new FakeDrive(), a = new Phone('aaaa'), b = new Phone('bbbb');
-  b.add('c1', T0, { text: 'from b' });
-  await sync(drive, b);
-  for (const f of drive.files.values()) if (f.path === 'hidden') f.path = `data/${MONTH}`;
-  await sync(drive, a, { skip: id => id === 'c1' });
-  assert.ok(!a.cardMap.has('c1'));
-  assert.deepEqual(drive.live('card').map(f => f.path), [`data/${MONTH}`]);
-  assert.equal(drive.oldFolder, null);
-  await sync(drive, a);
-  assert.equal(a.cardMap.get('c1').text, 'from b');
-  assert.deepEqual(drive.live('card').map(f => f.path), ['hidden']);
-  assert.equal(drive.oldFolder, 'moved');
 });
 
 test('the card on screen: its data goes to the hidden folder, but its card file waits until it is put away', async () => {

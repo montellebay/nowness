@@ -12,6 +12,10 @@ export const isVideoMime = mime => /^video\//i.test(String(mime || ''));
 // What a picture item is called in file names and card files: 'photo' or 'video'.
 export const picKind = m => isVideoMime(m?.mime) ? 'video' : 'photo';
 export const extOf = mime => EXT[String(mime || '').split(';')[0].trim().toLowerCase()] || 'bin';
+// Is anything in this card? A card with nothing in it is not kept, synced or exported.
+export const hasContent = c => !!(c.text?.trim() || c.recordings?.length || c.photos?.length || c.margin?.trim() || c.writings?.some(w => w.text?.trim()));
+// Does the card read in the order things were added (`seq`)? Cards from before 2026.12.19.2 do not carry it, and are laid out by time.
+export const sequenced = c => [...(c.recordings || []), ...(c.photos || [])].every(x => x.seq != null);
 export const safeId = id => typeof id === 'string' && /^[\w-]{1,80}$/.test(id);
 
 // JSON with its keys in order, so the same card always gives the same file and the same fingerprint.
