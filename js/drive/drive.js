@@ -88,8 +88,8 @@ export function googleDrive(token) {
     // Each is { id, name, props, type, size, md5, created }. card, deleted and removed are the hidden ones.
     async list() {
       const out = {};
-      for (const k of SHOWN) out[k] = await find(marked('nowness', k));
-      for (const k of HIDDEN) out[k] = await find(marked('nowness', k), 'appDataFolder');
+      await Promise.all([...SHOWN.map(k => [k, 'drive']), ...HIDDEN.map(k => [k, 'appDataFolder'])]
+        .map(async ([k, space]) => { out[k] = await find(marked('nowness', k), space); }));
       return out;
     },
     // A new file in a folder path (see folder()). Resolves with the file as list() gives it.

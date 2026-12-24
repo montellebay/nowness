@@ -1,5 +1,6 @@
 // Local storage for cards and their raw audio (IndexedDB).
 import { bodyOf, bump } from './versions.js';
+import { stable, hasContent } from './format.js';
 // Nothing here organizes anything: a card is a moment, kept as it was made.
 
 const DB_NAME = 'nowness';
@@ -37,6 +38,18 @@ async function tx(store, mode, fn) {
     t.oncomplete = () => resolve(out);
     t.onerror = () => reject(t.error);
     t.onabort = () => reject(t.error);
+  });
+}
+
+// One step across the cards and the records of deleted cards: both change or neither does, wherever the app is stopped.
+async function cardsAndDeleted(fn) {
+  const db = await open();
+  return new Promise((resolve, reject) => {
+    const t = db.transaction(['cards', 'deleted'], 'readwrite');
+    let out;
+    fn(t.objectStore('cards'), t.objectStore('deleted'), r => { out = r; });
+    t.oncomplete = () => resolve(out);
+    t.onerror = t.onabort = () => reject(t.error);
   });
 }
 
@@ -103,8 +116,10 @@ export const getCard = id => tx('cards', 'readonly', s => req2p(s.get(id)));
 // Delete a card with its audio and photos. A card that was stored leaves a small record behind (its id, no content).
 export const deleteCard = async id => {
   const card = await getCard(id);
-  await tx('cards', 'readwrite', s => s.delete(id));
-  if (card) await tx('deleted', 'readwrite', s => { s.put({ id, at: Date.now(), device: deviceId() }); });
+  await cardsAndDeleted((cards, deleted) => {
+    cards.delete(id);
+    if (card) deleted.put({ id, at: Date.now(), device: deviceId() });
+  });
   if (card) await tx('audio', 'readwrite', s => card.recordings.forEach(r => s.delete(r.id)));
   if (card?.photos) await tx('photos', 'readwrite', s => card.photos.forEach(p => s.delete(p.id)));
 };
@@ -152,15 +167,27 @@ export async function phoneSizes() {
   return out;
 }
 // Sync writes cards exactly as Drive holds them, version and all.
-export const putCardAsIs = card => tx('cards', 'readwrite', s => { s.put(card); });
+// `before` is the card as the sync read it (none: it was not here). If it was changed or deleted on this phone since then,
+// nothing is written and this resolves false.
+export const putCardAsIs = (card, before) => cardsAndDeleted((cards, deleted, done) => {
+  done(false);
+  deleted.get(card.id).onsuccess = e => {
+    if (e.target.result) return;
+    cards.get(card.id).onsuccess = e => {
+      const now = e.target.result;
+      if (before ? !now || stable(now) !== stable(before) : now && hasContent(now)) return;
+      cards.put(card);
+      done(true);
+    };
+  };
+});
 
 export const blobToDataURL = b => new Promise(res => { const f = new FileReader(); f.onload = () => res(f.result); f.readAsDataURL(b); });
 
 // For Drive sync: a card deleted on another phone goes here too, keeping that phone's record of it.
 export async function removeAsRecorded(rec) {
   const card = await getCard(rec.id);
-  await tx('cards', 'readwrite', s => s.delete(rec.id));
-  await tx('deleted', 'readwrite', s => { s.put(rec); });
+  await cardsAndDeleted((cards, deleted) => { cards.delete(rec.id); deleted.put(rec); });
   if (card) await tx('audio', 'readwrite', s => (card.recordings || []).forEach(r => s.delete(r.id)));
   if (card) await tx('photos', 'readwrite', s => (card.photos || []).forEach(p => s.delete(p.id)));
 }
