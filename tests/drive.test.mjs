@@ -7,6 +7,7 @@ import { createHash } from 'node:crypto';
 import { sync, freeUp, FORMAT } from '../js/drive/sync.js';
 import { SHOWN, HIDDEN } from '../js/drive/drive.js';
 import { bump, bodyOf } from '../js/versions.js';
+import { stable, hasContent } from '../js/format.js';
 import { printOf, partsOf } from '../js/drive/print.js';
 
 const DAY = 86400e3;
@@ -97,7 +98,12 @@ class Phone {
   async remember(kind, id, marks) { Object.assign(this.mediaMap.get(id), marks); }
   async removeAsRecorded(rec) { if (this.cardMap.has(rec.id)) this.remove(rec.id, rec.at); this.deletedMap.set(rec.id, rec); }
   get store() { return {
-    putCard: async c => { this.cardMap.set(c.id, structuredClone(c)); },
+    putCard: async (c, before) => {   // as putCardAsIs in js/db.js
+      const now = this.cardMap.get(c.id);
+      if (this.deletedMap.has(c.id) || (before ? !now || stable(now) !== stable(before) : now && hasContent(now))) return false;
+      this.cardMap.set(c.id, structuredClone(c));
+      return true;
+    },
     putMedia: async (kind, id, blob, sha256) => { this.mediaMap.set(id, { blob, sha256 }); },
     deleteMedia: async (kind, id) => { this.mediaMap.delete(id); },
     letGo: async (kind, id, sha256) => { this.mediaMap.set(id, { sha256 }); } }; }
@@ -506,4 +512,85 @@ test('a deleted card: its hidden data file is deleted (it cannot be trashed), it
   assert.ok(drive.files.get(print).trashed);
   assert.equal(drive.calls.remove, 1);
   assert.equal(drive.live('media').length, 0);
+});
+
+// ---------- a sync that is stopped, or overtaken ----------
+// Runs `make` again and again, stopping its sync at the first, second, third… write or download, both just before it happens
+// and just after (done, but the answer never came back). The syncs after that must end where an unbroken one does.
+async function stoppedAnywhere(make) {
+  const shown = (drive, ...phones) => JSON.stringify([
+    [...drive.files.values()].filter(f => !f.trashed).map(f => `${f.props.nowness} ${f.props.card} ${f.props.kind || ''}`).sort(),
+    ...phones.map(p => [...p.cardMap.values()].map(c => [c.id, c.text, ...[...c.recordings, ...c.photos].map(m => !!p.mediaMap.get(m.id)?.blob)].join(' ')).sort())]);
+  const settle = async (drive, a, b) => { for (let i = 0; i < 4; i++) await both(drive, a, b); };
+  const clean = (await make()).slice(0, 3);
+  await settle(...clean);
+  const want = shown(...clean);
+  for (const after of [false, true]) for (let stop = 1; ; stop++) {
+    const [drive, a, b, who] = await make();
+    let n = 0, where = null;
+    const cut = (o, names) => new Proxy(o, { get: (t, k) => typeof t[k] !== 'function' ? t[k] : !names.includes(k) ? t[k].bind(t) : async (...args) => {
+      if (where) throw new Error('stopped');
+      if (++n < stop) return t[k](...args);
+      where = k;
+      if (after) await t[k](...args);
+      throw new Error('stopped');
+    } });
+    const store = cut(who.store, ['putCard', 'putMedia', 'deleteMedia', 'letGo']);
+    const phone = new Proxy(cut(who, ['removeAsRecorded']), { get: (t, k) => k === 'store' ? store : t[k] });
+    await sync(cut(drive, ['create', 'createHidden', 'update', 'rename', 'read', 'trash', 'remove']), phone).catch(e => { if (e.message !== 'stopped') throw e; });
+    if (!where) { assert.ok(stop > 1); break; }
+    await settle(drive, a, b);
+    assert.equal(shown(drive, a, b), want, `stopped ${after ? 'after' : 'before'} step ${stop} (${where})`);
+  }
+}
+const pair = async () => { const drive = new FakeDrive(), a = new Phone('aaaa'), b = new Phone('bbbb'); for (const id of ['x', 'y']) a.add(id, T0, { text: id, audio: 's' + id, photo: 'p' + id }); await both(drive, a, b); return [drive, a, b]; };
+
+test('stopped while passing on deletes and a new card: no file of a deleted card stays in Drive', () => stoppedAnywhere(async () => {
+  const [drive, a, b] = await pair();
+  a.remove('x'); a.remove('y'); a.add('z', T0, { text: 'z', audio: 'sz', photo: 'pz' });
+  return [drive, a, b, a];
+}));
+test('stopped while bringing in a card: its photo and recording come with a later sync', () => stoppedAnywhere(async () => {
+  const drive = new FakeDrive(), a = new Phone('aaaa'), b = new Phone('bbbb');
+  a.add('z', T0, { text: 'z', audio: 'sz', photo: 'pz' });
+  await sync(drive, a);
+  return [drive, a, b, b];
+}));
+test('stopped while a card changed on two phones is sorted out: both versions are kept', () => stoppedAnywhere(async () => {
+  const [drive, a, b] = await pair();
+  b.change('x', c => { c.text = 'bb'; }); a.change('x', c => { c.text = 'aa'; });
+  await sync(drive, a);
+  return [drive, a, b, b];
+}));
+test('stopped while taking in a delete', () => stoppedAnywhere(async () => {
+  const [drive, a, b] = await pair();
+  a.remove('x');
+  await sync(drive, a);
+  return [drive, a, b, b];
+}));
+
+// b's sync is bringing in a's change to x; `meanwhile` happens on b during the download.
+async function overtaken(meanwhile) {
+  const [drive, a, b] = await pair();
+  a.change('x', c => { c.text = 'from a'; });
+  await sync(drive, a);
+  let done = false;
+  const slow = new Proxy(drive, { get: (t, k) => typeof t[k] !== 'function' ? t[k] : k !== 'read' ? t[k].bind(t) : async id => {
+    const r = await t.read(id);
+    if (!done) { done = true; meanwhile(b); }
+    return r;
+  } });
+  await sync(slow, b);
+  assert.ok(done);
+  for (let i = 0; i < 3; i++) await both(drive, b, a);
+  return [drive, a, b];
+}
+test('a card changed while a sync brings in another version of it: both versions are kept', async () => {
+  const [, a, b] = await overtaken(b => b.change('x', c => { c.text = 'typed meanwhile'; }));
+  for (const p of [a, b]) assert.deepEqual([...p.cardMap.values()].map(c => c.text).sort(), ['from a', 'typed meanwhile', 'y']);
+});
+test('a card deleted while a sync brings in another version of it stays deleted', async () => {
+  const [drive, a, b] = await overtaken(b => b.remove('x'));
+  for (const p of [a, b]) assert.deepEqual([...p.cardMap.keys()], ['y']);
+  assert.equal(drive.of('print', 'x').length + drive.of('media', 'x').length + drive.of('card', 'x').length, 0);
 });

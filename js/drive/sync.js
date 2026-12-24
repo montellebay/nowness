@@ -24,6 +24,9 @@
 // The card file (.md) is a print. If someone edits it in Drive (Drive's own fingerprint no longer matches the one the app
 // recorded), the app renames it "… (edited in Drive)", never touches it again, and writes a fresh print.
 //
+// A sync can be stopped anywhere (the app closed, the network gone). Nothing remembers how far it came: the next one compares
+// again and does what is left. So each step is ordered to leave the rest of its work visible.
+//
 // Nothing here touches the browser or the network directly, so the same code runs in tests.
 import { stable, safeId, extOf, marginOf, mergeMargin, picKind, hasContent } from '../format.js';
 import { sha256, fingerprint } from '../zip.js';
@@ -80,7 +83,7 @@ function cardFrom(text, id) {
 //   drive: { list(), create(path, name, body, type, props), createHidden(name, body, type, props), update(id, { name, body, type, props }),
 //            rename(id, { name, props }), read(id), trash(id), remove(id) }  (js/drive/drive.js)
 //   phone: { device (this phone's short code), cards(), deleted(), preview(photoId) (a small picture as a data: URL, or null), media(kind, id), remember(kind, id, marks), removeAsRecorded(record),
-//            store: { putCard(card) (as is, no new version), putMedia(kind, id, blob, sha256), deleteMedia(kind, id),
+//            store: { putCard(card, before) (as is, no new version; false, and nothing written, if the card is no longer as `before`), putMedia(kind, id, blob, sha256), deleteMedia(kind, id),
 //                     letGo(kind, id, sha256) (drop the file, keep its fingerprint) } }
 //   skip(id): true for a card that must not be changed now (the one on screen). Its data is still sent up when it is simply
 //             newer than the copy in Drive; anything else about it, its card file included, waits until it is put away.
@@ -95,6 +98,7 @@ export async function sync(drive, phone, { skip = () => false, keepAudio = () =>
   await sendUp(s);
   await writePrints(s);
   await sendDeletes(s);
+  await fetchMissing(s);
   s.n.drive = tally(s.remote.media.filter(f => !f.gone), s.mine.size);
   s.n.edited = [...new Set(s.remote.edited.map(f => f.props.card).filter(id => s.mine.has(id)))];
   return s.n;
@@ -159,6 +163,7 @@ async function bringIn(s) {
 }
 async function bringInFile(s, id, f, progress) {
   const { drive, phone, mine, waiting, skip, n } = s;
+  if (waiting.has(id)) return;
   const here = mine.get(id);
   if (here && here.sha === f.props.sha) return;
   if (skip(id) && !here) { waiting.add(id); return; }
@@ -170,7 +175,7 @@ async function bringInFile(s, id, f, progress) {
     f.gone = true;
     return;
   }
-  if (!here) { await take(s, card); n.down++; return; }
+  if (!here) { if (await take(s, card)) n.down++; else waiting.add(id); return; }
   const there = await describe(card, phone);
   // The card itself. The same version with different content (cards from before versions) counts as changed apart.
   let order = compareStamps(here.card.v || {}, card.v || {});
@@ -187,8 +192,7 @@ async function bringInFile(s, id, f, progress) {
     if (firstOf(here, there) === there) { await keepSecond(s, here, true); base = card; }
     else await keepSecond(s, there, false);
   }
-  await take(s, withMargin(base, m, phone.device), here.card);
-  n.down++;
+  if (await take(s, withMargin(base, m, phone.device), here.card)) n.down++; else waiting.add(id);
 }
 // A card with the annotation that mergeMargin settled on.
 function withMargin(card, m, device) {
@@ -201,12 +205,20 @@ function withMargin(card, m, device) {
   return next;
 }
 // Take a copy from Drive as this phone's card, with its recordings and photos. `before`: the card it replaces, if any.
-async function take({ drive, phone, mine, mediaBySha, removed, n }, card, before) {
-  await phone.store.putCard(card);
+// False, with nothing changed, if the card was changed or deleted on this phone while the sync ran: the next sync decides.
+async function take(s, card, before) {
+  const { phone, mine } = s;
+  if (!await phone.store.putCard(card, before)) return false;
   if (before) {
     const keep = new Set([...card.recordings, ...card.photos].map(m => m.id));
     for (const [kind, list] of [['audio', before.recordings || []], ['photo', before.photos || []]]) for (const m of list) if (!keep.has(m.id)) await phone.store.deleteMedia(kind, m.id);
   }
+  await fetchMedia(s, card);
+  mine.set(card.id, await describe(card, phone));
+  return true;
+}
+// The recordings and photos of a card that are in Drive and not on this phone.
+async function fetchMedia({ drive, phone, mediaBySha, removed, n }, card) {
   for (const [kind, list] of [['audio', card.recordings], ['photo', card.photos]]) for (const m of list) {
     if (!m.sha256 || removed.has(m.sha256) || (await phone.media(kind, m.id))?.blob) continue;
     const f = mediaBySha.get(m.sha256);
@@ -215,7 +227,6 @@ async function take({ drive, phone, mine, mediaBySha, removed, n }, card, before
     await phone.store.putMedia(kind, m.id, m.mime && blob.type !== m.mime ? new Blob([blob], { type: m.mime }) : blob, m.sha256);
     n.mediaDown++;
   }
-  mine.set(card.id, await describe(card, phone));
 }
 // Keep a copy that lost its place as a second card. Its recordings and photos come from this phone if it has them, else from Drive.
 async function keepSecond(s, d, fromPhone) {
@@ -228,8 +239,7 @@ async function keepSecond(s, d, fromPhone) {
       if (held?.blob && (fromPhone || (held.sha256 && held.sha256 === a[i].sha256))) await phone.store.putMedia(kind, b[i].id, held.blob, held.sha256);
     }
   }
-  await take(s, second);
-  n.both++;
+  if (await take(s, second)) n.both++;
 }
 
 // ---------- 4. send up what this phone has ----------
@@ -325,17 +335,29 @@ async function writePrint(s, d, ours, taken) {
   n.prints++;
 }
 
-// ---------- 6. cards deleted on this phone: a record goes up; the card file, photos and recordings go to Drive's trash, its data file is deleted ----------
+// ---------- 6. cards deleted on this phone: the card file, photos and recordings go to Drive's trash, a record goes up, the data file is deleted ----------
+// The record says the files are dealt with, so it goes up after them: a sync stopped halfway finds no record and goes on.
 async function sendDeletes({ drive, remote, dataOf, printsOf, deletedHere, mine, n }) {
   const used = new Set([...mine.values()].flatMap(d => d.media.map(m => m.sha)));
   const deletedThere = new Set(remote.deleted.map(f => f.props.card));
+  const drop = async (f, how) => { await how(f.id); f.gone = true; n.removed++; };
   for (const d of deletedHere.values()) {
-    if (deletedThere.has(d.id)) continue;   // deleted before (here or on another phone), so its files went then
-    await drive.createHidden(`deleted ${d.id}.json`, stable({ id: d.id, at: d.at, device: d.device || '' }), 'application/json',
-      { nowness: 'deleted', card: d.id, at: String(d.at), device: d.device || '' });
-    for (const f of dataOf.get(d.id) || []) if (!f.gone) { await drive.remove(f.id); f.gone = true; n.removed++; }
-    for (const f of printsOf.get(d.id) || []) if (!f.gone) { await drive.trash(f.id); f.gone = true; n.removed++; }
-    for (const f of remote.media) if (!f.gone && f.props.card === d.id && !used.has(f.props.sha)) { await drive.trash(f.id); f.gone = true; n.removed++; }
+    if (!deletedThere.has(d.id)) {
+      const files = [...(printsOf.get(d.id) || []), ...remote.media.filter(f => f.props.card === d.id && !used.has(f.props.sha))];
+      await Promise.all(files.filter(f => !f.gone).map(f => drop(f, id => drive.trash(id))));
+      await drive.createHidden(`deleted ${d.id}.json`, stable({ id: d.id, at: d.at, device: d.device || '' }), 'application/json',
+        { nowness: 'deleted', card: d.id, at: String(d.at), device: d.device || '' });
+    }
+    // The person never sees the data file, so one left by a sync that was stopped is deleted whenever it is found.
+    for (const f of dataOf.get(d.id) || []) if (!f.gone) await drop(f, id => drive.remove(id));
+  }
+}
+
+// ---------- 7. recordings and photos a stopped sync did not bring ----------
+async function fetchMissing(s) {
+  for (const d of s.mine.values()) {
+    if (s.skip(d.card.id) || !d.media.some(m => !m.blob && !s.removed.has(m.sha) && s.mediaBySha.has(m.sha))) continue;
+    await fetchMedia(s, d.card);
   }
 }
 

@@ -46,7 +46,7 @@ const phone = {
   media: (kind, id) => db.getMedia(kind, id), remember: (kind, id, marks) => db.rememberMedia(kind, id, marks),
   removeAsRecorded: rec => db.removeAsRecorded(rec),
   store: {
-    putCard: c => db.putCardAsIs(c),   // as Drive holds it, version and all
+    putCard: (c, before) => db.putCardAsIs(c, before),   // as Drive holds it, version and all
     putMedia: (kind, id, blob, sha) => db.putMedia(kind, id, blob, sha), deleteMedia: (kind, id) => db.deleteMedia(kind, id),
     letGo: (kind, id, sha) => db.letGoMedia(kind, id, sha),
   },
@@ -87,10 +87,11 @@ export async function syncNow() {
     try {
       const drive = await driveNow();
       const current = hooks.current();
-      const n = await sync(drive, phone, { skip: id => id === current, keepAudio: keepRule(), locale: navigator.language,
+      const n = await sync(drive, phone, { skip: id => id === current || id === hooks.current(),   // also a card opened while the sync runs
+        keepAudio: keepRule(), locale: navigator.language,
         onProgress: t => { progress = t; renderDrive(); } });
       auth.remember({ at: Date.now(), last: said(n), drive: n.drive, edited: n.edited, ...(await drive.about()) });
-      if (n.down || n.gone || n.freed || n.both || n.editedNow) await hooks.changed();
+      if (n.down || n.gone || n.freed || n.both || n.editedNow || n.mediaDown) await hooks.changed();
     } catch (e) {
       // Drive refusing a pass is not being signed out: the pass is dropped and the next sync asks the server for a new one.
       if (e instanceof AuthError) auth.dropPass();
