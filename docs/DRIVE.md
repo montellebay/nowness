@@ -1,6 +1,6 @@
 # Google Drive sync
 
-Settings → **sync** → sign in with Google. Nowness then keeps every card in a **Nowness** folder in the person's own Google Drive, and any phone signed in to the same Google account brings them in. Cards and files go straight from the phone to Google Drive. The Nowness server (`nowness-api.montellebay.com`, code in montellebay/backend `apps/nowness`) never sees them: it only signs the person in with Google, keeps their Google permission encrypted, and hands the phone one-hour passes for Drive, so nobody is asked to connect again every hour.
+Settings → **data** → sign in with Google. Nowness then keeps every card in a **Nowness** folder in the person's own Google Drive, and any phone signed in to the same Google account brings them in. Cards and files go straight from the phone to Google Drive. The Nowness server (`nowness-api.montellebay.com`, code in montellebay/backend `apps/nowness`) never sees them: it only signs the person in with Google, keeps their Google permission encrypted, and hands the phone one-hour passes for Drive, so nobody is asked to connect again every hour.
 
 ```
 Nowness/
@@ -40,7 +40,7 @@ Drive's hidden app folder (appDataFolder: only Nowness sees it, never shown in D
 3. Data Access → scopes `openid`, `.../auth/userinfo.email`, `.../auth/drive.file`, `.../auth/drive.appdata`.
 4. The client's secret goes into the Worker as `GOOGLE_CLIENT_SECRET` (never into this repo).
 
-## Storage (settings → storage)
+## Storage (settings → data)
 
 - Shows what Nowness holds in the Drive (cards, photos, recordings, with sizes) and how full the person's Google storage is. The numbers are refreshed at each sync.
 - **Recordings kept in Google Drive:** all, only cards marked "keep the voice", or none. Words and photos always go. The choice applies to recordings made or changed from then on and never removes anything: a recording that is not sent stays on the phone, and its card file says "kept on the phone only". The mark is the tag `#keepvoice` in the card's annotation, so it is visible and travels with the card.
