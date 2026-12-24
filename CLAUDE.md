@@ -22,6 +22,7 @@ so try things freely, but they publish together with the app and the same checks
 - Logic tests: `node --test tests/*.test.mjs` (needs ffmpeg), and `python3 -m unittest discover myomi/mac` (needs numpy)
 - Browser check: `node tools/check.mjs` (needs Playwright). Makes a card, then opens it again with no network.
 - GitHub runs all of them on every pull request and on main.
+- Preview: each pull request gets a link in a comment (Cloudflare Pages), a separate empty copy without sign-in or sync.
 - Publish: merge to main, never by hand. GitHub numbers and publishes it once the checks pass. Never edit the version:
   it says "preview" everywhere except on the live app.
 - Roll back: "Revert" on the merged pull request, then merge the new one it makes.
@@ -29,7 +30,7 @@ so try things freely, but they publish together with the app and the same checks
 
 # Done means
 - The checks pass on GitHub. A bug fix brings a test that fails without it, or says why it can't have one.
-- The pull request ends with 1 to 3 steps to try on my phone. README is updated with it.
+- The pull request ends with 1 to 3 steps to try on my phone, on the preview where it can be tried there. README is updated with it.
 - A new file the app loads is added to `SHELL` in sw.js, or the app will not open offline.
 
 # House rules
