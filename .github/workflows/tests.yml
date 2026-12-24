@@ -1,0 +1,24 @@
+# Runs every automatic test on each pull request, and on main after a merge.
+# It only tests: GitHub Pages publishes main by itself, separately from this.
+name: tests
+on:
+  pull_request:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      # The Omi audio tests make and read real sound files.
+      - run: sudo apt-get update && sudo apt-get install -y ffmpeg
+      - name: App, export, sync, vibes, Omi lab and MyOmi
+        run: node --test tests/*.test.mjs
+      - name: MyOmi's transcriber on the Mac
+        run: python3 -m unittest discover myomi/mac

@@ -1,24 +1,28 @@
 # Nowness
 
-A calm, audio-first place to think out loud on your phone. The app opens on a card that has already begun, under the sky colour of the hour. Tap "talk" and speak; tap the square to end the clip. Your raw voice is always kept, the words appear as you speak, and afterwards you can play it back, tap any phrase to hear it, and fix the words in place.
+A calm, audio-first place to think out loud on your phone. The app opens on a card that has already begun, in front of a painted place (Mt Shasta, unless you pick another). Tap "talk" and speak; tap the square to end the clip. Your raw voice is always kept, the words appear as you speak, and afterwards you can play it back, tap any phrase to hear it, and fix the words in place.
 
-It is a static web app (no build step, no server). Data stays on the phone in IndexedDB; you back it up yourself, as plain zip files you save wherever you like.
+Live at https://nowness.montellebay.com. To put it on a phone, or send it to someone: https://nowness.montellebay.com/get/.
+
+It is a static web app with no build step. Cards live on the phone in IndexedDB. Sign in with Google and they are also kept in your own Google Drive and shared between your phones; without that, the phone holds the only copy. A small server (montellebay/backend, `apps/nowness`) handles the Google sign-in, shared vibes and bug reports; your cards never pass through it.
 
 ## What it does now
 
-- **One card, always in view.** Blank, the card is just the vibe's picture and its prompt, with one bar at the foot: photo · talk · write. While you talk, the middle of the bar says "listening" beside a small light that moves with your voice (it only shows the state; it is not a button), and a square ends the clip. No timer runs while you talk; a clip's length shows on its player. Each clip joins the bottom of the same card, so what you already said stays on screen. "save" puts the card away and returns to the cover, where every new card starts. The app always opens on the cover; a card left open in the last half hour is one touch away there. A card left untouched for 24 hours seals by itself: from then on only its annotation can change. Empty cards are never kept.
-- **Live words** via the phone's own speech service (Web Speech API). Best effort: if the phone can't do it, the recording still happens. Your raw audio is always kept.
-- **Continue from a card.** A sealed card has "new from here": a new card that points back to it and holds only what is new. While you build it, the earlier cards in the chain sit above it, dimmed, to scroll back through.
-- **Photos like a blog post.** "photo" opens a camera inside the app. Mid-talk, a photo ends the clip first and the photo lands below it; talking starts again only when you tap "talk".
+- **One card, always in view.** Blank, the card is just the vibe's picture and its prompt, with one bar at the foot: photo · talk · write. While you talk, the middle of the bar says "listening" beside a small light that moves with your voice (it only shows the state; it is not a button), and a square ends the clip. No timer runs while you talk; a clip's length shows on its player. Each clip, photo and piece of writing joins the bottom of the same card. "save" puts the card away and returns to the cover, where every new card starts. The app always opens on the cover. Empty cards are never kept.
+- **Three tabs**: earlier (past cards) · now (the card you are making) · settings.
+- **Live words** via the phone's own speech service (Web Speech API). Best effort: if the phone can't do it, the recording still happens and a slow wave shows that it is recording. On iPhone they need iOS 27.3.1 or later, because of an Apple bug in earlier versions. Your raw audio is always kept.
+- **Come back to a card.** Any card can be opened from earlier and added to or changed at any time; cards never lock.
+- **Photos and videos like a blog post.** "photo" opens a camera inside the app; "library" there picks photos and videos already on the phone (videos up to 60 s and 100 MB). Mid-talk, a photo ends the clip first and the photo lands below it; talking starts again only when you tap "talk". They can be shared out to other apps too.
+- **Share into Nowness** (Android, once it is on the home screen): photos, videos, audio and text shared from another app become a new card.
 - **Read the words in a photo** (optional): with your Claude API key in settings → advanced, "read the words" on a card or a photo asks Claude to write out the text it sees (中文 and English). Without a key it is not shown. Only on request; the words are kept beside the photo as their own layer.
-- **Speaking languages**: pick the languages you speak in settings; a "speaking in" row above the talk button chooses which one the live words listen for (for example English and 中文), even mid-talk. The app itself stays in English.
-- **On the card**: tap a phrase to hear it from there, "edit" to type or correct the words, annotation, "delete".
-- **Afterglow**: a hidden-by-default note on each card for `#tags`, a focus, or notes from you or an AI agent (stored as `margin`).
-- **Earlier**: every moment, newest first; search by word, day or `#tag` (spoken, typed and photo words all count), with quick filters; tap one to open it and keep going while it is still open (a small glowing dot marks open cards); "delete" (two taps) removes one.
+- **Speaking languages**: pick the languages you speak in settings → transcription; with two or more, a "speaking in" row above the talk button chooses which one the live words listen for (for example English and 中文), even mid-talk. The app itself stays in English.
+- **On the card**: each clip has its own player and "edit transcription"; tap a phrase to hear it from there; "write" adds typed words at the end; "delete" removes the card.
+- **Annotation**: a hidden-by-default note on each card for `#tags`, a focus, or notes from you or an AI agent (stored as `margin`).
+- **Earlier**: every card, newest first. Two icons open search (by word, day or `#tag`; spoken, typed and photo words all count) and quick filters. "delete" (two taps) removes a card.
 - **Shortcuts**: install it to the home screen. On Android, long-press the icon for "Think out loud". On iPhone, make a Shortcut that opens `…/#listen`.
-- **Sync**: cards are kept in the person's own Google Drive and shared between their phones: [docs/DRIVE.md](docs/DRIVE.md).
+- **Sync**: settings → data → sign in with Google. Cards are kept in the person's own Google Drive and shared between their phones; settings also choose which audio goes there and can free up space: [docs/DRIVE.md](docs/DRIVE.md).
 - **Export**: settings → export. One zip of the chosen days' cards to use elsewhere (readable Markdown per card with its photos and recordings, plus `cards.json`); never read back. Code: `js/export/`. Card fields: [docs/DATA.md](docs/DATA.md).
-- **Tests** for sync and export: `node --test tests/*.test.mjs`.
+- **Bug reports**: settings → advanced can keep a log of what the microphone and live words did (never the words themselves) and send it with a note.
 
 ## Run locally
 
@@ -28,19 +32,36 @@ npx http-server -c-1 .
 
 Open `http://localhost:8080`. The microphone needs HTTPS or localhost.
 
+## Tests
+
+```sh
+node --test tests/*.test.mjs                 # needs Node 22 and ffmpeg
+python3 -m unittest discover myomi/mac       # MyOmi's transcriber
+```
+
+GitHub runs both on every pull request and on `main` (`.github/workflows/tests.yml`). They cover sync, export, sharing in, vibes, live words, the Omi lab and MyOmi. The screens themselves have no automatic tests: try a screen change on a phone.
+
 ## Publish and versions
 
-GitHub Pages serves the `main` branch as is. The version is the release date: run `scripts/bump-version.sh` before each push (it writes `js/version.js`, `version.json` and the service-worker cache name; a second release the same day becomes `2026.12.16.2`).
+GitHub Pages serves the `main` branch as is. The version is the release date: run `scripts/bump-version.sh` before each release that changes the app (it writes `js/version.js`, `version.json` and the service-worker cache name; a second release the same day becomes `2026.12.16.2`).
 
-The now screen shows the version with a **refresh** link. Refresh clears the cached files and reloads. The app also checks `version.json` when it opens or comes back to the front; the version line brightens when a newer one is out.
+The foot of settings shows the version with a **refresh** link. Refresh clears the cached files and reloads. The app also checks `version.json` when it opens or comes back to the front; the settings tab and the version line brighten when a newer one is out.
 
 ## Not yet
 
-- Camera and photo cards, Omi and other sources, the ink-scroll view of earlier moments.
 - Recording with the screen locked (needs a native wrapper).
+- The ink-scroll view of earlier moments.
+- Transcribing a card's audio again with a better model.
 
-## Templates
+## Also in this repo
 
-The art style is separate from the app. `js/templates.js` holds each template: colours, wording and, for the painted ones, its paintings in `art/`. Sky is the default and is drawn by code. Each painted template has two pictures: `<id>-cover.jpg`, the full painting shown while the card is blank, and `<id>-card.jpg`, a quieter painting of the same place behind the words; `<id>-thumb.jpg` is the picker tile. In the app they are called vibes; the picker is the middle link at the foot of the screen. Button words are the same in every built-in vibe (`PLAIN`); only the title, the prompt on a blank card, the colours and the light (`sun`, `glow`) change. To add one, add the three images and an entry to `TEMPLATES`.
+- `myomi/`: MyOmi, Hoshun's own app for an Omi pendant, which can send clips to Nowness: [myomi/README.md](myomi/README.md).
+- `omi-lab/`: a test page for the pendant: [omi-lab/README.md](omi-lab/README.md).
+- `mictest.html`: a microphone test page, linked from settings → advanced.
+- `fonts.html`: the lettering comparison page.
 
-People can also make their own vibe on the phone (vibes → make your own: their own pictures, colours, lettering and every word). They change it on the cover itself: `js/cover.js` shows the app's real screen with an outline around each part that can change, and `js/maker.js` holds the small sheet for the part that was touched. They can keep it offline, save it as a file, and share it. Shared vibes are public at once, under find more and on the community page (`community/`): see [docs/COMMUNITY.md](docs/COMMUNITY.md).
+## Vibes (templates in the code)
+
+The art style is separate from the app. `js/templates.js` holds each template: colours, wording and, for the painted ones, its paintings in `art/`. Mt Shasta is the default (`DEFAULT_VIBE`). Sky is the only one drawn by code; it follows the light of the hour. Each painted template has two pictures: `<id>-cover.jpg`, the full painting shown while the card is blank, and `<id>-card.jpg`, a quieter painting of the same place behind the words; `<id>-thumb.jpg` is the picker tile. In the app they are called vibes; the picker is in settings → vibe. Button words are the same in every built-in vibe (`PLAIN`); only the title, the prompt on a blank card, the colours and the light (`sun`, `glow`) change. To add one, add the three images and an entry to `TEMPLATES`.
+
+People can also make their own vibe on the phone (settings → vibe → change the vibe → make your own: their own pictures, colours, lettering and every word). They change it on the cover itself: `js/cover.js` shows the app's real screen with an outline around each part that can change, and `js/maker.js` holds the small sheet for the part that was touched. They can keep it offline, save it as a file, and share it. Shared vibes are public at once, under find more and on the community page (`community/`): see [docs/COMMUNITY.md](docs/COMMUNITY.md).
