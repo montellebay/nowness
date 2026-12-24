@@ -70,11 +70,10 @@ export function releaseMic() {
 }
 
 export class Listening {
-  constructor({ lang = navigator.language || 'en-US', liveWords = true, onWords, onLevel, onState, onNote } = {}) {
-    Object.assign(this, { lang, liveWords, onWords, onLevel, onState, onNote });
+  constructor({ lang = navigator.language || 'en-US', liveWords = true, onWords, onLevel, onNote } = {}) {
+    Object.assign(this, { lang, liveWords, onWords, onLevel, onNote });
     this.state = 'idle';
     this.chunks = [];
-    this.marks = [];
     this.segs = [];       // one list per recognizer run: [{t, text, final, lang}], t = ms into the recording
     this.runStart = 0;
   }
@@ -122,7 +121,6 @@ export class Listening {
     this.level();
     this.wake();
     if (this.liveWords && liveWordsSupported) this.listen();
-    this.onState?.(this.state);
   }
 
   // Switch the live-words language mid-talk (the recording itself is unaffected).
@@ -137,7 +135,7 @@ export class Listening {
     this.listen();
   }
 
-  // Ends the run. Resolves with {blob, mime, startedAt, duration, marks, words}.
+  // Ends the run. Resolves with {blob, mime, startedAt, duration, words}.
   stop() {
     if (this.state === 'idle' || this.state === 'done') return Promise.resolve(null);
     const duration = this.duration = Math.round(this.now());
@@ -158,8 +156,7 @@ export class Listening {
         log(`talk put away: ${this.words.length} phrases heard`);
         // Let the last interim phrase count: it is all we heard.
         const words = this.words;
-        resolve({ blob, mime: this.mime, startedAt: this.startedAt, duration, marks: this.marks, words });
-        this.onState?.(this.state);
+        resolve({ blob, mime: this.mime, startedAt: this.startedAt, duration, words });
       };
       this.rec.state === 'inactive' ? this.rec.onstop() : this.rec.stop();
     });
@@ -238,7 +235,7 @@ export class Listening {
     });
   }
 
-  // --- voice level for the breathing sun
+  // --- voice level for the small light in the bar
   level() {
     try {
       this.ctx = new (window.AudioContext || window.webkitAudioContext)();

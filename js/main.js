@@ -2,7 +2,7 @@ import { TEMPLATES, DEFAULT_VIBE, getTemplate, applyTemplate, say, thumb } from 
 import { Listening, liveWordsSupported, liveWordsNeedsUpdate, IOS_LIVE_WORDS_FROM, releaseMic } from './session.js';
 import { takePhoto, byTimeTaken } from './camera.js';
 import { prepare, isVideo, PHOTO_SIDE, VIDEO_SECONDS, VIDEO_BYTES, shareParts, audioLength, isClip, clipParts } from './media.js';
-import { extOf, picKind } from './format.js';
+import { extOf, picKind, hasContent, sequenced } from './format.js';
 import * as db from './db.js';
 import { VERSION } from './version.js';
 import { log, newTake, opened, logText, logLines, clearLog, logOn, setLogOn } from './reclog.js';
@@ -62,8 +62,7 @@ function paragraphs(items) {
   return ps;
 }
 // A card made from 2026.12.19.2 on is a plain sequence: each clip (recording), photo and written section has a number (`seq`)
-// given when it was added, and the card reads in that order, each clip followed by its own words. Nothing is placed by timing.
-const sequenced = c => [...c.recordings, ...(c.photos || [])].every(x => x.seq != null);
+// given when it was added, and the card reads in that order (sequenced, js/format.js), each clip followed by its own words. Nothing is placed by timing.
 // The card's sections in reading order: { kind: 'clip', r, items } (its words, and on older cards the photos taken during it),
 // { kind: 'photo', p }, { kind: 'writing', w }.
 function sections(c, phrases) {
@@ -105,7 +104,7 @@ async function fillPhotos(root) {
     const url = await photoURL(img.dataset.photo);
     // A video shows its frame at 0.1 s (Safari shows no frame for a video that is only loaded, not played).
     if (url) img.src = img.tagName === 'VIDEO' ? url + '#t=0.1' : url;
-    else img.parentElement.classList.add('gone');   // restored without its photos: the file is in another backup
+    else img.parentElement.classList.add('gone');   // its file is not on this phone
   }
 }
 
@@ -121,7 +120,7 @@ async function loadVibes() {
 }
 
 // ---------- the card ----------
-// There is always exactly one card in view. Blank, it is only the light. Speaking, photos and writing fill it.
+// There is always exactly one card in view. Blank, it is only the vibe's picture and its prompt. Speaking, photos and writing fill it.
 // It stays the same card until it is saved (or another is opened from earlier).
 let card = db.newCard();
 // The card you are making is "home": the now tab always leads back to it. A card opened from earlier is only being looked at
@@ -140,8 +139,7 @@ let writing = false;   // a written section has just been added and has no words
 let marginOpen = false;
 let fixing = null;     // the id of the clip whose transcription is being edited
 
-const isEmpty = c => !c.recordings.length && !(c.photos || []).length && !(c.text || '').trim() && !(c.margin || '').trim()
-  && !(c.writings || []).some(w => w.text.trim());
+const isEmpty = c => !hasContent(c);
 const phrasesOf = c => c.transcript.edited || c.transcript.live;
 // A card is kept only once something is in it; an emptied card is removed.
 // `content: false` is for a save that only changes the annotation: it does not restart the card's quiet time.
@@ -156,7 +154,7 @@ async function keep(c = card, opts) {
 
 // ---------- the cards a card continues ----------
 // Above a card that continues another, the earlier ones are shown, oldest first, dimmed, to scroll back through.
-// Touching one opens it. A parent that is not on this phone (deleted, or not restored) is shown as absent.
+// Touching one opens it. A parent that is not on this phone (deleted, or not synced yet) is shown as absent.
 const BEFORE_MAX = 40;
 async function renderBefore(c) {
   const el = $('before');
@@ -360,7 +358,7 @@ $('speakLangs').onclick = e => {
 };
 
 // ---------- speaking ----------
-// Touch the light to speak; touch it again to rest. Each stretch joins the bottom of the card.
+// "talk" starts a clip and the square ends it. Each clip joins the bottom of the card.
 let stickToEnd = true, touching = false;
 {
   const el = $('flow');
@@ -462,10 +460,6 @@ function renderLive() {
   if (html === el.dataset.html) return;
   el.dataset.html = html;
   el.innerHTML = html;
-  for (const img of el.querySelectorAll('img[data-photo]')) {
-    img.src = photoURLs.get(img.dataset.photo) || '';
-    img.onload = () => { if (stickToEnd) toEnd(); };
-  }
   if (stickToEnd) toEnd();
 }
 
@@ -483,7 +477,7 @@ async function finish() {
     if (out && out.duration >= 400) {
       const recId = db.uid();
       await db.putAudio(recId, out.blob);
-      c.recordings.push({ id: recId, seq, mime: out.mime, startedAt: out.startedAt, duration: out.duration, marks: out.marks, lang: l.lang });
+      c.recordings.push({ id: recId, seq, mime: out.mime, startedAt: out.startedAt, duration: out.duration, lang: l.lang });
       const heard = out.words.map(w => ({ rec: recId, t: w.t, text: w.text, lang: w.lang, source: 'browser-speech' }));
       c.transcript.live.push(...heard);
       if (c.transcript.edited) c.transcript.edited.push(...heard);
@@ -527,7 +521,7 @@ async function storePhoto(m) {
 
 // A photo while talking first ends the recording (as resting does), then the camera opens at once.
 // The recording and its words are put away in the background; the photo always comes after it on the card.
-// Talking starts again only when the light is touched.
+// Talking starts again only when "talk" is touched.
 async function photo() {
   const c = card;
   const ending = listening ? finish() : null;
@@ -799,7 +793,7 @@ async function loadRec(i) {
   if (audioURL) URL.revokeObjectURL(audioURL);
   audioURL = blob ? URL.createObjectURL(blob) : '';
   audio.src = audioURL;
-  $('noSound').hidden = !!blob;   // restored without its recordings: the file is in another backup
+  $('noSound').hidden = !!blob;   // its file is not on this phone (let go to free space, or not synced yet)
   const m = card.recordings[recIdx];
   $('markDots').innerHTML = (m?.marks || []).map(x => `<i style="left:${(x / m.duration * 100).toFixed(2)}%"></i>`).join('');
   updatePos();
@@ -1344,7 +1338,7 @@ async function fromShare() {
       if (!duration) { left.push(`${name} cannot be played on this phone`); continue; }
       const id = db.uid();
       await db.putAudio(id, f);
-      c.recordings.push({ id, seq: nextSeq(), mime: f.type, startedAt: null, sharedAt: at, duration, marks: [], lang: null, from: 'shared', name: f.name || '' });
+      c.recordings.push({ id, seq: nextSeq(), mime: f.type, startedAt: null, sharedAt: at, duration, lang: null, from: 'shared', name: f.name || '' });
     }
     for (const f of textFiles) {
       let text = '';
@@ -1398,12 +1392,6 @@ async function route() {
   if (shared) { history.replaceState({ d: 0 }, '', '#now'); h = 'now'; }
   const picked = h.startsWith('vibe-') ? h.slice(5) : '';
   if (picked) { history.replaceState({ d: 0 }, '', '#now'); h = 'now'; }
-  if (h.startsWith('card-')) {   // links from older versions
-    const c = await db.getCard(h.slice(5));
-    if (c && c.id !== card.id && !listening) setCard(c);
-    history.replaceState({ d: 0 }, '', '#now');
-    h = 'now';
-  }
   if (h === 'card' && !browsing) { history.replaceState(history.state, '', '#now'); h = 'now'; }   // opened afresh: nothing to look at
   if (h === 'earlier' && listening) await finish();
   if (h === 'make' && listening) await finish();
@@ -1552,7 +1540,6 @@ async function hardRefresh() {
   location.reload();
 }
 $('refreshBtn').onclick = hardRefresh;
-try { sessionStorage.removeItem('nowness.was'); sessionStorage.removeItem('nowness.saw'); } catch {}
 versionLine(`version ${VERSION}`);
 checkVersion();
 document.addEventListener('visibilitychange', () => { if (!document.hidden) checkVersion(); });

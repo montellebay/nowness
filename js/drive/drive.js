@@ -13,10 +13,9 @@ const SMALL = 4.5e6;   // above this, a resumable upload
 const FIELDS = 'id,name,appProperties,size,mimeType,md5Checksum,createdTime';
 export const SHOWN = ['print', 'edited', 'media'];      // in the person's Drive, under Nowness/
 export const HIDDEN = ['card', 'deleted', 'removed'];   // in Drive's hidden app folder
-export const KINDS = [...SHOWN, ...HIDDEN];
-// Before 2026.12.20.4 data files were kept in the person's Drive, in this folder (marked path "data"). Sync moves them.
-export const DATA = 'app data (please leave as is)';
-export const OLD_DATA = 'old app data (moved, safe to delete)';
+// Before 2026.12.20.4 data files were kept in the person's Drive, in Nowness/app data (please leave as is)/ (marked path "data").
+// Sync moves them, then gives that folder this name.
+const OLD_DATA = 'old app data (moved, safe to delete)';
 
 export class AuthError extends Error {}
 

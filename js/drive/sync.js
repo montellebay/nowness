@@ -27,7 +27,7 @@
 // recorded), the app renames it "… (edited in Drive)", never touches it again, and writes a fresh print.
 //
 // Nothing here touches the browser or the network directly, so the same code runs in tests.
-import { stable, safeId, extOf, marginOf, mergeMargin, picKind } from '../format.js';
+import { stable, safeId, extOf, marginOf, mergeMargin, picKind, hasContent } from '../format.js';
 import { sha256, fingerprint } from '../zip.js';
 import { compareStamps, firstOf, secondCard, changedAt, bodyOf } from '../versions.js';
 import { monthOf, printName, printOf, mediaName } from './print.js';
@@ -36,7 +36,6 @@ import { md5 } from './md5.js';
 export const FORMAT = 'nowness-card/1';
 const enc = new TextEncoder();
 const shaOf = text => sha256(enc.encode(text).buffer);
-const hasContent = c => !!(c.text?.trim() || c.recordings?.length || c.photos?.length || c.margin?.trim() || c.writings?.some(w => w.text?.trim()));
 const group = (files, key) => { const m = new Map(); for (const f of files) { const k = key(f); if (!k) continue; if (!m.has(k)) m.set(k, []); m.get(k).push(f); } return m; };
 const MD = 'text/markdown';
 

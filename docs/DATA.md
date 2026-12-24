@@ -1,13 +1,9 @@
 # Nowness data format (v1)
 
-Everything lives on the phone in IndexedDB (`nowness` database), and in the person's Google Drive once they sign in ([DRIVE.md](DRIVE.md)): there each card is one data file, in Drive's hidden app folder, with the fields below (format `nowness-card/1`, without `updatedAt`), each recording and photo carrying `sha256` and `bytes`. An export (settings → export) holds the same fields for every exported card in `cards.json` (format `nowness-export/1`). Manual backup packs (`nowness-pack/1`) were removed in 2026.12.20.
-
-The shape below is also the old **export everything** file (`nowness/1`), which the app no longer writes or reads.
+Everything lives on the phone in IndexedDB (`nowness` database), and in the person's Google Drive once they sign in ([DRIVE.md](DRIVE.md)): there each card is one data file, in Drive's hidden app folder, with the fields below (format `nowness-card/1`, without `updatedAt`), each recording and photo carrying `sha256` and `bytes`. An export (settings → export) holds the same fields for every exported card in `cards.json` (format `nowness-export/1`).
 
 ```jsonc
 {
-  "format": "nowness/1",
-  "exportedAt": "2026-12-16T23:40:00.000Z",
   "cards": [{
     "id": "mxqr93x3brql14",
     "kind": "moment",
@@ -31,19 +27,18 @@ The shape below is also the old **export everything** file (`nowness/1`), which 
     "margin": "#river slowness",       // shown in the app as "annotation": free text for #tags, focus and hints, written by the person or by an AI agent; editable at any time
     "marginStamp": { "k3f9": 2 },      // version of the annotation: one counter per device, raised by one on each save that changes it
     "marginAt": 1797463390000,         // when the annotation last changed
-    "retranscribe": false,             // no longer set by the app (older cards may carry true)
+    "retranscribe": false,             // older cards only: the app no longer writes or reads it
     "recordings": [{
       "id": "mxqr96vinho2yn",
       "mime": "audio/webm;codecs=opus", // iPhone gives audio/mp4
       "seq": 1,                         // its place in the card, shared with photos (cards from 2026.12.19.2 on)
       "startedAt": 1797463323680,       // epoch ms when this recording began
       "duration": 2526,                 // ms of audio, pauses excluded
-      "marks": [1695],                  // ms offsets where the person tapped "mark"
+      "marks": [1695],                  // older cards only: ms offsets where the person tapped "mark" (now gone); shown as dots on the player
       "lang": "en-US",                  // live-words language when the recording started (null for a shared clip)
       "from": "shared",                 // only on a clip that came in a share from another app (from 2026.12.20.27);
       "sharedAt": 1797787639826,        //   such a clip has startedAt null (when it was recorded is not known; a clip from MyOmi has it),
-      "name": "recording.wav",          //   the time it was shared, and the file name it came with
-      "data": "data:audio/webm;base64,…" // raw audio, untouched (export only)
+      "name": "recording.wav"           //   the time it was shared, and the file name it came with
     }],
     "photos": [{
       "id": "mxqr97ab12cd34",
@@ -54,8 +49,7 @@ The shape below is also the old **export everything** file (`nowness/1`), which 
       "t": 1200,                        // ms into that recording, or null
       "width": 1920, "height": 1440,
       "duration": 12400,                // videos only: length in ms
-      "seen": { "text": "…", "model": "claude-opus-5-5", "at": 1797463500000 }, // words read from the photo on request; absent until asked
-      "data": "data:image/jpeg;base64,…" // export only
+      "seen": { "text": "…", "model": "claude-opus-5-5", "at": 1797463500000 } // words read from the photo on request; absent until asked
     }],
     "transcript": {
       "live":   [{ "rec": "mxqr96vinho2yn", "t": 0, "text": "so I was thinking about", "lang": "en-US", "source": "browser-speech" }],

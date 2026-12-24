@@ -41,7 +41,6 @@ export function openMaker(vibe, h = {}) {
   view = 'cover'; sel = null; tab = 'words'; part = null; full = false; contact = null; sending = false; removing = null;
   build();
 }
-export const makerOpen = () => !!m;
 // Leaving keeps what was changed. A new vibe that was never touched leaves nothing behind.
 export async function closeMaker() {
   if (m && !sameVibe(m, kept)) await save();

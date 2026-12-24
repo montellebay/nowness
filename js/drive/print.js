@@ -2,7 +2,7 @@
 // The app never reads it back. Its order is the card's own order: typed words, then each clip with its words, photos where they were added.
 // Links are full Drive links (not paths), so they keep working when the text is copied elsewhere.
 // Nothing here touches the browser or the network, so the same code runs in tests.
-import { dayOf, picKind } from '../format.js';
+import { dayOf, picKind, sequenced } from '../format.js';
 
 const pad = n => String(n).padStart(2, '0');
 export const monthOf = ms => dayOf(ms).slice(0, 7);
@@ -46,8 +46,7 @@ export function partsOf(card) {
   const writings = (card.writings || []).filter(w => w.text?.trim());
   const wordsFor = r => phrases.filter(w => w.rec === r.id).map(w => w.text).filter(Boolean).join(' ');
   const out = [];
-  const sequenced = [...recs, ...photos].every(x => x.seq != null);
-  if (sequenced) {
+  if (sequenced(card)) {
     const all = [...recs.map(r => ({ kind: 'clip', item: r, seq: r.seq })), ...photos.map(p => ({ kind: 'photo', item: p, seq: p.seq })),
       ...writings.map(w => ({ kind: 'words', item: w, seq: w.seq }))].sort((a, b) => a.seq - b.seq);
     for (const x of all) {
@@ -70,7 +69,7 @@ export function partsOf(card) {
   // Words whose recording is not in the card (should not happen) still appear, at the end.
   const lost = phrases.filter(w => !recs.some(r => r.id === w.rec)).map(w => w.text).filter(Boolean).join(' ');
   if (lost) out.push({ kind: 'words', text: lost });
-  if (!sequenced) for (const w of [...writings].sort((a, b) => a.seq - b.seq)) out.push({ kind: 'words', text: w.text.trim() });
+  if (!sequenced(card)) for (const w of [...writings].sort((a, b) => a.seq - b.seq)) out.push({ kind: 'words', text: w.text.trim() });
   return out;
 }
 
