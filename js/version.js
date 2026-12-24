@@ -1,1 +1,2 @@
-export const VERSION = '2026.12.23.1';
+// The live app gets its number when it is published (scripts/stamp-version.sh).
+export const VERSION = 'preview';

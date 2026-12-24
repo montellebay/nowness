@@ -44,7 +44,7 @@ GitHub runs all three on every pull request and on `main` (`.github/workflows/te
 
 ## Publish and versions
 
-GitHub Pages serves the `main` branch as is. The version is the release date: run `scripts/bump-version.sh` before each release that changes the app (it writes `js/version.js`, `version.json` and the service-worker cache name; a second release the same day becomes `2026.12.16.2`).
+After a merge to `main`, GitHub runs the tests; when they pass, it numbers the app and publishes it to GitHub Pages (`.github/workflows/tests.yml`). The version is the day of the merge, then `.2`, `.3` … for later merges that day (`scripts/stamp-version.sh`). The numbers exist only in the published copy: in this repository, and on any copy that is not the live app, the version reads "preview".
 
 The foot of settings shows the version with a **refresh** link. Refresh clears the cached files and reloads. The app also checks `version.json` when it opens or comes back to the front; the settings tab and the version line brighten when a newer one is out.
 

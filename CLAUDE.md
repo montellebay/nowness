@@ -22,8 +22,9 @@ so try things freely, but they publish together with the app and the same checks
 - Logic tests: `node --test tests/*.test.mjs` (needs ffmpeg), and `python3 -m unittest discover myomi/mac` (needs numpy)
 - Browser check: `node tools/check.mjs` (needs Playwright). Makes a card, then opens it again with no network.
 - GitHub runs all of them on every pull request and on main.
-- Publish: merge to main, never by hand. Run `scripts/bump-version.sh` last, right before the merge.
-- Roll back: "Revert" on the merged pull request, then merge the new one it makes; bump the version in it.
+- Publish: merge to main, never by hand. GitHub numbers and publishes it once the checks pass. Never edit the version:
+  it says "preview" everywhere except on the live app.
+- Roll back: "Revert" on the merged pull request, then merge the new one it makes.
   Never revert a change that raised `VERSION` in js/db.js: older code cannot open the newer card store. Fix forward instead.
 
 # Done means
