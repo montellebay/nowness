@@ -36,7 +36,7 @@ Open `http://localhost:8080`. The microphone needs HTTPS or localhost.
 
 ```sh
 node --test tests/*.test.mjs                 # needs Node 22 and ffmpeg
-python3 -m unittest discover myomi/mac       # MyOmi's transcriber
+python3 -m unittest discover myomi/mac       # MyOmi's transcriber; needs numpy
 ```
 
 GitHub runs both on every pull request and on `main` (`.github/workflows/tests.yml`). They cover sync, export, sharing in, vibes, live words, the Omi lab and MyOmi. The screens themselves have no automatic tests: try a screen change on a phone.
