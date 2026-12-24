@@ -76,7 +76,7 @@ export function renderDrive() {
 
 const said = n => [n.down && `${n.down} in`, n.up && `${n.up} out`, n.both && `${plural(n.both, 'card')} changed on two phones at once, both kept`,
   (n.mediaUp + n.mediaDown) && (n.mediaUp + n.mediaDown === 1 ? '1 audio clip or photo' : `${n.mediaUp + n.mediaDown} audio clips and photos`),
-  (n.gone + n.removed) && 'deletes passed on', n.moved && 'app data moved out of sight', n.freed && `${plural(n.freed, 'audio clip')} let go`]
+  (n.gone + n.removed) && 'deletes passed on', n.freed && `${plural(n.freed, 'audio clip')} let go`]
   .filter(Boolean).join(', ') || 'nothing new';
 
 export async function syncNow() {

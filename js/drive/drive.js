@@ -13,9 +13,6 @@ const SMALL = 4.5e6;   // above this, a resumable upload
 const FIELDS = 'id,name,appProperties,size,mimeType,md5Checksum,createdTime';
 export const SHOWN = ['print', 'edited', 'media'];      // in the person's Drive, under Nowness/
 export const HIDDEN = ['card', 'deleted', 'removed'];   // in Drive's hidden app folder
-// Before 2026.12.20.4 data files were kept in the person's Drive, in Nowness/app data (please leave as is)/ (marked path "data").
-// Sync moves them, then gives that folder this name.
-const OLD_DATA = 'old app data (moved, safe to delete)';
 
 export class AuthError extends Error {}
 
@@ -88,13 +85,11 @@ export function googleDrive(token) {
       return { email: a.user?.emailAddress || '', used: Number(a.storageQuota?.usage) || 0, limit: Number(a.storageQuota?.limit) || 0 };
     },
     // Every Nowness file, by kind: { card: [...], print: [...], edited, media, deleted, removed }, oldest first.
-    // Each is { id, name, props, type, size, md5, created }. card, deleted and removed are the hidden ones; `old` holds
-    // the same kinds still in the person's Drive from before (moved by sync).
+    // Each is { id, name, props, type, size, md5, created }. card, deleted and removed are the hidden ones.
     async list() {
-      const out = { old: {} };
+      const out = {};
       for (const k of SHOWN) out[k] = await find(marked('nowness', k));
       for (const k of HIDDEN) out[k] = await find(marked('nowness', k), 'appDataFolder');
-      for (const k of HIDDEN) out.old[k] = await find(marked('nowness', k));
       return out;
     },
     // A new file in a folder path (see folder()). Resolves with the file as list() gives it.
@@ -113,14 +108,6 @@ export function googleDrive(token) {
     async read(id) { return (await call(`${API}/files/${id}?alt=media`)).blob(); },
     // For files in the hidden app folder, which cannot be trashed: deleted for good.
     async remove(id) { await call(`${API}/files/${id}`, { method: 'DELETE' }); },
-    // The folder the old data files were kept in, once they have all moved: renamed so the person knows it can go.
-    // It is never trashed by the app: a file the person put there is invisible to Nowness (drive.file) and would go with it.
-    async markOldFolder() {
-      const [f] = (await find(`${marked('nowness', 'folder')} and mimeType='${FOLDER}'`)).filter(f => f.props.path === 'data');
-      if (!f || f.props.moved) return false;
-      await this.rename(f.id, { name: OLD_DATA, props: { moved: '1' } });
-      return true;
-    },
     async trash(id) { await call(`${API}/files/${id}?fields=id`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ trashed: true }) }); },
   };
 }
