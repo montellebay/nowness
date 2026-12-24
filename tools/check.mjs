@@ -1,0 +1,99 @@
+#!/usr/bin/env node
+// Opens the app in Chrome at phone size, makes a card the way a person would, and stops on any error.
+//   node tools/check.mjs            needs Playwright and openssl
+// Steps: talk (Chrome's own test microphone), end the clip, write, save, find the card in earlier; then stop the server
+// and open the app again without a network: the card must still be there and its clip must still play.
+// It cannot stand in for an iPhone, a real voice, Google sign-in or how things look: try those on a phone.
+import https from 'node:https';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { execFileSync } from 'node:child_process';
+import { createRequire } from 'node:module';
+
+const { chromium, devices } = createRequire(import.meta.url)('playwright');
+const ROOT = path.resolve(import.meta.dirname, '..');
+const TYPES = { html: 'text/html', js: 'text/javascript', css: 'text/css', json: 'application/json',
+  webmanifest: 'application/manifest+json', svg: 'image/svg+xml', png: 'image/png', jpg: 'image/jpeg' };
+const WORDS = 'the kettle is singing 水開了';
+
+// The app keeps itself on the phone only over https, so the test server uses a throwaway certificate.
+const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'nowness-check-'));
+const pem = n => path.join(tmp, n);
+execFileSync('openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-days', '1', '-subj', '/CN=localhost',
+  '-keyout', pem('key'), '-out', pem('cert')], { stdio: 'ignore' });
+const server = https.createServer({ key: fs.readFileSync(pem('key')), cert: fs.readFileSync(pem('cert')) }, (req, res) => {
+  let file = path.join(ROOT, decodeURIComponent(new URL(req.url, 'https://x').pathname));
+  if (file.endsWith(path.sep)) file += 'index.html';
+  if (!file.startsWith(ROOT + path.sep) || !fs.existsSync(file) || !fs.statSync(file).isFile()) return void res.writeHead(404).end();
+  res.writeHead(200, { 'content-type': TYPES[path.extname(file).slice(1)] || 'application/octet-stream' });
+  fs.createReadStream(file).pipe(res);
+});
+fs.rmSync(tmp, { recursive: true });
+await new Promise(done => server.listen(0, 'localhost', done));
+const url = `https://localhost:${server.address().port}/`;
+
+const problems = [];
+let step = 'open the app', online = true;
+const browser = await chromium.launch({
+  channel: process.env.CHROME_CHANNEL || undefined,
+  args: ['--ignore-certificate-errors', '--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream',
+    '--host-resolver-rules=MAP * ~NOTFOUND , EXCLUDE localhost'],   // no other site: the app must work without them
+});
+const now = what => { step = what; console.log('  ' + what); };
+try {
+  const context = await browser.newContext({ ...devices['Pixel 7'], ignoreHTTPSErrors: true });
+  context.setDefaultTimeout(15000);
+  const page = await context.newPage();
+  const bad = text => problems.push(`${text}   (at: ${step})`);
+  page.on('pageerror', e => bad(`page error: ${e.message}`));
+  page.on('console', m => { if (m.type() === 'error' && !m.text().startsWith('Failed to load resource')) bad(`console: ${m.text()}`); });
+  page.on('response', r => { if (r.status() >= 400 && r.url().startsWith(url)) bad(`${r.status()}: ${r.url()}`); });
+  page.on('requestfailed', r => { if (online && r.url().startsWith(url) && r.failure()?.errorText !== 'net::ERR_ABORTED') bad(`did not load: ${r.url()}`); });
+
+  now('open the app');
+  await page.goto(url);
+  await page.locator('#talkBtn').waitFor();
+  now('talk, then end the clip');
+  await page.click('#talkBtn');
+  await page.locator('#listen').waitFor();
+  await page.waitForTimeout(1500);   // a clip under 0.4 s is not kept
+  await page.click('#stopBtn');
+  await page.locator('#words .clip').waitFor();
+  now('write on the card');
+  await page.click('#writeBtn');
+  await page.locator('#words textarea[data-w]').fill(WORDS);
+  await page.click('#doneBtn');
+  now('save');
+  await page.click('#settleBtn');
+  await page.locator('#words .clip').waitFor({ state: 'detached' });
+  now('find the card in earlier');
+  await page.click('#card [data-tab=earlier]');
+  await page.locator('#list li', { hasText: WORDS }).waitFor();
+
+  now('keep the app on the phone');
+  await page.evaluate(() => Promise.race([navigator.serviceWorker.ready,
+    new Promise((_, no) => setTimeout(() => no(new Error('the offline worker did not install: is a file in the SHELL list of sw.js missing?')), 10000))]));
+  await page.goto(url);   // opened again, now through the worker
+  await page.locator('#talkBtn').waitFor();
+
+  now('open it with no network');
+  online = false;
+  server.close();
+  server.closeAllConnections();
+  await page.reload();
+  await page.locator('#talkBtn').waitFor();
+  await page.click('#card [data-tab=earlier]');
+  now('open the card with no network and play its clip');
+  await page.locator('#list li', { hasText: WORDS }).locator('button').first().click();
+  await page.click('#words [data-play]');
+  await page.locator('#words [data-pos]', { hasText: /^0:01 / }).waitFor();   // a second of the clip has played
+} catch (e) {
+  problems.push(`stopped at "${step}": ${e.message}`);
+} finally {
+  await browser.close();
+  server.close();
+  server.closeAllConnections();
+}
+if (problems.length) { console.error('\nthe browser check found:\n' + problems.join('\n')); process.exit(1); }
+console.log('browser check passed');

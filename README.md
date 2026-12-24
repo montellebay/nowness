@@ -37,9 +37,10 @@ Open `http://localhost:8080`. The microphone needs HTTPS or localhost.
 ```sh
 node --test tests/*.test.mjs                 # needs Node 22 and ffmpeg
 python3 -m unittest discover myomi/mac       # MyOmi's transcriber; needs numpy
+node tools/check.mjs                         # the browser check; needs Playwright and openssl
 ```
 
-GitHub runs both on every pull request and on `main` (`.github/workflows/tests.yml`). They cover sync, export, sharing in, vibes, live words, the Omi lab and MyOmi. The screens themselves have no automatic tests: try a screen change on a phone.
+GitHub runs all three on every pull request and on `main` (`.github/workflows/tests.yml`). The first two cover sync, export, sharing in, vibes, live words, the Omi lab and MyOmi. The browser check opens the app in Chrome at phone size, talks, writes, saves, finds the card in earlier, then opens and plays it with no network. It says nothing about iPhone, a real voice, Google sign-in or how things look: try those on a phone.
 
 ## Publish and versions
 
