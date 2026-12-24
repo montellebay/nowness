@@ -37,13 +37,14 @@ Open `http://localhost:8080`. The microphone needs HTTPS or localhost.
 ```sh
 node --test tests/*.test.mjs                 # needs Node 22 and ffmpeg
 python3 -m unittest discover myomi/mac       # MyOmi's transcriber; needs numpy
+node tools/check.mjs                         # the browser check; needs Playwright and openssl
 ```
 
-GitHub runs both on every pull request and on `main` (`.github/workflows/tests.yml`). They cover sync, export, sharing in, vibes, live words, the Omi lab and MyOmi. The screens themselves have no automatic tests: try a screen change on a phone.
+GitHub runs all three on every pull request and on `main` (`.github/workflows/tests.yml`). The first two cover sync, export, sharing in, vibes, live words, the Omi lab and MyOmi. The browser check opens the app in Chrome at phone size, talks, writes, saves, finds the card in earlier, then opens and plays it with no network. It says nothing about iPhone, a real voice, Google sign-in or how things look: try those on a phone.
 
 ## Publish and versions
 
-GitHub Pages serves the `main` branch as is. The version is the release date: run `scripts/bump-version.sh` before each release that changes the app (it writes `js/version.js`, `version.json` and the service-worker cache name; a second release the same day becomes `2026.12.16.2`).
+After a merge to `main`, GitHub runs the tests; when they pass, it numbers the app and publishes it to GitHub Pages (`.github/workflows/tests.yml`). The version is the day of the merge, then `.2`, `.3` … for later merges that day (`scripts/stamp-version.sh`). The numbers exist only in the published copy: in this repository, and on any copy that is not the live app, the version reads "preview".
 
 The foot of settings shows the version with a **refresh** link. Refresh clears the cached files and reloads. The app also checks `version.json` when it opens or comes back to the front; the settings tab and the version line brighten when a newer one is out.
 

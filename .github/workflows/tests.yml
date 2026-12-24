@@ -1,5 +1,5 @@
-# Runs every automatic test on each pull request, and on main after a merge.
-# It only tests: GitHub Pages publishes main by itself, separately from this.
+# Runs every automatic test, and one card made in a real browser, on each pull request, and on main after a merge.
+# After a merge, when everything passes, it also numbers and publishes the app.
 name: tests
 on:
   pull_request:
@@ -7,6 +7,9 @@ on:
     branches: [main]
 permissions:
   contents: read
+concurrency: # a newer push to the same pull request (or to main) replaces the run before it
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
 jobs:
   test:
     runs-on: ubuntu-24.04
@@ -22,3 +25,42 @@ jobs:
         run: node --test tests/*.test.mjs
       - name: MyOmi's transcriber on the Mac
         run: python3 -m unittest discover myomi/mac
+  browser:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      # Uses the Chrome that comes with GitHub's machine; downloading another takes longer and can hang.
+      - run: npm install --no-save --no-package-lock playwright@1.63.0
+        env:
+          PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: 1
+      - name: Make a card, then open it again with no network
+        run: node tools/check.mjs
+        env:
+          CHROME_CHANNEL: chrome
+  # Publishes main once both jobs above pass. Pages must be set to "GitHub Actions" (Settings > Pages > Source).
+  publish:
+    if: github.event_name == 'push'
+    needs: [test, browser]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.publish.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0 # the version counts the day's merges
+      - run: scripts/stamp-version.sh
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: .
+      - id: publish
+        uses: actions/deploy-pages@v5
