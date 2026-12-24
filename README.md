@@ -61,7 +61,6 @@ The foot of settings shows the version with a **refresh** link. Refresh clears t
 - `myomi/`: MyOmi, Hoshun's own app for an Omi pendant, which can send clips to Nowness: [myomi/README.md](myomi/README.md).
 - `omi-lab/`: a test page for the pendant: [omi-lab/README.md](omi-lab/README.md).
 - `mictest.html`: a microphone test page, linked from settings → advanced.
-- `fonts.html`: the lettering comparison page.
 
 ## Vibes (templates in the code)
 

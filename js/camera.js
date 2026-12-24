@@ -103,7 +103,7 @@ function flash() {
 }
 
 // The phone's own picker. capture=true asks for the camera directly; otherwise its library, photos and videos together.
-export function pickFile(capture) {
+function pickFile(capture) {
   return new Promise(resolve => {
     const input = $('photoFile');
     input.accept = capture ? 'image/*' : 'image/*,video/*';
@@ -131,7 +131,7 @@ $('camLibrary').onclick = async () => {
 };
 
 // Photos and videos from the phone's library, ordered by when they were taken; null if none were picked.
-export async function pickLibrary() {
+async function pickLibrary() {
   const f = await pickFile(false);
   return f?.length ? byTimeTaken(f) : null;
 }
