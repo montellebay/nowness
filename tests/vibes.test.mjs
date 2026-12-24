@@ -45,3 +45,15 @@ test('the editor draws a vibe with its own picture addresses', () => {
   assert.equal(asTemplate(m, () => 'blob:editor').images.cover, 'blob:editor');
   assert.notEqual(worn, 'blob:editor');
 });
+
+test('the app starts on the colours of the default vibe', async () => {
+  const { DEFAULT_VIBE, getTemplate } = await import('../js/templates.js');
+  const { readFileSync } = await import('node:fs');
+  const read = f => readFileSync(new URL('../' + f, import.meta.url), 'utf8');
+  const { top, bottom } = getTemplate(DEFAULT_VIBE).colors;
+  const manifest = JSON.parse(read('manifest.webmanifest')), page = read('index.html');
+  assert.equal(manifest.theme_color, top);
+  assert.equal(manifest.background_color, bottom);
+  assert.ok(page.includes(`<meta name="theme-color" content="${top}">`));
+  assert.ok(page.includes(`{ top: '${top}', bottom: '${bottom}', paint: '1' }`));
+});

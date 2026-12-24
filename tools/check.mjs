@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 // Opens the app in Chrome at phone size, makes a card the way a person would, and stops on any error.
 //   node tools/check.mjs            needs Playwright and openssl
-// Steps: talk (Chrome's own test microphone), end the clip, write, save, find the card in earlier; then stop the server
+// Steps: talk (Chrome's own test microphone), end the clip, write, save, find the card in earlier; open in one of our vibes
+// and in one made on the phone, with no other vibe showing first; then stop the server
 // and open the app again without a network: the card must still be there and its clip must still play.
 // It cannot stand in for an iPhone, a real voice, Google sign-in or how things look: try those on a phone.
 import https from 'node:https';
@@ -70,6 +71,53 @@ try {
   now('find the card in earlier');
   await page.click('#card [data-tab=earlier]');
   await page.locator('#list li', { hasText: WORDS }).waitFor();
+
+  now('open in the vibe worn last, with nothing of another vibe before it');
+  const fresh = await browser.newContext({ ...devices['Pixel 7'], ignoreHTTPSErrors: true, serviceWorkers: 'block' });
+  const look = await fresh.newPage();
+  look.on('pageerror', e => bad(`page error: ${e.message}`));
+  // Every vibe whose words were on screen, in order.
+  await look.addInitScript(() => {
+    window.seen = [];
+    const watch = () => {
+      const title = document.getElementById('title');
+      if (title && getComputedStyle(title).visibility === 'visible') {
+        const vibe = document.documentElement.dataset.tpl || 'none';
+        if (window.seen.at(-1) !== vibe) window.seen.push(vibe);
+      }
+      requestAnimationFrame(watch);
+    };
+    watch();
+  });
+  const background = () => look.evaluate(() => getComputedStyle(document.documentElement).backgroundColor);
+  await look.goto(url);
+  await look.locator('#talkBtn').waitFor();
+  await look.evaluate(async () => {
+    const { putVibe } = await import('./js/db.js');
+    await putVibe({ id: 'mine', name: 'mine', createdAt: 1, words: { title: 'mine', call: 'mine', buttons: {} },
+      colors: { top: '#aa3333', bottom: '#ffdddd', sun: '#ffffff', glow: '.7', ink: '#220000' } });
+  });
+  for (const [vibe, color] of [['ocean', 'rgb(185, 221, 230)'], ['mine', 'rgb(255, 221, 221)']]) {
+    await look.evaluate(id => {   // worn, then opened once so its background is remembered
+      const s = JSON.parse(localStorage.getItem('nowness.settings'));
+      localStorage.setItem('nowness.settings', JSON.stringify({ ...s, template: id }));
+    }, vibe);
+    await look.reload();
+    await look.locator(`html[data-tpl=${vibe}] #talkBtn`).waitFor();
+    let release;
+    const held = new Promise(go => { release = go; });
+    await look.route('**/js/main.js', async r => { await held; await r.continue(); });   // the moment before the app's code arrives
+    await look.reload({ waitUntil: 'commit' });
+    await look.locator('#talkBtn').waitFor({ state: 'attached' });
+    if (await background() !== color) bad(`${vibe}: the page starts on ${await background()}, not ${color}`);
+    if (await look.locator('#talkBtn').isVisible()) bad(`${vibe}: the buttons show before the vibe is on`);
+    release();
+    await look.locator(`html[data-tpl=${vibe}] #talkBtn`).waitFor();
+    const seen = await look.evaluate(() => window.seen.join(', '));
+    if (seen !== vibe) bad(`${vibe}: the words on screen went through: ${seen}`);
+    await look.unroute('**/js/main.js');
+  }
+  await fresh.close();
 
   now('keep the app on the phone');
   await page.evaluate(() => Promise.race([navigator.serviceWorker.ready,

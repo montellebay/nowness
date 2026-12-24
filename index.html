@@ -3,11 +3,26 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
-<meta name="theme-color" content="#7fb2e5">
+<meta name="theme-color" content="#8ca9b7">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="Nowness">
 <title>Nowness</title>
+<script>
+// Before anything is drawn: the background of the vibe worn last (kept by keepLook in js/main.js), or the default vibe's on a new phone.
+{
+  let look;
+  try { look = JSON.parse(localStorage.getItem('nowness.look')); } catch {}
+  look ||= { top: '#8ca9b7', bottom: '#c0c0b7', paint: '1' };
+  const root = document.documentElement;
+  root.style.setProperty('--top', look.top);
+  root.style.setProperty('--bottom', look.bottom);
+  root.dataset.paint = look.paint;
+  document.querySelector('meta[name=theme-color]').content = look.top;
+}
+</script>
+<!-- Only that background shows until the vibe is on (dress in js/templates.js sets data-tpl). -->
+<style>html:not([data-tpl]) body > * { visibility: hidden; }</style>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="icons/icon-180.png">
@@ -24,7 +39,7 @@
 <main id="card" class="view">
   <header class="when">
     <div class="toprow"><p id="cardTime" class="small"></p></div>
-    <h1 id="title">the light is here</h1>
+    <h1 id="title"></h1>
   </header>
 
   <section id="flow" class="flow" hidden>
@@ -55,7 +70,7 @@
   <p id="note" class="small note" hidden></p>
 
   <section class="stage">
-    <p id="hint" class="hint">touch the light</p>
+    <p id="hint" class="hint"></p>
     <!-- One bar: photo, talk, write. While talking, the middle shows that it is listening (a light that moves
          with the voice, not a button) and the square beside it ends this clip. No word ever flips meaning. -->
     <!-- Which language the live words listen for. It sits on the talk bar because it is about speaking, not about the app.

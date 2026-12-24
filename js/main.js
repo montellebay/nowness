@@ -115,8 +115,9 @@ const findTpl = id => customs.find(t => t.id === id) || getTemplate(id);
 let T = getTemplate(settings.template);
 async function loadVibes() {
   try { customs = (await db.allVibes()).map(v => asTemplate(v)); } catch { customs = []; }
-  if (settings.template !== T.id) { const t = findTpl(settings.template); if (t.id === settings.template) { T = t; tick(); render(); } }
-  else if (T.custom) { T = findTpl(T.id); tick(); render(); }
+  T = findTpl(settings.template);   // a vibe made here has new picture addresses after each reading
+  tick();
+  render();
 }
 
 // ---------- the card ----------
@@ -332,8 +333,14 @@ function renderWords() {
 }
 
 // ---------- sky, title and language ----------
+// Remember the background on the page, so the next opening starts with it (the script at the top of index.html).
+function keepLook() {
+  const root = document.documentElement, color = k => root.style.getPropertyValue(k);
+  try { localStorage.setItem('nowness.look', JSON.stringify({ top: color('--top'), bottom: color('--bottom'), paint: root.dataset.paint })); } catch {}
+}
 function tick() {
   applyTemplate(T, new Date());
+  keepLook();
   if (isEmpty(card) && !listening) { card.createdAt = Date.now(); $('title').textContent = say(T.title); }
   renderHint();
 }
@@ -1252,7 +1259,7 @@ $('tplFind').onclick = () => findMore();
 
 const makerHooks = {
   back: () => go('now'),
-  saved: async vibe => { freeURLs(vibe.id); await loadVibes(); if (T.id === vibe.id) { T = findTpl(vibe.id); applyTemplate(T); render(); } },
+  saved: async vibe => { freeURLs(vibe.id); await loadVibes(); },
   wear: id => { wear(id); go('now'); },
   deleted: async id => {
     freeURLs(id);
@@ -1423,10 +1430,11 @@ async function route() {
 }
 addEventListener('popstate', () => { if (!sheetsStepped()) route(); });
 
-// Start: the sky, then the cover. A card left open a little while ago is offered there, not reopened.
-tick();
+// Start: the vibe, then the cover. A card left open a little while ago is offered there, not reopened.
+// One of our vibes shows at once. One made on this phone shows when it has been read from storage; until then only its background does.
+// (If storage has not answered by the first 30 s tick, the default vibe shows instead.)
 renderLang();
-render();
+if (T.id === settings.template) { tick(); render(); }
 loadVibes();
 route();
 leaveStaleSheet();   // reloaded while settings were open
