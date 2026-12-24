@@ -3,6 +3,8 @@
 A personal app for one Omi pendant, not a shared product. Separate from Nowness (own page, own IndexedDB `myomi`). Chrome on Android or Mac:
 https://nowness.montellebay.com/myomi/
 
+- **Icon** (`icons/`): `pendant-maskable-512.png` is a full square that Android cuts to its own shape; keep the art within the middle 80%
+  circle. The other two have their own rounded corners. A new picture gets new file names, so phones notice it.
 - **Audio** (home): the list by day (days fold, remembered), each clip with a ⋯ for title, Send to Nowness and delete, and a pendant line with **Sync**: connect, set the clock, copy what is waiting, disconnect.
   With firmware 3.0.26+nw2 or later, clips start at the start markers the pendant writes (power-on, and each stopped ->
   recording), and audio that follows on without a marker joins the clip the last sync ended with. With older firmware each
