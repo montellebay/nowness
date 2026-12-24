@@ -46,6 +46,8 @@ GitHub runs all three on every pull request and on `main` (`.github/workflows/te
 
 After a merge to `main`, GitHub runs the tests; when they pass, it numbers the app and publishes it to GitHub Pages (`.github/workflows/tests.yml`). The version is the day of the merge, then `.2`, `.3` … for later merges that day (`scripts/stamp-version.sh`). The numbers exist only in the published copy: in this repository, and on any copy that is not the live app, the version reads "preview".
 
+Each pull request also gets a preview: its own copy of the app on Cloudflare Pages (project `nowness-preview`), with the link in a comment on the pull request. It starts with no cards and keeps its own; Google sign-in, sync, shared vibes and bug reports do not work there, because the server accepts only the live address.
+
 The foot of settings shows the version with a **refresh** link. Refresh clears the cached files and reloads. The app also checks `version.json` when it opens or comes back to the front; the settings tab and the version line brighten when a newer one is out.
 
 ## Not yet
