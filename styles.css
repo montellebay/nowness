@@ -244,10 +244,8 @@ body.blank .hint { margin-block: auto; font-size: calc(25px * var(--display-scal
 .writing strong { font-weight: 600; }
 .writing a { color: inherit; text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 3px; }
 .writing.bare .ProseMirror p::before { content: 'write what is here…'; float: left; height: 0; color: var(--soft); font-style: italic; pointer-events: none; }
-/* "Aa" beside the title, only while writing; it folds out bold and bullets above the bar. */
-#textBtn, body:not(.inwriting) .texttools { display: none; }
-body.inwriting #textBtn { display: grid; font-weight: 500; }
-body.inwriting .when h1 { padding-right: 56px; }
+/* Bold and bullets, above the bar, only while writing. */
+body:not(.inwriting) .texttools { display: none; }
 .texttools { display: flex; justify-content: center; gap: 10px; }
 .texttools .pill { width: 56px; padding: 0; display: grid; place-items: center; font-weight: 600; font-size: 19px; }
 .texttools .pill[aria-pressed=true] { background: color-mix(in srgb, var(--ink) 14%, transparent); border-color: color-mix(in srgb, var(--ink) 45%, transparent); }

@@ -187,14 +187,13 @@ try {
   await page.click('#partDelete');
   await page.click('#confirmYes');
   await page.locator('#words .clip').waitFor({ state: 'detached' });
-  now('bold and bullets: "- ", the shortcut, the buttons behind "Aa", and pasting');
+  now('bold and bullets: "- ", the shortcut, the buttons, and pasting');
+  if (await page.locator('#boldBtn').isVisible()) bad('the formatting buttons show while nothing is being written');
   await page.click('#addHere');
-  if (await page.locator('#boldBtn').isVisible()) bad('the formatting buttons show before "Aa" is touched');
   await page.keyboard.type('- one');
   await page.keyboard.press('Enter');
   await page.keyboard.press('ControlOrMeta+b');
   await page.keyboard.type('two');
-  await page.click('#textBtn');
   await page.click('#boldBtn');
   await page.keyboard.type(' plain');
   await page.keyboard.press('Enter');

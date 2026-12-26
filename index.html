@@ -41,7 +41,6 @@
     <div class="toprow"><p id="cardTime" class="small"></p></div>
     <h1 id="title"></h1>
     <!-- What concerns the whole card. What concerns one part of it is in the bar at the foot, once that part is touched. -->
-    <button id="textBtn" class="pill more" aria-label="formatting" aria-expanded="false" aria-controls="textTools">Aa</button>
     <button id="cardMore" class="pill more" aria-label="more for this card" aria-expanded="false" aria-controls="cardMenu" hidden><svg width="18" height="4" viewBox="0 0 18 4" fill="currentColor" aria-hidden="true"><circle cx="2" cy="2" r="1.7"/><circle cx="9" cy="2" r="1.7"/><circle cx="16" cy="2" r="1.7"/></svg></button>
     <div id="cardMenu" class="menu" hidden>
       <button id="marginLink">annotation</button>
@@ -86,8 +85,8 @@
          Every picked language is shown; the softly filled one is on. Shown only when live words are on, two or more are picked,
          and the card has started (styles.css hides it on the blank home screen). -->
     <div id="speakIn" class="speakin" role="group" aria-labelledby="speakInLead" hidden><span id="speakInLead">speaking in</span><span id="speakLangs" class="seg"></span></div>
-    <!-- While writing, "Aa" beside the title folds these out: what the next words, or the picked ones, look like. -->
-    <div id="textTools" class="texttools" role="group" aria-label="formatting" hidden>
+    <!-- Shown while a written section is being typed in: what the next words, or the picked ones, look like. -->
+    <div id="textTools" class="texttools" role="group" aria-label="formatting">
       <button id="boldBtn" class="pill" aria-label="bold" aria-pressed="false">B</button>
       <button id="listBtn" class="pill" aria-label="bullets" aria-pressed="false"><svg viewBox="0 0 24 20" width="24" height="20" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" fill="currentColor" aria-hidden="true"><circle cx="3" cy="4" r="1.3"/><circle cx="3" cy="10" r="1.3"/><circle cx="3" cy="16" r="1.3"/><path d="M9 4h12M9 10h12M9 16h12"/></svg></button>
     </div>

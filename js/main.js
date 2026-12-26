@@ -32,7 +32,7 @@ const SHORT = { 'en-US': 'English', 'en-GB': 'English UK', 'zh-CN': '中文', 'z
 const shortName = code => SHORT[code] || code;
 
 const SKEY = 'nowness.settings';
-const settings = Object.assign({ live: true, lang: '', langs: null, key: '', template: DEFAULT_VIBE, keepAudio: 'all', textSize: 2, textTools: false }, safeJSON(localStorage.getItem(SKEY)));
+const settings = Object.assign({ live: true, lang: '', langs: null, key: '', template: DEFAULT_VIBE, keepAudio: 'all', textSize: 2 }, safeJSON(localStorage.getItem(SKEY)));
 // Once (2026.12.20.8): Sky was the default every phone saved without asking, so a phone on Sky moves to Mt Shasta, the new default.
 // After that, Sky stays if picked again.
 if (!settings.shastaOnce) { if (settings.template === 'sky') settings.template = DEFAULT_VIBE; settings.shastaOnce = true; }
@@ -797,13 +797,6 @@ function closeWriter() {
   close();
   delete el.dataset.shown;
 }
-// "Aa", beside the title while writing, folds the bold and bullet buttons out and away. It stays as it was left, on this phone.
-function showTextTools() {
-  $('textTools').hidden = !settings.textTools;
-  $('textBtn').setAttribute('aria-expanded', settings.textTools);
-}
-showTextTools();
-$('textBtn').onclick = () => { settings.textTools = !settings.textTools; saveSettings(); showTextTools(); };
 $('boldBtn').onclick = () => writer?.bold();
 $('listBtn').onclick = () => writer?.bullets();
 // A clip's spoken words stay plain, so the phone's own bold does nothing there.
@@ -815,13 +808,13 @@ const isTextField = el => !!el && $('card').contains(el) && ((el.tagName === 'TE
 function syncTyping() {
   const el = document.activeElement;
   body.classList.toggle('typing', isTextField(el));
-  body.classList.toggle('inwriting', isTextField(el) && !!el.closest('[data-w]'));   // "Aa" shows
+  body.classList.toggle('inwriting', isTextField(el) && !!el.closest('[data-w]'));   // the bold and bullet buttons show
 }
 $('card').addEventListener('focusin', syncTyping);
 $('card').addEventListener('focusout', () => setTimeout(syncTyping, 0));   // after focus has landed wherever it goes next
 // The short bar's buttons keep the text field's focus when pressed, so nothing moves under the finger before the tap lands;
 // each button then closes the keyboard itself.
-for (const id of ['photoBtn', 'talkBtn', 'doneBtn', 'partDone', 'textBtn', 'boldBtn', 'listBtn']) $(id).addEventListener('mousedown', e => { if (body.classList.contains('typing')) e.preventDefault(); });
+for (const id of ['photoBtn', 'talkBtn', 'doneBtn', 'partDone', 'boldBtn', 'listBtn']) $(id).addEventListener('mousedown', e => { if (body.classList.contains('typing')) e.preventDefault(); });
 function endTyping() {
   const el = document.activeElement;
   if (isTextField(el)) el.blur();
