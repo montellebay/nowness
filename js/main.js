@@ -127,6 +127,9 @@ let card = db.newCard();
 // The card you are making is "home": the now tab always leads back to it. A card opened from earlier is only being looked at
 // (`browsing`): the earlier tab stays lit, back returns to the list, and now returns home.
 let home = card, browsing = false;
+// A card opened from earlier is for reading: its words, photos and players only. "continue editing" brings the rest, save puts it back.
+let editing = false;
+const isReading = () => browsing && !editing;
 // The next place in the card's sequence. Taken the moment something is added, so a recording ended by a photo comes before it.
 let seqTaken = { id: null, n: 0 };
 function nextSeq() {
@@ -218,6 +221,7 @@ function setCard(c, { browse = false } = {}) {
   if (c.writings) c.writings = c.writings.filter(w => w.text.trim());   // a written section left without words is not kept
   card = c;
   browsing = browse;
+  editing = false;
   if (!browse) home = c;
   writing = marginOpen = false;
   fixing = null;
@@ -236,6 +240,7 @@ function render() {
   body.classList.toggle('blank', blank);
   body.classList.toggle('listening', on);
   body.classList.toggle('opencard', !blank);
+  body.classList.toggle('reading', isReading());   // styles.css puts the editing controls away
 
   const d = new Date(c.createdAt);
   $('title').textContent = say(T.title, d);
@@ -248,11 +253,14 @@ function render() {
     editedInDrive(c.id) ? 'a copy of this card edited in Google Drive is kept there beside it' : ''].filter(Boolean);
   $('cardNote').textContent = notes.join('. ');
   $('cardNote').hidden = !notes.length;
-  $('player').hidden = c.recordings.length < 2 || on;   // one clip: its own player is enough
+  $('player').hidden = c.recordings.length < 2 || on || isReading();   // one clip: its own player is enough
   $('typed').hidden = !c.text && document.activeElement !== $('typed');   // typed words from older versions, above the rest
   if ($('typed').value !== (c.text || '')) $('typed').value = c.text || '';
+  $('typed').readOnly = isReading();
   fitTyped();
-  $('marginWrap').hidden = !(marginOpen || c.margin);
+  $('marginWrap').hidden = isReading() || !(marginOpen || c.margin);
+  $('marginText').hidden = !isReading() || !c.margin?.trim();
+  $('marginText').textContent = c.margin || '';
   if ($('margin').value !== (c.margin || '')) $('margin').value = c.margin || '';
   const loose = sequenced(c) ? [] : c.photos.filter(p => !p.rec);   // older cards only: photos taken while not talking sit above the words
   $('loose').hidden = !loose.length;
@@ -315,7 +323,7 @@ function renderWords() {
         <button class="play" data-play="${esc(id)}" aria-label="Play this clip"><span></span></button>
         <div class="track"><input type="range" min="0" max="1000" value="0" data-scrub="${esc(id)}" aria-label="Position in this clip"></div>
         <span class="small" data-pos="${esc(id)}">0:00 / ${mmss(x.r.duration)}</span></div>` : '';
-    const fix = x.r && !on ? `<button class="link small fix" data-fix="${esc(id)}">${mine ? 'done' : 'edit transcription'}</button>` : '';
+    const fix = x.r && !on && !isReading() ? `<button class="link small fix" data-fix="${esc(id)}">${mine ? 'done' : 'edit transcription'}</button>` : '';
     return `<section class="clip${mine ? ' fixing' : ''}">${player}<div class="clipwords" data-words="${esc(id)}"${mine ? ' contenteditable="true"' : ''}>${words}</div>${fix}</section>`;
   }).join('');
   if (el.dataset.html !== html) {
@@ -326,6 +334,7 @@ function renderWords() {
   for (const t of el.querySelectorAll('textarea[data-w]')) {
     const w = (c.writings || []).find(x => x.id === t.dataset.w);
     if (w && t.value !== w.text) t.value = w.text;
+    t.readOnly = isReading();
     fit(t);
   }
   el.hidden = !html;
@@ -404,6 +413,7 @@ async function beginTalk() {
     return false;
   }
   listening = l;
+  editing = true;   // a card being talked to is being edited, however the talk was started
   stickToEnd = true;
   voiceAmp = 0; voicePhase = 0; voiceAt = 0;
   render();
@@ -565,8 +575,8 @@ async function showPhoto(id) {
   $('lbSeen').textContent = shown.seen ? (shown.seen.text || 'no words were found in this photo') : '';
   $('lbSeen').hidden = !shown.seen;
   $('lbRead').textContent = shown.seen ? 'read again' : 'read the words';
-  $('lbRead').hidden = vid || !settings.key;
-  $('lbForget').hidden = false;
+  $('lbRead').hidden = vid || !settings.key || isReading();
+  $('lbForget').hidden = isReading();
   $('lbShare').hidden = !canShareFiles;
   $('lightbox').showModal();
 }
@@ -641,6 +651,7 @@ $('loose').onclick = e => { const b = e.target.closest('[data-photo-id]'); if (b
 $('photoBtn').onclick = () => { if (stopping) return; endTyping(); photo(); };   // while talking, a photo ends the clip first
 $('writeBtn').onclick = () => stopping || listening ? null : write();
 $('settleBtn').onclick = settle;
+$('editBtn').onclick = () => { editing = true; render(); };
 
 // Write adds a written section at the end of the card, as talk adds a clip and photo adds a photo.
 // Touching write again while the last section is an empty written one just returns to it.
@@ -661,7 +672,7 @@ async function write() {
 // ---------- typing on the card ----------
 // While a text field on the card has focus (a written section, the annotation, a clip's words being edited), the keyboard is up
 // and the foot of the card shrinks to one bar: photo · talk · done. The state is exactly "a text field on the card has focus".
-const isTextField = el => !!el && $('card').contains(el) && (el.tagName === 'TEXTAREA' || el.isContentEditable);
+const isTextField = el => !!el && $('card').contains(el) && ((el.tagName === 'TEXTAREA' && !el.readOnly) || el.isContentEditable);
 function syncTyping() { body.classList.toggle('typing', isTextField(document.activeElement)); }
 $('card').addEventListener('focusin', syncTyping);
 $('card').addEventListener('focusout', () => setTimeout(syncTyping, 0));   // after focus has landed wherever it goes next
@@ -683,14 +694,18 @@ $('voiceBtn').onclick = async () => {
 };
 
 // Save: put the card away for now and bring up a blank one. The card can be opened again from earlier and added to, any time.
-// A card opened from earlier goes back to the list once saved.
+// A card opened from earlier stays in view, back to reading; one with nothing left on it is gone, so the list shows instead.
 async function settle() {
   if (listening) await finish();
   if (fixing) await doneFixing();
   stopAudio();
   const had = !isEmpty(card);
   if (had) { card.settledAt = Date.now(); await keep(card, { content: false }); }
-  if (browsing) return go('earlier');
+  if (browsing) {
+    if (!had) return go('earlier');
+    editing = marginOpen = false;
+    return render();
+  }
   setCard(db.newCard());
   if (had) showNote(T.w.settled, 3500);
 }
