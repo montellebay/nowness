@@ -4,7 +4,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { sync, freeUp, FORMAT } from '../js/drive/sync.js';
+import { sync, audioInDrive, audioToRemove, removeAudio, FORMAT } from '../js/drive/sync.js';
 import { SHOWN, HIDDEN } from '../js/drive/drive.js';
 import { bump, bodyOf } from '../js/versions.js';
 import { stable, hasContent } from '../js/format.js';
@@ -107,7 +107,7 @@ class Phone {
     },
     putMedia: async (kind, id, blob, sha256) => { this.mediaMap.set(id, { blob, sha256 }); },
     deleteMedia: async (kind, id) => { this.mediaMap.delete(id); },
-    letGo: async (kind, id, sha256) => { this.mediaMap.set(id, { sha256 }); } }; }
+    letGo: async (kind, id, sha256, bytes) => { this.mediaMap.set(id, { sha256, bytes }); } }; }
 }
 const both = async (drive, ...phones) => { for (const p of phones) await sync(drive, p); };
 
@@ -460,10 +460,13 @@ test('free up space: counted first, then recordings leave Drive and every phone,
   a.add('c1', T0, { text: 'old', audio: 'old voice', photo: 'pic' });
   a.add('c2', T0 + DAY, { text: 'dear', audio: 'dear voice' });
   await both(drive, a, b);
-  const pick = id => id === 'c1';
-  assert.deepEqual(await freeUp(drive, { pick }), { count: 1, bytes: 9 });
+  const rows = await audioInDrive(drive, a);
+  assert.deepEqual(rows.map(r => [r.card.id, r.count, r.bytes]), [['c2', 1, 10], ['c1', 1, 9]]);   // largest first
+  const go = audioToRemove(rows, new Set(['c1']));
+  assert.equal(go.shas.size, 1); assert.equal(go.bytes, 9);
   assert.equal(drive.live('media').length, 3);   // counting changed nothing
-  assert.deepEqual(await freeUp(drive, { pick, go: true }), { count: 1, bytes: 9 });
+  await removeAudio(drive, go.shas);
+  assert.deepEqual((await audioInDrive(drive, a)).map(r => r.card.id), ['c2']);
   assert.equal(drive.live('media').length, 2);
   assert.equal(drive.live('removed').length, 1);
   assert.equal(drive.live('removed')[0].path, 'hidden');
@@ -485,6 +488,48 @@ test('free up space: counted first, then recordings leave Drive and every phone,
   const nc = await sync(drive, c);
   assert.equal(nc.freed, 1); assert.equal(nc.mediaUp, 0);
   assert.equal(drive.live('media').length, 2);
+});
+
+test('free up space: later syncs see no change, so no card is kept twice', async () => {
+  const drive = new FakeDrive(), a = new Phone('aaaa'), b = new Phone('bbbb');
+  a.add('c1', T0, { audio: 'old voice' });
+  await both(drive, a, b);
+  await removeAudio(drive, audioToRemove(await audioInDrive(drive, a), new Set(['c1'])).shas);
+  await both(drive, a, b);
+  drive.reset();
+  await both(drive, a, b, a, b);
+  assert.deepEqual([a.cardMap.size, b.cardMap.size], [1, 1]);
+  assert.deepEqual([drive.calls.create, drive.calls.update], [0, 0]);
+});
+
+test('audio let go by an earlier version, which forgot the file size: the size comes back from Drive, no card is kept twice', async () => {
+  const drive = new FakeDrive(), a = new Phone('aaaa');
+  a.add('c1', T0, { audio: 'old voice' });
+  await sync(drive, a);
+  await removeAudio(drive, audioToRemove(await audioInDrive(drive, a), new Set(['c1'])).shas);
+  await sync(drive, a);
+  const { sha256 } = a.mediaMap.get('c1a');
+  a.mediaMap.set('c1a', { sha256 });   // as the earlier version left it
+  drive.reset();
+  await sync(drive, a);
+  await sync(drive, a);
+  assert.equal(a.cardMap.size, 1);
+  assert.equal(drive.calls.update, 0);
+});
+
+test('free up space: a file that a card not picked also uses stays; cards not on this phone are not listed', async () => {
+  const drive = new FakeDrive(), a = new Phone('aaaa'), b = new Phone('bbbb');
+  a.add('c1', T0, { audio: 'same sound' });
+  a.add('c2', T0 + DAY, { audio: 'same sound' });
+  b.add('c3', T0 + DAY, { audio: 'only on b' });
+  await sync(drive, a);
+  await sync(drive, b);
+  const rows = await audioInDrive(drive, a);
+  assert.deepEqual(rows.map(r => r.card.id), ['c1', 'c2']);
+  const one = audioToRemove(rows, new Set(['c1']));
+  assert.deepEqual([one.shas.size, one.bytes, one.shared.size], [0, 0, 1]);
+  const both2 = audioToRemove(rows, new Set(['c1', 'c2']));
+  assert.deepEqual([both2.shas.size, both2.bytes, both2.shared.size], [1, 10, 0]);
 });
 
 // "words only" as the app does it: the card first, then the file.

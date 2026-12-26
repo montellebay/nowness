@@ -148,8 +148,8 @@ export const rememberMedia = async (kind, id, marks) => {
   const rec = await getMedia(kind, id);
   if (rec) await tx(mediaStore(kind), 'readwrite', s => { s.put({ ...rec, ...marks }); });
 };
-// A recording removed to free space: the file goes, its fingerprint stays.
-export const letGoMedia = (kind, id, sha256) => tx(mediaStore(kind), 'readwrite', s => { s.put({ id, sha256 }); });
+// A recording removed to free space: the file goes, its fingerprint and size stay, so the card still reads the same to sync.
+export const letGoMedia = (kind, id, sha256, bytes) => tx(mediaStore(kind), 'readwrite', s => { s.put({ id, sha256, bytes }); });
 export const deleteMedia = (kind, id) => tx(mediaStore(kind), 'readwrite', s => { s.delete(id); });
 // The size of every recording and photo on the phone, by id.
 export async function mediaSizes() {

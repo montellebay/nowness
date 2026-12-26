@@ -54,7 +54,7 @@ async function describe(card, phone) {
     const { file, ...out } = m;   // `file` belonged to the test version's layout
     if (!sha) return out;
     out.sha256 = sha;
-    const bytes = held?.blob?.size ?? m.bytes;
+    const bytes = held?.blob?.size ?? held?.bytes ?? m.bytes;
     if (bytes != null) out.bytes = bytes;
     media.push({ kind, id: m.id, sha, mime: m.mime || held?.blob?.type || '', blob: held?.blob || null });
     return out;
@@ -145,7 +145,7 @@ async function readPhone({ phone, mine, deletedHere, removed, n }) {
   for (const c of await phone.cards()) if (hasContent(c) && !deletedHere.has(c.id)) mine.set(c.id, await describe(c, phone));
   for (const d of mine.values()) for (const m of d.media) {
     if (m.kind !== 'audio' || !m.blob || !removed.has(m.sha)) continue;
-    await phone.store.letGo('audio', m.id, m.sha);   // the file goes; its fingerprint stays, so the card still knows what it was
+    await phone.store.letGo('audio', m.id, m.sha, m.blob.size);   // the file goes; its fingerprint and size stay, so the card still knows what it was
     m.blob = null;
     n.freed++;
   }
@@ -165,7 +165,7 @@ async function bringIn(s) {
 async function bringInFile(s, id, f, progress) {
   const { drive, phone, mine, waiting, skip, n } = s;
   if (waiting.has(id)) return;
-  const here = mine.get(id);
+  let here = mine.get(id);
   if (here && here.sha === f.props.sha) return;
   if (skip(id) && !here) { waiting.add(id); return; }
   s.onProgress(`bringing in cards… ${++progress.i}`);
@@ -177,6 +177,11 @@ async function bringInFile(s, id, f, progress) {
     return;
   }
   if (!here) { if (await take(s, card)) n.down++; else waiting.add(id); return; }
+  if (await sizesFrom(card, phone)) {
+    here = await describe(here.card, phone);
+    mine.set(id, here);
+    if (here.sha === f.props.sha) return;
+  }
   const there = await describe(card, phone);
   // The card itself. The same version with different content (cards from before versions) counts as changed apart.
   let order = compareStamps(here.card.v || {}, card.v || {});
@@ -194,6 +199,18 @@ async function bringInFile(s, id, f, progress) {
     else await keepSecond(s, there, false);
   }
   if (await take(s, withMargin(base, m, phone.device), here.card)) n.down++; else waiting.add(id);
+}
+// Until 2026-12-26 a phone that let go of a recording forgot its size, so its card no longer read the same as Drive's copy and was
+// taken for a changed one. The size is put back from that copy, for the very same file only. True if any was.
+async function sizesFrom(card, phone) {
+  let any = false;
+  for (const r of card.recordings) {
+    const held = await phone.media('audio', r.id);
+    if (!held || held.blob || held.bytes != null || r.bytes == null || held.sha256 !== r.sha256) continue;
+    await phone.remember('audio', r.id, { bytes: r.bytes });
+    any = true;
+  }
+  return any;
 }
 // A card with the annotation that mergeMargin settled on.
 function withMargin(card, m, device) {
@@ -392,24 +409,48 @@ function tally(media, cards) {
   return t;
 }
 
-// Free up space: remove recordings from Drive, and (at each phone's next sync) from every phone. Words and photos stay.
-//   pick(cardId): true for a card whose recordings should go. A recording whose card this phone does not hold is left alone.
-//   go: false only counts ({ count, bytes }); true does it. Files go to Drive's trash; a small record in removed/ tells every phone.
-export async function freeUp(drive, { pick, go = false, onProgress = () => {} }) {
+// ---------- free up space: the person picks cards, and their audio leaves Drive and (at each phone's next sync) every phone ----------
+// The cards on this phone whose audio is in Drive, largest first: [{ card, bytes, count, shas }]. A card this phone does not hold
+// is not listed, so its audio is never touched. A file is counted under every card that uses it.
+export async function audioInDrive(drive, phone) {
+  const remote = await drive.list(), sizes = new Map(), rows = [];
+  for (const f of remote.media) if (f.props.kind === 'audio' && f.props.sha) sizes.set(f.props.sha, Number(f.size) || 0);
+  for (const card of await phone.cards()) {
+    const shas = new Set();
+    for (const r of card.recordings || []) {
+      const sha = (await phone.media('audio', r.id))?.sha256;
+      if (sizes.has(sha)) shas.add(sha);
+    }
+    if (shas.size) rows.push({ card, count: shas.size, bytes: [...shas].reduce((n, x) => n + sizes.get(x), 0), shas, sizes });
+  }
+  return rows.sort((a, b) => b.bytes - a.bytes || a.card.createdAt - b.card.createdAt);
+}
+// What goes when these cards are picked: { shas, bytes, shared }. `shared`: files that stay because a card not picked uses them too.
+export function audioToRemove(rows, picked) {
+  const stays = new Set(rows.filter(r => !picked.has(r.card.id)).flatMap(r => [...r.shas]));
+  const out = { shas: new Set(), bytes: 0, shared: new Set() };
+  for (const r of rows) {
+    if (!picked.has(r.card.id)) continue;
+    for (const sha of r.shas) {
+      if (stays.has(sha)) out.shared.add(sha);
+      else if (!out.shas.has(sha)) { out.shas.add(sha); out.bytes += r.sizes.get(sha); }
+    }
+  }
+  return out;
+}
+// Remove exactly these files. They go to Drive's trash; a small record in the hidden folder tells every phone.
+export async function removeAudio(drive, shas, onProgress = () => {}) {
   const remote = await drive.list();
-  const out = { count: 0, bytes: 0 };
   const have = new Set(remote.removed.map(f => f.props.sha));
-  const files = remote.media.filter(f => f.props.kind === 'audio' && f.props.card && pick(f.props.card));
+  const files = remote.media.filter(f => f.props.kind === 'audio' && shas.has(f.props.sha));
+  let done = 0;
   for (const f of files) {
-    out.count++; out.bytes += Number(f.size) || 0;
-    if (!go) continue;
-    onProgress(`removing audio… ${out.count} of ${files.length}`);
-    const sha = f.props.sha;
+    onProgress(`removing audio… ${++done} of ${files.length}`);
+    const { sha, card } = f.props;
     if (!have.has(sha)) {
-      await drive.createHidden(`removed ${sha}.json`, stable({ sha256: sha, card: f.props.card, at: Date.now() }), 'application/json', { nowness: 'removed', sha, card: f.props.card });
+      await drive.createHidden(`removed ${sha}.json`, stable({ sha256: sha, card, at: Date.now() }), 'application/json', { nowness: 'removed', sha, card });
       have.add(sha);
     }
     await drive.trash(f.id);
   }
-  return out;
 }
