@@ -193,9 +193,9 @@
         <p class="small"><b>videos</b> · <span id="ssVideo"></span></p>
         <label class="field"><span><b>audio</b> · new clips only</span>
           <select id="optKeepAudio">
-            <option value="all">all audio</option>
-            <option value="marked">only cards marked "keep the voice"</option>
-            <option value="none">none</option>
+            <option value="all">always</option>
+            <option value="none">never</option>
+            <option value="marked" hidden disabled>only cards marked "keep the voice"</option>
           </select>
         </label>
       </details>
@@ -266,17 +266,11 @@
 <dialog id="freeup" class="sheet">
   <form method="dialog">
     <h2>free up space</h2>
-    <p class="small">Removes audio from your Google Drive and from every phone that syncs with it. Words and photos stay. Removed audio waits in your Drive's trash for 30 days, then Google deletes it.</p>
-    <label class="field">which audio
-      <select id="fuWhich">
-        <option value="unmarked">all except cards marked "keep the voice"</option>
-        <option value="before">audio of cards made before a date</option>
-        <option value="all">all audio</option>
-      </select>
-    </label>
-    <label class="field" id="fuDateRow" hidden>before <input type="date" id="fuDate"></label>
-    <p id="fuCount" class="small" role="status"></p>
-    <div class="actions"><button type="button" id="fuGo" class="pill strong" disabled>remove them</button><button value="close" class="pill">close</button></div>
+    <p class="small">Pick the cards whose audio can go, from Google Drive and all your phones. Words and photos stay.</p>
+    <div id="fuPick" class="fupick" hidden><label class="small">pick all older than <input type="date" id="fuDate"></label></div>
+    <ul id="fuList" class="fulist"></ul>
+    <div class="futotal"><p id="fuCount" class="small" role="status"></p><button type="button" id="fuNone" class="link small" hidden>pick none</button></div>
+    <div class="actions"><button type="button" id="fuGo" class="pill strong" disabled>remove audio</button><button value="close" class="pill">close</button></div>
   </form>
 </dialog>
 

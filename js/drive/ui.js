@@ -3,7 +3,7 @@
 //   storage: how much of Nowness is in Drive, which recordings are kept there from now on, and "free up space" for the past.
 // While connected, a sync runs by itself when the app opens, comes back to the front, and every few minutes.
 import * as db from '../db.js';
-import { sync, freeUp } from './sync.js';
+import { sync, audioInDrive, audioToRemove, removeAudio } from './sync.js';
 import { googleDrive, AuthError } from './drive.js';
 // A drive client on a pass that is fresh now. Throws auth.SignedOut when the person must sign in again.
 const driveNow = async () => { await auth.pass(); return googleDrive(auth.token); };
@@ -16,11 +16,12 @@ const ago = t => { const m = Math.round((Date.now() - t) / 60e3); return m < 2 ?
 const size = b => b < 1e5 ? 'under 0.1 MB' : b < 1e9 ? (b < 1e7 ? (b / 1e6).toFixed(1) : Math.round(b / 1e6)) + ' MB' : (b / 1e9).toFixed(1) + ' GB';
 const plural = (n, one, many = one + 's') => `${n} ${n === 1 ? one : many}`;
 
-// A card is marked by a tag in its annotation, so the mark is plain to see and travels with the card to every phone.
+// The earlier mark "keep the voice": a tag in a card's annotation. No longer offered; it still counts on a phone that was set to
+// send only marked cards' audio, until that setting is changed there.
 export const VOICE_TAG = '#keepvoice';
 export const voiceKept = c => new RegExp(`(^|\\s)${VOICE_TAG}(?![\\p{L}\\p{N}_-])`, 'u').test(c.margin || '');
 
-let hooks = { busy: () => false, current: () => null, changed: async () => {}, keepAudio: () => 'all' };
+let hooks = { busy: () => false, current: () => null, changed: async () => {}, keepAudio: () => 'all', words: () => '' };
 let running = null, note = auth.refused, progress = '';
 const keepRule = () => { const k = hooks.keepAudio(); return k === 'none' ? () => false : k === 'marked' ? voiceKept : () => true; };
 
@@ -48,7 +49,7 @@ const phone = {
   store: {
     putCard: (c, before) => db.putCardAsIs(c, before),   // as Drive holds it, version and all
     putMedia: (kind, id, blob, sha) => db.putMedia(kind, id, blob, sha), deleteMedia: (kind, id) => db.deleteMedia(kind, id),
-    letGo: (kind, id, sha) => db.letGoMedia(kind, id, sha),
+    letGo: (kind, id, sha, bytes) => db.letGoMedia(kind, id, sha, bytes),
   },
 };
 // Cards that have a copy someone edited in Drive (kept there beside the card, never read back).
@@ -102,44 +103,86 @@ export async function syncNow() {
   return running;
 }
 
-// ---------- free up space ----------
-let cardsNow = new Map();
-function picker() {
-  const which = $('fuWhich').value, d = $('fuDate').value;
-  const [y, m, x] = d ? d.split('-').map(Number) : [];
-  const before = d ? new Date(y, m - 1, x).getTime() : 0;
-  return id => {
-    const c = cardsNow.get(id);
-    if (!c) return false;   // a card this phone does not hold is left alone
-    return which === 'all' ? true : which === 'unmarked' ? !voiceKept(c) : before > 0 && c.createdAt < before;
-  };
+// A sync that starts now: one already under way may have read Drive too early, so it is let finish first.
+async function freshSync() {
+  while (running) await running;
+  return syncNow();
 }
-async function countFree() {
-  $('fuDateRow').hidden = $('fuWhich').value !== 'before';
-  $('fuGo').disabled = true;
-  if ($('fuWhich').value === 'before' && !$('fuDate').value) { $('fuCount').textContent = 'Choose a date.'; return; }
-  $('fuCount').textContent = 'counting…';
-  try {
-    const r = await freeUp(await driveNow(), { pick: picker() });
-    $('fuCount').textContent = r.count ? `${plural(r.count, 'audio clip')} · ${size(r.bytes)} would be removed.` : 'No audio matches.';
-    $('fuGo').disabled = !r.count;
-  } catch (e) { $('fuCount').textContent = 'Could not count: ' + (e?.message || e); }
+
+// ---------- free up space ----------
+// The cards whose audio is in Drive, largest first. The person picks; nothing is picked beforehand.
+let rows = [];
+const picks = () => new Set([...$('fuList').querySelectorAll('input:checked')].map(i => i.value));
+const shortDay = t => { const d = new Date(t); return d.toLocaleDateString(undefined, { month: 'short', day: 'numeric', ...(d.getFullYear() !== new Date().getFullYear() && { year: 'numeric' }) }); };
+const long = ms => ms < 60e3 ? `${Math.max(1, Math.round(ms / 1000))} s` : `${Math.round(ms / 60e3)} min`;
+function say(text) { $('fuCount').textContent = text; }
+function countFree() {
+  const n = picks(), r = audioToRemove(rows, n);
+  $('fuGo').disabled = !r.shas.size;
+  $('fuNone').hidden = !n.size;
+  say(!n.size ? 'No card picked.' : `${plural(n.size, 'card')} picked · ${size(r.bytes)}`
+    + (r.shared.size ? ` · ${plural(r.shared.size, 'audio clip')} also in a card that is not picked, so kept` : ''));
+}
+function listFree() {
+  $('fuList').replaceChildren(...rows.map(({ card, bytes }) => {
+    const li = document.createElement('li'), row = document.createElement('label'), box = document.createElement('input');
+    box.type = 'checkbox';
+    box.value = card.id;
+    const words = document.createElement('span'), first = document.createElement('span'), day = document.createElement('span'), much = document.createElement('span');
+    words.className = 'fuwords';
+    first.className = 'first';
+    first.textContent = hooks.words(card).slice(0, 120) || 'a moment without words';
+    day.className = much.className = 'small';
+    day.textContent = shortDay(card.createdAt);
+    much.textContent = `${long(card.recordings.reduce((s, r) => s + (r.duration || 0), 0))} · ${size(bytes)}`;
+    words.append(first, day);
+    row.append(box, words, much);
+    li.append(row);
+    return li;
+  }));
+  $('fuPick').hidden = !rows.length;
+  $('fuNone').hidden = true;
 }
 async function openFree() {
   if (hooks.busy()) return;
-  await syncNow();   // so Drive and this phone agree before anything is counted
-  cardsNow = new Map((await db.allCards()).map(c => [c.id, c]));
-  $('fuWhich').value = 'unmarked';
+  rows = [];
+  listFree();
+  $('fuDate').value = '';
+  $('fuGo').disabled = true;
+  say('reading your Drive…');
   openSheet($('freeup'));
-  await countFree();
+  await freshSync();   // so Drive and this phone agree before anything is listed
+  try {
+    rows = await audioInDrive(await driveNow(), phone);
+    listFree();
+    if (rows.length) countFree(); else say('No audio of the cards on this phone is in your Drive.');
+  } catch (e) { say('Could not read your Drive: ' + (e?.message || e)); }
+}
+// Picks exactly the cards made before the chosen day.
+function pickOlder() {
+  if (!$('fuDate').value) return;
+  const [y, m, d] = $('fuDate').value.split('-').map(Number), before = new Date(y, m - 1, d).getTime();
+  const old = new Set(rows.filter(r => r.card.createdAt < before).map(r => r.card.id));
+  for (const i of $('fuList').querySelectorAll('input')) i.checked = old.has(i.value);
+  countFree();
+}
+function pickNone() {
+  for (const i of $('fuList').querySelectorAll('input')) i.checked = false;
+  $('fuDate').value = '';
+  countFree();
 }
 async function goFree() {
-  $('fuGo').disabled = true;
+  const { shas, bytes } = audioToRemove(rows, picks());
+  $('fuGo').disabled = $('fuNone').hidden = $('fuList').inert = $('fuPick').inert = true;
   try {
-    const r = await freeUp(await driveNow(), { pick: picker(), go: true, onProgress: t => { $('fuCount').textContent = t; } });
-    $('fuCount').textContent = `${plural(r.count, 'audio clip')} removed · ${size(r.bytes)}. In your Drive's trash for 30 days.`;
-    await syncNow();
-  } catch (e) { $('fuCount').textContent = 'Stopped: ' + (e?.message || e) + '. What was already removed stays removed.'; }
+    await removeAudio(await driveNow(), shas, say);
+    await freshSync();   // this phone lets go of them now; the others at their next sync
+    rows = await audioInDrive(await driveNow(), phone);
+    listFree();
+    $('fuDate').value = '';
+    say(`${size(bytes)} removed. It waits in your Drive's trash for 30 days.`);
+  } catch (e) { say('Stopped: ' + (e?.message || e) + '. What was already removed stays removed.'); }
+  $('fuList').inert = $('fuPick').inert = false;
 }
 
 export function initDrive(h) {
@@ -148,8 +191,9 @@ export function initDrive(h) {
   $('drSync').onclick = () => syncNow();
   $('drOff').onclick = async () => { await auth.signOut(); note = 'signed out on this phone; your files stay in your Drive'; renderDrive(); };
   $('stFree').onclick = openFree;
-  $('fuWhich').onchange = countFree;
-  $('fuDate').onchange = countFree;
+  $('fuList').onchange = countFree;
+  $('fuDate').onchange = pickOlder;
+  $('fuNone').onclick = pickNone;
   $('fuGo').onclick = goFree;
   renderDrive();
   if (auth.justConnected) { try { navigator.storage?.persist?.(); } catch {} }

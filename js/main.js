@@ -292,7 +292,7 @@ function render() {
   $('room').hidden = !making;
   $('marginLink').hidden = !$('marginWrap').hidden;
   // "keep the voice": shown when only marked cards send their recordings to Drive. The mark is a tag in the annotation.
-  $('voiceBtn').hidden = on || !c.recordings.length || !(settings.keepAudio === 'marked' || voiceKept(c));
+  $('voiceBtn').hidden = on || !c.recordings.length || settings.keepAudio !== 'marked';
   $('voiceBtn').textContent = voiceKept(c) ? 'voice kept ✓' : 'keep the voice';
   const unread = c.photos.filter(p => !p.seen && !isVideo(p)).length;
   const vids = c.photos.filter(isVideo).length, pics = c.photos.length - vids;
@@ -1190,6 +1190,9 @@ function openSettings() {
     `<label class="row"><input type="checkbox" value="${code}" ${settings.langs.includes(code) ? 'checked' : ''}> <span lang="${code}">${esc(name)}</span></label>`).join('');
   $('optLangOther').value = settings.langs.filter(l => !known.includes(l)).join(', ');
   $('optKey').value = settings.key;
+  // "only marked" is an earlier choice: shown only on a phone that still uses it, and gone once changed.
+  const marked = $('optKeepAudio').querySelector('[value=marked]');
+  marked.hidden = marked.disabled = settings.keepAudio !== 'marked';
   $('optKeepAudio').value = settings.keepAudio;
   settingsSummaries();
   renderDrive();
@@ -1253,6 +1256,7 @@ initDrive({
   busy: () => !!listening || stopping,
   current: () => card.id,   // a card opened from earlier, while it is in view; else the card being made
   keepAudio: () => settings.keepAudio,
+  words: c => cardText(c).replace(/\s+/g, ' ').trim(),
   changed: async () => { if (location.hash === '#earlier') showEarlier(); },
 });
 
