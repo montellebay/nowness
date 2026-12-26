@@ -61,7 +61,7 @@ export function makeCover(host, onPick, onReady) {
     const { t, view, date } = s, blank = view === 'cover', talking = view === 'talk';
     dress(doc, t);
     doc.body.className = blank ? 'blank' : talking ? 'listening opencard' : 'opencard';
-    for (const id of ['before', 'cardNote', 'player', 'noSound', 'loose', 'typed', 'marginWrap', 'note', 'tools']) el(id).hidden = true;
+    for (const id of ['before', 'cardNote', 'player', 'noSound', 'loose', 'typed', 'marginWrap', 'marginText', 'note', 'tools']) el(id).hidden = true;
     el('live').textContent = el('cardTime').textContent = '';
     el('flow').hidden = blank;
     el('words').hidden = false;

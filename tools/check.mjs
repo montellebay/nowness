@@ -4,6 +4,7 @@
 // Steps: talk (Chrome's own test microphone), end the clip, write, save, find the card in earlier; open in one of our vibes
 // and in one made on the phone, with no other vibe showing first; then stop the server
 // and open the app again without a network: the card must still be there and its clip must still play.
+// It must open for reading, and be editable only after "continue editing".
 // It cannot stand in for an iPhone, a real voice, Google sign-in or how things look: try those on a phone.
 import https from 'node:https';
 import fs from 'node:fs';
@@ -136,6 +137,24 @@ try {
   await page.locator('#list li', { hasText: WORDS }).locator('button').first().click();
   await page.click('#words [data-play]');
   await page.locator('#words [data-pos]', { hasText: /^0:01 / }).waitFor();   // a second of the clip has played
+
+  now('the card from earlier is for reading until "continue editing"');
+  const controls = ['#talkBtn', '#writeBtn', '#photoBtn', '#settleBtn', '#forgetBtn', '#marginLink', '#words [data-fix]'];
+  const reading = async when => {
+    for (const c of controls) if (await page.locator(c).first().isVisible()) bad(`${when}: ${c} shows while reading`);
+    if (await page.locator('#words textarea[data-w]').first().isEditable()) bad(`${when}: written words can be typed in while reading`);
+  };
+  await reading('opened');
+  await page.click('#editBtn');
+  for (const c of controls) await page.locator(c).first().waitFor();
+  if (await page.locator('#editBtn').isVisible()) bad('"continue editing" still shows while editing');
+  await page.locator('#words textarea[data-w]').first().fill(WORDS + ' again');
+  await page.click('#doneBtn');
+  await page.click('#settleBtn');
+  await page.locator('#editBtn').waitFor();
+  await reading('saved');
+  await page.click('#card [data-tab=earlier]');
+  await page.locator('#list li', { hasText: WORDS + ' again' }).waitFor();
 } catch (e) {
   problems.push(`stopped at "${step}": ${e.message}`);
 } finally {

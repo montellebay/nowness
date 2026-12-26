@@ -154,6 +154,11 @@ body.typing:not(.blank) .when h1 { font-size: calc(22px * var(--display-scale));
 .bar .pill.stop { flex: none; min-width: 0; width: 48px; padding: 0; display: grid; place-items: center; }
 .stop .square { width: 14px; height: 14px; border-radius: 3px; background: var(--ink); }
 .ending { display: flex; gap: 12px; margin-top: 2px; }
+/* Reading a card from earlier: only the card itself, and one button that brings the editing controls. */
+#editBtn { display: none; padding-inline: 24px; }
+body.reading #editBtn { display: inline-block; }
+body.reading .speakin, body.reading .bar, body.reading .ending, body.reading #tools { display: none; }
+.margintext { margin: 0; padding-left: 12px; border-left: 2px solid var(--faint); font-size: 15px; line-height: 1.5; color: var(--soft); white-space: pre-wrap; overflow-wrap: anywhere; }
 .hint { margin: 0; font: var(--display-style) var(--display-weight) calc(18px * var(--display-scale))/1.3 var(--display); text-transform: var(--display-case); color: var(--soft); text-align: center; font-variant-numeric: tabular-nums; }
 .sun {
   --size: 24px; flex: none;
