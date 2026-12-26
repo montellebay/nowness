@@ -120,6 +120,36 @@ try {
   }
   await fresh.close();
 
+  now('the pictures: wide paintings on a large screen only, and soft sides for a vibe made on the phone');
+  const vibes = ['swans', 'kailash', 'shasta', 'ocean', 'forest', 'crystal'];
+  for (const [name, size, wide, sides] of [['phone', [412, 839], false, false], ['phone on its side', [956, 440], false, false],
+    ['tablet', [820, 1180], true, false], ['computer', [1440, 820], true, true]]) {
+    const screen = await browser.newContext({ viewport: { width: size[0], height: size[1] }, ignoreHTTPSErrors: true, serviceWorkers: 'block' });
+    const s = await screen.newPage();
+    s.on('pageerror', e => bad(`page error: ${e.message}`));
+    await s.goto(url);
+    await s.locator('#talkBtn').waitFor();
+    const got = await s.evaluate(async vibes => {
+      const { dress, getTemplate } = await import('./js/templates.js');
+      const seen = {}, scene = document.getElementById('scene');
+      const loaded = () => Promise.all([...scene.querySelectorAll('img')].map(i => i.decode()));
+      for (const id of vibes) {
+        dress(document, getTemplate(id));
+        await loaded();
+        seen[id] = [...scene.querySelectorAll('img')].map(i => new URL(i.currentSrc).pathname);
+      }
+      dress(document, { id: 'mine', images: { cover: 'art/ocean-cover.jpg', card: 'art/ocean-card.jpg' } });
+      await loaded();
+      return { seen, sides: [...scene.querySelectorAll('.sides')].map(i => getComputedStyle(i).display !== 'none') };
+    }, vibes);
+    for (const id of vibes) {
+      const want = ['cover', 'card'].map(k => `/art/${id}-${k}${wide ? '-wide' : ''}.jpg`).join();
+      if (got.seen[id].join() !== want) bad(`${name}: ${id} shows ${got.seen[id]}, not ${want}`);
+    }
+    if (got.sides.join() !== [sides, sides].join()) bad(`${name}: soft sides are ${got.sides}, not ${sides}`);
+    await screen.close();
+  }
+
   now('keep the app on the phone');
   await page.evaluate(() => Promise.race([navigator.serviceWorker.ready,
     new Promise((_, no) => setTimeout(() => no(new Error('the offline worker did not install: is a file in the SHELL list of sw.js missing?')), 10000))]));

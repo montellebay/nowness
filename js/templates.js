@@ -5,7 +5,8 @@ import { applySky, lightWords, lightCall } from './sky.js';
 
 const hourly = list => (d = new Date()) => { const h = d.getHours() + d.getMinutes() / 60; return list.filter(([s]) => s <= h).pop()[1]; };
 // A painted template: the full painting is the cover while the card is blank,
-// and a quieter painting of the same place sits behind the card once there are words.
+// and a quieter painting of the same place sits behind the card once there are words. Each has a wide twin (-wide.jpg) for
+// large screens, where the phone-shaped one would be stretched until it blurs.
 const paint = id => ({ art: `art/${id}` });
 
 // The words on the buttons are the same in every vibe, so the controls are easy to follow.
@@ -72,6 +73,13 @@ export const DEFAULT_VIBE = 'shasta';
 export const getTemplate = id => TEMPLATES.find(t => t.id === id) || TEMPLATES.find(t => t.id === DEFAULT_VIBE);
 export const say = (v, d) => typeof v === 'function' ? v(d) : v;
 
+// A tablet, a computer's window or an unfolded phone. Other phones are smaller than this one way or the other, however they
+// are held, so they never load the wide paintings.
+const LARGE = '(min-width: 600px) and (min-height: 500px)';
+const ours = (art, k) => `<picture><source media="${LARGE}" srcset="${art}-${k}-wide.jpg"><img class="paint ${k}" src="${art}-${k}.jpg" alt=""></picture>`;
+// A person's own picture is only phone-shaped. In a wide window it stands in the middle, over a soft copy of itself (styles.css).
+const theirs = (src, k) => `<div class="paint ${k}"><img class="sides" src="${src}" alt=""><img class="whole" src="${src}" alt=""></div>`;
+
 const VARS = ['--top', '--bottom', '--sun', '--glow', '--ink', '--display', '--sans', '--serif', '--display-style', '--display-weight', '--display-scale', '--display-case', '--accent', '--accent-ink', '--kai'];
 // Put a template's art, lettering and colours on a page: the app's own, or the cover in the vibe editor (js/cover.js),
 // so both always look the same. The scene is only rebuilt when its pictures change, so it never flickers.
@@ -88,7 +96,7 @@ export function dress(doc, t) {
   if (scene.dataset.pics !== key) {
     scene.dataset.pics = key;
     scene.innerHTML = pic
-      ? `<div class="paint cover" style="background-image:url('${pic.cover}')"></div><div class="paint card" style="background-image:url('${pic.card}')"></div>`
+      ? ['cover', 'card'].map(k => t.images ? theirs(pic[k], k) : ours(t.art, k)).join('')
       : '';
   }
   const f = t.font || {};
