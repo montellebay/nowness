@@ -133,7 +133,7 @@ function undo() {
 // ---------- the sheet ----------
 const LABEL = Object.fromEntries(WORD_GROUPS.flatMap(([, list]) => list));
 const NAMES = { title: 'the title', call: 'the prompt', words: 'your words', pic: 'the picture', name: 'name and share', share: 'share with everyone',
-  photo: 'the photo button', talk: 'the talk button', write: 'the write button', listening: 'while you talk', settle: 'the save button', letGo: 'the delete button', earlier: 'the past cards tab' };
+  photo: 'the photo button', talk: 'the talk button', write: 'the write button', listening: 'while you talk', settle: 'the save button', earlier: 'the past cards tab' };
 // Two words are seen only for a moment, so they are changed beside the button they follow.
 const ALSO = { listening: ['resting'], settle: ['settled'] };
 const tabsOf = id => id === 'title' || id === 'call' ? ['words', 'lettering', 'colour'] : id === 'earlier' ? null : id in PLAIN ? ['words', 'colour'] : null;

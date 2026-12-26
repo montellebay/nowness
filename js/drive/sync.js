@@ -97,6 +97,7 @@ export async function sync(drive, phone, { skip = () => false, keepAudio = () =>
   await bringIn(s);
   await sendUp(s);
   await writePrints(s);
+  await dropFiles(s);
   await sendDeletes(s);
   await fetchMissing(s);
   s.n.drive = tally(s.remote.media.filter(f => !f.gone), s.mine.size);
@@ -335,7 +336,27 @@ async function writePrint(s, d, ours, taken) {
   n.prints++;
 }
 
-// ---------- 6. cards deleted on this phone: the card file, photos and recordings go to Drive's trash, a record goes up, the data file is deleted ----------
+// ---------- 6. clips and photos taken off a card that stays: their files go to Drive's trash ----------
+// The card lists the fingerprints of what was taken off it (`dropped`, js/parts.js). A file goes only once Drive holds that
+// version of the card, and only if no card here uses the same file. The list stays on the card, so a sync that was stopped, or a
+// file sent by a sync that was already under way, is dealt with by the next one.
+async function dropFiles(s) {
+  const { drive, remote, mediaBySha, mine, n } = s;
+  const used = new Set([...mine.values()].flatMap(d => d.media.map(m => m.sha)));
+  for (const d of mine.values()) {
+    if (!d.card.dropped?.length || dataFile(s, d.card.id)?.props.sha !== d.sha) continue;
+    const gone = new Set(d.card.dropped.filter(sha => !used.has(sha)));
+    for (const f of remote.media) {
+      if (f.gone || !gone.has(f.props.sha)) continue;
+      await drive.trash(f.id);
+      f.gone = true;
+      mediaBySha.delete(f.props.sha);
+      n.removed++;
+    }
+  }
+}
+
+// ---------- 7. cards deleted on this phone: the card file, photos and recordings go to Drive's trash, a record goes up, the data file is deleted ----------
 // The record says the files are dealt with, so it goes up after them: a sync stopped halfway finds no record and goes on.
 async function sendDeletes({ drive, remote, dataOf, printsOf, deletedHere, mine, n }) {
   const used = new Set([...mine.values()].flatMap(d => d.media.map(m => m.sha)));
@@ -353,7 +374,7 @@ async function sendDeletes({ drive, remote, dataOf, printsOf, deletedHere, mine,
   }
 }
 
-// ---------- 7. recordings and photos a stopped sync did not bring ----------
+// ---------- 8. recordings and photos a stopped sync did not bring ----------
 async function fetchMissing(s) {
   for (const d of s.mine.values()) {
     if (s.skip(d.card.id) || !d.media.some(m => !m.blob && !s.removed.has(m.sha) && s.mediaBySha.has(m.sha))) continue;

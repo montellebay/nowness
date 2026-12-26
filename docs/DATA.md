@@ -21,8 +21,10 @@ Everything lives on the phone in IndexedDB (`nowness` database), and in the pers
       "seq": 4,                        // its place in the card, shared with recordings and photos
       "at": 1797787639826,             // when it was added
       "text": "a note after the second clip",
-      "from": "shared"                 // only on a section that came in a share from another app (from 2026.12.20.27)
+      "from": "shared"                 // only on a section that came in a share from another app (from 2026.12.20.27),
+                                       // or "voice": the words of a clip whose audio was removed ("words only"); its `at` is when the clip was recorded
     }],
+    "dropped": ["9f2c…"],              // only once a clip, a clip's audio or a photo was taken off the card: the sha256 of each file, so sync can move it to Drive's trash
     "parent": "mxo2aa71k0p3d1",        // older cards only: the card this one continued ("new from here", now gone)
     "margin": "#river slowness",       // shown in the app as "annotation": free text for #tags, focus and hints, written by the person or by an AI agent; editable at any time
     "marginStamp": { "k3f9": 2 },      // version of the annotation: one counter per device, raised by one on each save that changes it
@@ -65,6 +67,8 @@ Everything lives on the phone in IndexedDB (`nowness` database), and in the pers
 Layers never replace each other: `live` is what the recognizer heard, `edited` is the person's own fixes, `tidy` is reserved for a cleaned copy later. `t` is the approximate ms offset into the recording where the phrase began (used to jump the audio to that phrase).
 
 **Photos and videos.** `photos` holds pictures and short videos, told apart by `mime` (`image/…` or `video/…`). From 2026.12.20.9 every new photo (camera, library or shared in) is redrawn at most 2048 px on its longest side as JPEG (quality 0.85), which also drops what the file carried inside, such as location. A video is kept exactly as picked, only if it is at most 60 s and 100 MB and the phone can play it; otherwise it is left out and the app says which one and why. In Drive and exports a video is named "video N" and linked with its length; only photos get "read the words".
+
+**Taking a part off a card** (`js/parts.js`). "delete" on a clip removes its recording and its words (from `live` and `edited`); on a photo or a written section, that entry. "words only" on a clip removes the recording and puts the words, as shown then, in a written section with the clip's `seq`, so they stay in place; the per-phrase times are gone with the audio. A card without `seq` on every part is numbered first, in the order it reads (photos taken during a clip then follow that clip's words).
 
 **Order of a card.** From version 2026.12.19.2 every recording and photo gets `seq` (and from 2026.12.20.5 every written section), a number counting up as things are added, and the card reads in that order: each recording followed by its own words, photos where they were taken. Taking a photo while talking ends the recording first, so nothing is ever placed inside a recording by timing. Cards made earlier have no `seq` and keep their old layout (photos taken while talking placed by `rec`/`t`, other photos above the words); written sections added to them later follow the rest.
 

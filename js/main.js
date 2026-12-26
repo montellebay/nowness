@@ -13,7 +13,9 @@ import { communityList, fetchVibe, pictureUrl, shareOf, isLive, unshare, stateLi
 import { openMaker, closeMaker } from './maker.js';
 import { openSheet, sheetsStepped, leaveStaleSheet } from './sheets.js';
 import { initExport, refreshExport } from './export/ui.js';
-import { initDrive, renderDrive, VOICE_TAG, voiceKept, editedInDrive } from './drive/ui.js';
+import { initDrive, renderDrive, VOICE_TAG, voiceKept, editedInDrive, signedIn } from './drive/ui.js';
+import { dropClip, keepWords, dropPhoto, dropWriting, noteDropped } from './parts.js';
+import { fingerprint } from './zip.js';
 
 const $ = id => document.getElementById(id);
 const body = document.body;
@@ -133,7 +135,7 @@ const isReading = () => browsing && !editing;
 // The next place in the card's sequence. Taken the moment something is added, so a recording ended by a photo comes before it.
 let seqTaken = { id: null, n: 0 };
 function nextSeq() {
-  const n = Math.max(card.id === seqTaken.id ? seqTaken.n : 0, ...card.recordings.map(r => r.seq || 0), ...card.photos.map(p => p.seq || 0)) + 1;
+  const n = Math.max(card.id === seqTaken.id ? seqTaken.n : 0, ...card.recordings.map(r => r.seq || 0), ...card.photos.map(p => p.seq || 0), ...(card.writings || []).map(w => w.seq || 0)) + 1;
   seqTaken = { id: card.id, n };
   return n;
 }
@@ -142,6 +144,9 @@ let stopping = false;   // while a stretch is being put away, the buttons wait: 
 let writing = false;   // a written section has just been added and has no words yet
 let marginOpen = false;
 let fixing = null;     // the id of the clip whose transcription is being edited
+let picked = null;     // the part of the card that was touched while editing: { kind: 'clip' | 'photo' | 'writing', id }
+let typingIn = null;   // the id of the written section that can be typed in now
+const canPick = () => !isReading() && !listening && !stopping;
 
 const isEmpty = c => !hasContent(c);
 const phrasesOf = c => c.transcript.edited || c.transcript.live;
@@ -224,7 +229,7 @@ function setCard(c, { browse = false } = {}) {
   editing = false;
   if (!browse) home = c;
   writing = marginOpen = false;
-  fixing = null;
+  fixing = picked = typingIn = null;
   recIdx = 0;
   render();
   if (c.recordings.length) loadRec(0);
@@ -269,7 +274,15 @@ function render() {
   renderWords();
   if (!on) { $('live').innerHTML = ''; $('live').dataset.html = ''; }
 
-  $('tools').hidden = on;
+  // Editing: "···" for the whole card, a touched part's actions in the bar, and the place where the next thing lands.
+  const making = !fresh && !on && !isReading();
+  if (!canPick()) picked = null;
+  showPicked();
+  $('cardMore').hidden = !making;
+  body.classList.toggle('titled', making);
+  showMenu(false);
+  $('addHere').hidden = !making || !!picked || writing;
+  $('room').hidden = !making;
   $('marginLink').hidden = !$('marginWrap').hidden;
   // "keep the voice": shown when only marked cards send their recordings to Drive. The mark is a tag in the annotation.
   $('voiceBtn').hidden = on || !c.recordings.length || !(settings.keepAudio === 'marked' || voiceKept(c));
@@ -289,7 +302,6 @@ function render() {
   $('listen').hidden = $('stopBtn').hidden = !on;
   $('stopBtn').disabled = stopping;   // the clip is being put away
   $('settleBtn').textContent = T.w.settle;
-  $('forgetBtn').textContent = T.w.letGo;
   for (const b of document.querySelectorAll('[data-tab=earlier]')) b.textContent = T.w.earlier;
   $('ending').hidden = on || fresh;
   renderHint();
@@ -303,12 +315,11 @@ function renderHint() {
   $('listenWord').textContent = stopping ? T.w.resting : T.w.listening;
 }
 
-// The card's sections: each clip with its own player, its words, and "edit transcription"; photos; written sections.
+// The card's sections: each clip with its own player and its words; photos; written sections.
 // Written words are set after the layout, so typing never redraws the card (and never loses the cursor).
 function renderWords() {
   const c = card;
   const el = $('words');
-  const on = !!listening || stopping;
   const ph = w => `<span class="ph" data-i="${w.i}"${langAttr(w)}>${esc(w.text)}</span>`;
   const html = sections(c, phrasesOf(c)).map(x => {
     if (x.kind === 'photo') return shot(x.p) + seen(x.p);
@@ -316,15 +327,15 @@ function renderWords() {
     const id = x.r?.id || '';
     const mine = fixing != null && fixing === id;
     const words = flowHTML(x.items, ph)
-      || (mine ? '<p></p>' : x.r?.from === 'shared'
-        ? `<p class="empty" contenteditable="false">shared in${x.r.name ? ' as ' + esc(x.r.name) : ''}, without words. play it, or edit the transcription to write them.</p>`
-        : (liveWordsNeedsUpdate ? `<p class="empty" contenteditable="false">no transcription for this clip. the audio is kept. update to iOS ${IOS_LIVE_WORDS_FROM.join('.')} or later to fix this.</p>` : ''));
+      || (mine ? '<p><br></p>' : x.r?.from === 'shared'
+        ? `<p class="empty" contenteditable="false">shared in${x.r.name ? ' as ' + esc(x.r.name) : ''}, without words. play it, or tap here, then edit, to write them.</p>`
+        : (liveWordsNeedsUpdate ? `<p class="empty" contenteditable="false">no transcription for this clip. the audio is kept. update to iOS ${IOS_LIVE_WORDS_FROM.join('.')} or later to fix this.</p>`
+        : x.r && canPick() ? '<p class="empty" contenteditable="false">no words. tap to change this clip.</p>' : ''));   // a clip needs somewhere to be touched
     const player = x.r ? `<div class="player mini" data-clip="${esc(id)}">
         <button class="play" data-play="${esc(id)}" aria-label="Play this clip"><span></span></button>
         <div class="track"><input type="range" min="0" max="1000" value="0" data-scrub="${esc(id)}" aria-label="Position in this clip"></div>
         <span class="small" data-pos="${esc(id)}">0:00 / ${mmss(x.r.duration)}</span></div>` : '';
-    const fix = x.r && !on && !isReading() ? `<button class="link small fix" data-fix="${esc(id)}">${mine ? 'done' : 'edit transcription'}</button>` : '';
-    return `<section class="clip${mine ? ' fixing' : ''}">${player}<div class="clipwords" data-words="${esc(id)}"${mine ? ' contenteditable="true"' : ''}>${words}</div>${fix}</section>`;
+    return `<section class="clip${mine ? ' fixing' : ''}"${id ? ` data-part="${esc(id)}"` : ''}>${player}<div class="clipwords" data-words="${esc(id)}"${mine ? ' contenteditable="true"' : ''}>${words}</div></section>`;
   }).join('');
   if (el.dataset.html !== html) {
     el.dataset.html = html;
@@ -334,7 +345,7 @@ function renderWords() {
   for (const t of el.querySelectorAll('textarea[data-w]')) {
     const w = (c.writings || []).find(x => x.id === t.dataset.w);
     if (w && t.value !== w.text) t.value = w.text;
-    t.readOnly = isReading();
+    t.readOnly = isReading() || t.dataset.w !== typingIn;
     fit(t);
   }
   el.hidden = !html;
@@ -414,6 +425,7 @@ async function beginTalk() {
   }
   listening = l;
   editing = true;   // a card being talked to is being edited, however the talk was started
+  picked = typingIn = null;
   stickToEnd = true;
   voiceAmp = 0; voicePhase = 0; voiceAt = 0;
   render();
@@ -571,12 +583,10 @@ async function showPhoto(id) {
   $('lbVideo').hidden = !vid;
   if (vid) { $('lbImg').removeAttribute('src'); $('lbVideo').src = url; }
   else { $('lbVideo').removeAttribute('src'); $('lbImg').src = url; }
-  $('lbForget').textContent = vid ? 'remove video' : 'remove photo';
   $('lbSeen').textContent = shown.seen ? (shown.seen.text || 'no words were found in this photo') : '';
   $('lbSeen').hidden = !shown.seen;
   $('lbRead').textContent = shown.seen ? 'read again' : 'read the words';
   $('lbRead').hidden = vid || !settings.key || isReading();
-  $('lbForget').hidden = isReading();
   $('lbShare').hidden = !canShareFiles;
   $('lightbox').showModal();
 }
@@ -609,14 +619,6 @@ $('shareAllBtn').onclick = () => {
 };
 
 $('lightbox').addEventListener('close', () => $('lbVideo').pause());
-$('lbForget').onclick = async () => {
-  if (!shown) return;
-  card.photos = card.photos.filter(p => p.id !== shown.id);
-  await db.deletePhoto(shown.id);
-  await keep();
-  $('lightbox').close();
-  render();
-};
 // Reading the words in photos, only when asked.
 let reading = false;
 async function readPhotos(list) {
@@ -645,13 +647,114 @@ async function readPhotos(list) {
 $('readBtn').onclick = () => readPhotos(card.photos.filter(p => !p.seen && !isVideo(p)));
 $('lbRead').onclick = () => { const p = shown; $('lightbox').close(); if (p) readPhotos([p]); };
 
-$('loose').onclick = e => { const b = e.target.closest('[data-photo-id]'); if (b) showPhoto(b.dataset.photoId); };
+$('loose').onclick = e => { const b = e.target.closest('[data-photo-id]'); if (b) touchPhoto(b.dataset.photoId); };
 
 // ---------- the bar ----------
 $('photoBtn').onclick = () => { if (stopping) return; endTyping(); photo(); };   // while talking, a photo ends the clip first
 $('writeBtn').onclick = () => stopping || listening ? null : write();
 $('settleBtn').onclick = settle;
-$('editBtn').onclick = () => { editing = true; render(); };
+$('editBtn').onclick = () => { editing = true; render(); toEnd(); hintOnce(); };
+$('addHere').onclick = () => write();
+
+// ---------- "···": what concerns the whole card ----------
+function showMenu(on) {
+  $('cardMenu').hidden = !on;
+  $('cardMore').setAttribute('aria-expanded', on);
+}
+$('cardMore').onclick = () => showMenu($('cardMenu').hidden);
+$('cardMenu').addEventListener('click', () => showMenu(false));
+document.addEventListener('click', e => { if (!e.target.closest('#cardMore, #cardMenu')) showMenu(false); });
+
+// ---------- one part of the card ----------
+// While editing, touching a clip, a photo or a written section picks it: it is framed, and the bar holds what can be done with
+// it (edit, words only, delete) until "done" or a touch outside it. A clip's player and, once picked, its words play as always.
+const isPicked = (kind, id) => picked?.kind === kind && picked.id === id;
+const clipWords = id => paragraphs(phrasesOf(card).filter(w => w.rec === id).map(w => ({ kind: 'w', ...w }))).map(joinWords).join('\n\n');
+function showPicked() {
+  body.classList.toggle('picking', !!picked);
+  $('partBar').hidden = $('partEnd').hidden = !picked;
+  for (const e of $('flow').querySelectorAll('.picked')) e.classList.remove('picked');
+  if (picked) {
+    const { kind, id } = picked, v = CSS.escape(id);
+    $('flow').querySelector(kind === 'clip' ? `[data-part="${v}"]` : kind === 'photo' ? `[data-photo-id="${v}"]` : `textarea[data-w="${v}"]`)?.classList.add('picked');
+    $('partView').hidden = kind !== 'photo';
+    $('partEdit').hidden = kind === 'photo';
+    $('partWords').hidden = kind !== 'clip' || !clipWords(id);   // a clip without words has nothing to keep
+  }
+  fitTyped();   // a framed section is a little narrower
+}
+async function pickPart(kind, id) {
+  if (!canPick() || isPicked(kind, id)) return;
+  if (fixing != null) await doneFixing();
+  endTyping();
+  typingIn = null;
+  writing = false;
+  picked = { kind, id };
+  render();
+}
+async function unpick() {
+  if (!picked) return;
+  if (fixing != null) await doneFixing();
+  endTyping();
+  picked = typingIn = null;
+  render();
+}
+function touchPhoto(id) {
+  if (!canPick() || isPicked('photo', id)) return showPhoto(id);
+  pickPart('photo', id);
+}
+$('partDone').onclick = unpick;
+$('partView').onclick = () => showPhoto(picked.id);
+$('partEdit').onclick = () => {
+  if (picked.kind === 'clip') return startFixing(picked.id);
+  typingIn = picked.id;
+  render();
+  const t = $('words').querySelector(`textarea[data-w="${CSS.escape(typingIn)}"]`);
+  t.blur();   // it may still have the focus from being touched, and then would not bring the keyboard
+  t.focus();
+  t.setSelectionRange(t.value.length, t.value.length);
+};
+$('partWords').onclick = () => takeOff(true);
+$('partDelete').onclick = () => takeOff(false);
+// Take the picked part off the card, after asking once. `wordsOnly`: a clip's audio goes and its words stay.
+// The card is saved first and the file goes after, so a card never lists a file that was removed under it.
+async function takeOff(wordsOnly) {
+  const c = card, { kind, id } = picked;
+  if (fixing != null) await doneFixing();
+  const video = kind === 'photo' && isVideo(c.photos.find(p => p.id === id));
+  const what = wordsOnly ? 'Remove the audio of this clip? Its words stay.'
+    : kind === 'clip' ? 'Delete this clip? Its audio and its words go.'
+    : kind === 'writing' ? 'Delete this writing?' : `Delete this ${video ? 'video' : 'photo'}?`;
+  const after = kind === 'writing' || !signedIn() ? 'This cannot be undone.' : 'If it is in your Google Drive, the file waits in the trash there for 30 days.';
+  if (!await ask(`${what} ${after}`, wordsOnly ? 'remove audio' : 'delete')) return;
+  if (card !== c || !isPicked(kind, id)) return;
+  stopAudio();
+  await flushSave();
+  const store = kind === 'clip' ? 'audio' : 'photo';
+  const entry = (kind === 'clip' ? c.recordings : c.photos).find(x => x.id === id);
+  if (kind !== 'writing') {
+    const held = await db.getMedia(store, id);
+    noteDropped(c, held?.sha256 || entry.sha256 || (held?.blob ? (await fingerprint(held.blob)).sha256 : null));
+  }
+  if (kind === 'writing') dropWriting(c, id);
+  else if (kind === 'photo') dropPhoto(c, id);
+  else if (wordsOnly) keepWords(c, id, clipWords(id));
+  else dropClip(c, id);
+  await keep(c);
+  if (kind !== 'writing') await db.deleteMedia(store, id);
+  if (card !== c) return;
+  picked = null;
+  if (isEmpty(c)) return browsing ? go('earlier') : setCard(db.newCard());   // nothing is left on it
+  recIdx = 0;
+  $('noSound').hidden = true;
+  render();
+  if (c.recordings.length) loadRec(0);
+}
+// Said once, the first time a card is opened for editing.
+function hintOnce() {
+  try { if (localStorage.getItem('nowness.partHint')) return; localStorage.setItem('nowness.partHint', '1'); } catch { return; }
+  showNote('tap a part to change it.', 6000);
+}
 
 // Write adds a written section at the end of the card, as talk adds a clip and photo adds a photo.
 // Touching write again while the last section is an empty written one just returns to it.
@@ -664,6 +767,8 @@ async function write() {
     (card.writings ||= []).push(w);
   }
   writing = true;
+  picked = null;
+  typingIn = w.id;
   render();
   const t = $('words').querySelector(`textarea[data-w="${CSS.escape(w.id)}"]`);
   t?.focus();
@@ -678,7 +783,7 @@ $('card').addEventListener('focusin', syncTyping);
 $('card').addEventListener('focusout', () => setTimeout(syncTyping, 0));   // after focus has landed wherever it goes next
 // The short bar's buttons keep the text field's focus when pressed, so nothing moves under the finger before the tap lands;
 // each button then closes the keyboard itself.
-for (const id of ['photoBtn', 'talkBtn', 'doneBtn']) $(id).addEventListener('mousedown', e => { if (body.classList.contains('typing')) e.preventDefault(); });
+for (const id of ['photoBtn', 'talkBtn', 'doneBtn', 'partDone']) $(id).addEventListener('mousedown', e => { if (body.classList.contains('typing')) e.preventDefault(); });
 function endTyping() {
   const el = document.activeElement;
   if (isTextField(el)) el.blur();
@@ -704,6 +809,7 @@ async function settle() {
   if (browsing) {
     if (!had) return go('earlier');
     editing = marginOpen = false;
+    picked = typingIn = null;
     return render();
   }
   setCard(db.newCard());
@@ -765,17 +871,20 @@ async function startFixing(recId) {
 
 $('words').addEventListener('click', e => {
   const pic = e.target.closest('[data-photo-id]');
-  if (pic) { e.preventDefault(); return showPhoto(pic.dataset.photoId); }
-  const fix = e.target.closest('[data-fix]');
-  if (fix) return fixing === fix.dataset.fix ? doneFixing() : startFixing(fix.dataset.fix);
+  if (pic) { e.preventDefault(); return touchPhoto(pic.dataset.photoId); }
   const play = e.target.closest('[data-play]');
   if (play) return playClip(play.dataset.play);
-  if (listening || e.target.closest('[contenteditable=true]')) return;
+  if (listening || e.target.closest('[contenteditable=true], [data-scrub]')) return;
+  const clip = e.target.closest('[data-part]'), w0 = e.target.closest('textarea[data-w]');
+  if (canPick() && w0) return w0.dataset.w === typingIn ? undefined : pickPart('writing', w0.dataset.w);
+  if (canPick() && clip && !isPicked('clip', clip.dataset.part)) return pickPart('clip', clip.dataset.part);
   const ph = e.target.closest('.ph');
   if (!ph) return;
   const w = phrasesOf(card)[+ph.dataset.i];
   playFrom(w.rec, w.t);
 });
+// A touch on the card outside the picked part puts it down.
+$('card').addEventListener('click', e => { if (picked && !e.target.closest('.picked, button, input, textarea, [data-part], .stage')) unpick(); });
 // A clip's own position bar.
 $('words').addEventListener('input', e => {
   const s = e.target.closest('[data-scrub]');
@@ -792,9 +901,12 @@ $('words').addEventListener('input', e => {
 // A written section left empty goes away.
 $('words').addEventListener('focusout', e => {
   const t = e.target.closest?.('textarea[data-w]');
-  if (!t || t.value.trim()) return;
+  if (!t) return;
   setTimeout(() => {
-    if (document.activeElement === t) return;
+    if (document.activeElement === t) return;   // only the app went to the back
+    if (typingIn === t.dataset.w) { typingIn = null; t.readOnly = true; }
+    if (t.value.trim()) return;
+    if (isPicked('writing', t.dataset.w)) picked = null;
     const before = (card.writings || []).length;
     card.writings = (card.writings || []).filter(w => w.id !== t.dataset.w || w.text.trim());
     writing = false;
@@ -914,19 +1026,23 @@ $('margin').oninput = e => { card.margin = e.target.value; saveSoon(false); };
 $('typed').onblur = () => { if (!card.text) render(); };
 $('margin').onblur = () => { if (!card.margin) { marginOpen = false; render(); } };
 
-$('forgetBtn').onclick = () => {
-  $('confirmText').textContent = 'Delete this card? Its audio, photos and words will be removed from this phone.';
-  $('confirm').returnValue = '';
-  $('confirm').showModal();
-};
-$('confirm').addEventListener('close', async () => {
-  if ($('confirm').returnValue !== 'yes') return;
+// Ask before something is removed. Resolves true only for the yes button.
+function ask(text, yes) {
+  const d = $('confirm');
+  $('confirmText').textContent = text;
+  $('confirmYes').textContent = yes;
+  d.returnValue = '';
+  d.showModal();
+  return new Promise(done => d.addEventListener('close', () => done(d.returnValue === 'yes'), { once: true }));
+}
+$('forgetBtn').onclick = async () => {
+  if (!await ask('Delete this card? Its audio, photos and words will be removed from this phone.', 'delete')) return;
   stopAudio();
   clearTimeout(typeTimer); pending = null;
   await db.deleteCard(card.id);
   if (browsing) return go('earlier');   // a card opened from earlier: back to the list
   setCard(db.newCard());
-});
+};
 
 // ---------- earlier ----------
 // Everything a card says, for searching: spoken words, typed words, words read from photos, the annotation.
