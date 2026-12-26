@@ -1256,6 +1256,7 @@ initDrive({
   busy: () => !!listening || stopping,
   current: () => card.id,   // a card opened from earlier, while it is in view; else the card being made
   keepAudio: () => settings.keepAudio,
+  ask,
   words: c => cardText(c).replace(/\s+/g, ' ').trim(),
   changed: async () => { if (location.hash === '#earlier') showEarlier(); },
 });

@@ -267,9 +267,18 @@
   <form method="dialog">
     <h2>free up space</h2>
     <p class="small">Pick the cards whose audio can go, from Google Drive and all your phones. Words and photos stay.</p>
-    <div id="fuPick" class="fupick" hidden><label class="small">pick all older than <input type="date" id="fuDate"></label></div>
+    <div id="fuPick" class="fupick" hidden>
+      <div class="fubar"><button type="button" id="fuDaysBtn" class="pill" aria-expanded="false" aria-controls="fuDays">all dates</button><button type="button" id="fuAll" class="link small"></button></div>
+      <div id="fuDays" class="fudays" hidden>
+        <div class="fumodes" role="radiogroup" aria-label="Which dates">
+          <label><input type="radio" name="fuMode" value="all" checked><span>all</span></label><label><input type="radio" name="fuMode" value="before"><span>before</span></label><label><input type="radio" name="fuMode" value="after"><span>after</span></label><label><input type="radio" name="fuMode" value="between"><span>between</span></label>
+        </div>
+        <label id="fuFromRow" class="fuday" hidden><span id="fuFromWord">from</span><input type="date" id="fuFrom"></label>
+        <label id="fuToRow" class="fuday" hidden><span>to</span><input type="date" id="fuTo"></label>
+      </div>
+    </div>
     <ul id="fuList" class="fulist"></ul>
-    <div class="futotal"><p id="fuCount" class="small" role="status"></p><button type="button" id="fuNone" class="link small" hidden>pick none</button></div>
+    <p id="fuCount" class="small" role="status"></p>
     <div class="actions"><button type="button" id="fuGo" class="pill strong" disabled>remove audio</button><button value="close" class="pill">close</button></div>
   </form>
 </dialog>
