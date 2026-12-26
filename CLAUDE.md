@@ -39,6 +39,7 @@ so try things freely, but they publish together with the app and the same checks
 - What people say and write can be English and 中文 in one sentence. Chinese that we make ourselves is Traditional.
 - Card data: old cards must keep opening. Change the format only with docs/DATA.md.
 - This repository is public: no keys, emails, recordings or cards in it.
+- New or redrawn pictures cost money: ask before making any, with how many and about what they cost. Make as few as you can.
 - My messages are often dictated: match an odd name to the nearest real one and say which.
 
 # Gotchas

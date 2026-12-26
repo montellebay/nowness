@@ -406,7 +406,14 @@ body.camera-open { overflow: hidden; }
 
 /* ---------- templates ---------- */
 /* A painted template: the cover painting while the card is blank, its quieter twin behind the words. */
-.scene .paint { position: absolute; inset: 0; background: center / cover no-repeat; transition: opacity .9s; }
+.scene .paint, .scene .paint img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.scene .paint { overflow: hidden; transition: opacity .9s; }
+/* Someone's own picture is phone-shaped. In a wide window it stands in the middle and fades into a soft copy of itself. */
+.scene .sides { display: none; }
+@media (min-width: 600px) and (min-height: 500px) and (min-aspect-ratio: 4/5) {
+  .scene .paint .sides { display: block; inset: -200px; width: calc(100% + 400px); height: calc(100% + 400px); filter: blur(90px); }
+  .scene .paint .whole { left: calc(50% - 35vh); width: 70vh; -webkit-mask-image: linear-gradient(90deg, transparent, #000 28%, #000 72%, transparent); mask-image: linear-gradient(90deg, transparent, #000 28%, #000 72%, transparent); }
+}
 .scene .paint.card { opacity: 0; }
 body:not(.blank) .scene .paint.cover { opacity: 0; }
 body:not(.blank) .scene .paint.card { opacity: 1; }

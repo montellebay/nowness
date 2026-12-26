@@ -5,8 +5,9 @@ import { applySky, lightWords, lightCall } from './sky.js';
 
 const hourly = list => (d = new Date()) => { const h = d.getHours() + d.getMinutes() / 60; return list.filter(([s]) => s <= h).pop()[1]; };
 // A painted template: the full painting is the cover while the card is blank,
-// and a quieter painting of the same place sits behind the card once there are words.
-const paint = id => ({ art: `art/${id}` });
+// and a quieter painting of the same place sits behind the card once there are words. Some have a wide twin of both
+// (-wide.jpg) for large screens, where the phone-shaped one is stretched until it blurs.
+const paint = (id, wide = false) => ({ art: `art/${id}`, wide });
 
 // The words on the buttons are the same in every vibe, so the controls are easy to follow.
 // Only the title and the prompt under the light change with the vibe.
@@ -24,7 +25,7 @@ export const TEMPLATES = [
     w: PLAIN,
   },
   {
-    id: 'swans', name: 'Snow swans', blurb: 'quiet snow, white wings, a small red sun', ...paint('swans'),
+    id: 'swans', name: 'Snow swans', blurb: 'quiet snow, white wings, a small red sun', ...paint('swans', true),
     colors: { top: '#b1bcb4', bottom: '#d2d3cd', sun: '#f7f4ea', glow: '.7', ink: '#28332f' },
     title: hourly([[0, 'the snow is sleeping'], [5, 'first light on the snow'], [9, 'the snow is quiet'], [17, 'gold on the far hills'], [20, 'the moon is on the snow']]),
     call: hourly([[0, 'whisper it to the wings'], [5, 'tell it to the swans'], [20, 'whisper it to the wings']]),
@@ -38,7 +39,7 @@ export const TEMPLATES = [
     w: PLAIN,
   },
   {
-    id: 'shasta', name: 'Mt Shasta', blurb: 'alpenglow over the lake and the pines', ...paint('shasta'),
+    id: 'shasta', name: 'Mt Shasta', blurb: 'alpenglow over the lake and the pines', ...paint('shasta', true),
     colors: { top: '#8ca9b7', bottom: '#c0c0b7', sun: '#f8d6c0', glow: '.6', ink: '#24333a' },
     title: hourly([[0, 'the mountain sleeps under stars'], [5, 'alpenglow on the mountain'], [8, 'the mountain is out'], [16, 'the mountain is turning pink'], [20, 'the mountain sleeps under stars']]),
     call: 'tell the mountain',
@@ -52,7 +53,7 @@ export const TEMPLATES = [
     w: PLAIN,
   },
   {
-    id: 'forest', name: 'Sequoia forest', blurb: 'light falling between the giants', ...paint('forest'),
+    id: 'forest', name: 'Sequoia forest', blurb: 'light falling between the giants', ...paint('forest', true),
     colors: { top: '#9b7057', bottom: '#ebd9bf', sun: '#ffe6b0', glow: '.6', ink: '#3a2418' },
     title: hourly([[0, 'the giants are sleeping'], [5, 'light comes into the grove'], [9, 'the giants are breathing'], [16, 'gold between the trunks'], [20, 'the giants are sleeping']]),
     call: 'speak to the forest',
@@ -72,6 +73,13 @@ export const DEFAULT_VIBE = 'shasta';
 export const getTemplate = id => TEMPLATES.find(t => t.id === id) || TEMPLATES.find(t => t.id === DEFAULT_VIBE);
 export const say = (v, d) => typeof v === 'function' ? v(d) : v;
 
+// A tablet, a computer's window or an unfolded phone. Other phones are smaller than this one way or the other, however they
+// are held, so they never load the wide paintings.
+const LARGE = '(min-width: 600px) and (min-height: 500px)';
+const ours = (t, k) => `<picture>${t.wide ? `<source media="${LARGE}" srcset="${t.art}-${k}-wide.jpg">` : ''}<img class="paint ${k}" src="${t.art}-${k}.jpg" alt=""></picture>`;
+// A person's own picture is only phone-shaped. In a wide window it stands in the middle, over a soft copy of itself (styles.css).
+const theirs = (src, k) => `<div class="paint ${k}"><img class="sides" src="${src}" alt=""><img class="whole" src="${src}" alt=""></div>`;
+
 const VARS = ['--top', '--bottom', '--sun', '--glow', '--ink', '--display', '--sans', '--serif', '--display-style', '--display-weight', '--display-scale', '--display-case', '--accent', '--accent-ink', '--kai'];
 // Put a template's art, lettering and colours on a page: the app's own, or the cover in the vibe editor (js/cover.js),
 // so both always look the same. The scene is only rebuilt when its pictures change, so it never flickers.
@@ -88,7 +96,7 @@ export function dress(doc, t) {
   if (scene.dataset.pics !== key) {
     scene.dataset.pics = key;
     scene.innerHTML = pic
-      ? `<div class="paint cover" style="background-image:url('${pic.cover}')"></div><div class="paint card" style="background-image:url('${pic.card}')"></div>`
+      ? ['cover', 'card'].map(k => t.images ? theirs(pic[k], k) : ours(t, k)).join('')
       : '';
   }
   const f = t.font || {};
