@@ -335,11 +335,23 @@ html[data-night='1'] .sheet { background: color-mix(in srgb, var(--top) 85%, bla
 /* Settings choices read at the same size as the other settings words; 中文 names in the same size, not larger. */
 .sheet .row { font-size: 15px; }
 /* free up space: the cards to pick from scroll by themselves, so the total and the buttons stay in view. */
-.futotal { display: flex; align-items: center; justify-content: space-between; gap: 14px; min-height: 40px; }
-.futotal .link { flex: none; min-height: 40px; }
-.fupick input { min-height: 40px; padding: 4px 8px; border: 1px solid var(--faint); border-radius: 10px; background: var(--veil); color: var(--ink); font: inherit; font-size: 16px; }
+.fupick, .fudays { display: grid; gap: 10px; }
+.fubar, .fuday { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.fubar .pill { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.fubar .link { flex: none; white-space: nowrap; min-height: 44px; text-decoration: underline; text-underline-offset: 3px; }
+#fuDaysBtn::after { content: ''; display: inline-block; width: 7px; height: 7px; margin: 0 0 3px 9px; border: solid currentColor; border-width: 0 1.5px 1.5px 0; transform: rotate(45deg); }
+#fuDaysBtn[aria-expanded=true]::after { margin-bottom: -1px; transform: rotate(-135deg); }
+.fumodes { display: grid; grid-template-columns: repeat(4, 1fr); border: 1px solid var(--faint); border-radius: 22px; overflow: hidden; }
+.fumodes label { position: relative; }
+.fumodes input { position: absolute; inset: 0; opacity: 0; margin: 0; }
+.fumodes span { display: grid; place-items: center; min-height: 44px; font-size: 15px; }
+.fumodes input:checked + span { background: var(--ink); color: var(--bottom); }
+.fumodes input:focus-visible + span { outline: 2px solid currentColor; outline-offset: -4px; }
+.fuday input { width: 165px; min-height: 44px; padding: 4px 10px; border: 1px solid var(--faint); border-radius: 10px; background: var(--veil); color: var(--ink); font: inherit; font-size: 16px; }
+.fulist li > .link { display: block; width: 100%; min-height: 48px; text-align: center; text-decoration: underline; text-underline-offset: 3px; }
 .fulist { list-style: none; margin: 0; padding: 0; max-height: 38dvh; overflow-y: auto; border-block: 1px solid var(--faint); }
 .fulist:empty { display: none; }
+#freeup:has(#fuDays:not([hidden])) .fulist { max-height: 22dvh; }
 .fulist li + li { border-top: 1px solid var(--faint); }
 .fulist label { display: flex; align-items: center; gap: 12px; min-height: 56px; padding: 6px 2px; }
 .fulist input { flex: none; width: 22px; height: 22px; margin: 0; accent-color: var(--ink); }

@@ -425,6 +425,17 @@ export async function audioInDrive(drive, phone) {
   }
   return rows.sort((a, b) => b.bytes - a.bytes || a.card.createdAt - b.card.createdAt);
 }
+// Is a card made at `t` within the chosen days? `days`: { mode: 'all' | 'before' | 'after' | 'between', from, to }, days as YYYY-MM-DD in
+// this phone's own time. before: earlier than that day. after: later than that day. between: from the first day through the last.
+// Null while a day is still to be chosen, so nothing is decided on half a choice.
+export function inDays(t, { mode, from, to }) {
+  if (mode === 'all') return true;
+  if (!from || (mode === 'between' && !to)) return null;
+  const start = (day, plus = 0) => { const [y, m, d] = day.split('-').map(Number); return new Date(y, m - 1, d + plus).getTime(); };
+  if (mode === 'before') return t < start(from);
+  if (mode === 'after') return t >= start(from, 1);
+  return t >= start(from) && t < start(to, 1);
+}
 // What goes when these cards are picked: { shas, bytes, shared }. `shared`: files that stay because a card not picked uses them too.
 export function audioToRemove(rows, picked) {
   const stays = new Set(rows.filter(r => !picked.has(r.card.id)).flatMap(r => [...r.shas]));
