@@ -176,6 +176,17 @@ try {
   await page.click('#partDelete');
   await page.click('#confirmYes');
   await page.locator('#words textarea[data-w]').nth(2).waitFor({ state: 'detached' });
+  now('a clip talked after writing lands after it, and can be deleted');
+  await page.click('#talkBtn');
+  await page.locator('#listen').waitFor();
+  await page.waitForTimeout(1200);
+  await page.click('#stopBtn');
+  await page.locator('#words .clip').waitFor();
+  if (!await page.locator('#words > :last-child').evaluate(e => e.matches('.clip'))) bad('a new clip landed before what was written');
+  await page.locator('#words .clip .clipwords').click();
+  await page.click('#partDelete');
+  await page.click('#confirmYes');
+  await page.locator('#words .clip').waitFor({ state: 'detached' });
   now('save, back to reading');
   await page.click('#settleBtn');
   await page.locator('#editBtn').waitFor();
