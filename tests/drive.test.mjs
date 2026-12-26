@@ -4,7 +4,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { sync, audioInDrive, audioToRemove, removeAudio, FORMAT } from '../js/drive/sync.js';
+import { sync, audioInDrive, audioToRemove, inDays, removeAudio, FORMAT } from '../js/drive/sync.js';
 import { SHOWN, HIDDEN } from '../js/drive/drive.js';
 import { bump, bodyOf } from '../js/versions.js';
 import { stable, hasContent } from '../js/format.js';
@@ -488,6 +488,19 @@ test('free up space: counted first, then recordings leave Drive and every phone,
   const nc = await sync(drive, c);
   assert.equal(nc.freed, 1); assert.equal(nc.mediaUp, 0);
   assert.equal(drive.live('media').length, 2);
+});
+
+test('free up space: before, after and between, by the phone\'s own days', () => {
+  const at = (d, h, m = 0) => new Date(2026, 2, d, h, m).getTime();   // March 2026
+  const got = (days, ...times) => times.map(t => inDays(t, days));
+  const times = [at(9, 23, 59), at(10, 0), at(10, 23, 59), at(11, 0)];
+  assert.deepEqual(got({ mode: 'all' }, ...times), [true, true, true, true]);
+  assert.deepEqual(got({ mode: 'before', from: '2026-03-10' }, ...times), [true, false, false, false]);
+  assert.deepEqual(got({ mode: 'after', from: '2026-03-10' }, ...times), [false, false, false, true]);
+  assert.deepEqual(got({ mode: 'between', from: '2026-03-10', to: '2026-03-10' }, ...times), [false, true, true, false]);
+  assert.deepEqual(got({ mode: 'between', from: '2026-03-11', to: '2026-03-10' }, ...times), [false, false, false, false]);
+  assert.equal(inDays(at(10, 1), { mode: 'before', from: '' }), null);   // a day still to be chosen
+  assert.equal(inDays(at(10, 1), { mode: 'between', from: '2026-03-01', to: '' }), null);
 });
 
 test('free up space: later syncs see no change, so no card is kept twice', async () => {
