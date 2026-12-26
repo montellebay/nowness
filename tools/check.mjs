@@ -139,7 +139,7 @@ try {
   await page.locator('#words [data-pos]', { hasText: /^0:01 / }).waitFor();   // a second of the clip has played
 
   now('the card from earlier is for reading until "continue editing"');
-  const controls = ['#talkBtn', '#writeBtn', '#photoBtn', '#settleBtn', '#forgetBtn', '#marginLink', '#words [data-fix]'];
+  const controls = ['#talkBtn', '#writeBtn', '#photoBtn', '#settleBtn', '#cardMore', '#addHere'];
   const reading = async when => {
     for (const c of controls) if (await page.locator(c).first().isVisible()) bad(`${when}: ${c} shows while reading`);
     if (await page.locator('#words textarea[data-w]').first().isEditable()) bad(`${when}: written words can be typed in while reading`);
@@ -148,8 +148,46 @@ try {
   await page.click('#editBtn');
   for (const c of controls) await page.locator(c).first().waitFor();
   if (await page.locator('#editBtn').isVisible()) bad('"continue editing" still shows while editing');
+  now('touch a part of the card: the bar changes to what can be done with it');
+  await page.locator('#words textarea[data-w]').first().click();
+  await page.click('#partEdit');
   await page.locator('#words textarea[data-w]').first().fill(WORDS + ' again');
+  await page.click('#partDone');
+  await page.locator('#talkBtn').waitFor();
+  await page.locator('#words .clip .clipwords').click();
+  if (await page.locator('#talkBtn').isVisible()) bad('talk still shows while a clip is picked');
+  if (await page.locator('#partWords').isVisible()) bad('"words only" is offered for a clip without words');
+  await page.click('#partEdit');
+  await page.locator('#words [contenteditable=true]').pressSequentially('hello from the clip');
+  await page.click('#partDone');
+  now('words only: the clip\'s player goes, its words stay above what was written');
+  await page.locator('#words .clip .clipwords').click();
+  await page.click('#partWords');
+  await page.click('#confirmYes');
+  await page.locator('#words .clip').waitFor({ state: 'detached' });
+  const left = await page.locator('#words textarea[data-w]').evaluateAll(l => l.map(t => t.value));
+  if (left.join('|') !== `hello from the clip|${WORDS} again`) bad(`after "words only" the card reads: ${left.join('|')}`);
+  if (await page.evaluate(async () => (await (await import('./js/db.js')).phoneSizes()).audio.count)) bad('the audio is still on the phone after "words only"');
+  now('"add here" writes at the end; the new writing can be deleted again');
+  await page.click('#addHere');
+  await page.locator('#words textarea[data-w]').last().fill('one more');
   await page.click('#doneBtn');
+  await page.locator('#words textarea[data-w]').last().click();
+  await page.click('#partDelete');
+  await page.click('#confirmYes');
+  await page.locator('#words textarea[data-w]').nth(2).waitFor({ state: 'detached' });
+  now('a clip talked after writing lands after it, and can be deleted');
+  await page.click('#talkBtn');
+  await page.locator('#listen').waitFor();
+  await page.waitForTimeout(1200);
+  await page.click('#stopBtn');
+  await page.locator('#words .clip').waitFor();
+  if (!await page.locator('#words > :last-child').evaluate(e => e.matches('.clip'))) bad('a new clip landed before what was written');
+  await page.locator('#words .clip .clipwords').click();
+  await page.click('#partDelete');
+  await page.click('#confirmYes');
+  await page.locator('#words .clip').waitFor({ state: 'detached' });
+  now('save, back to reading');
   await page.click('#settleBtn');
   await page.locator('#editBtn').waitFor();
   await reading('saved');

@@ -52,6 +52,7 @@ const phone = {
   },
 };
 // Cards that have a copy someone edited in Drive (kept there beside the card, never read back).
+export const signedIn = () => auth.state().on;
 export const editedInDrive = id => (auth.state().edited || []).includes(id);
 
 export function renderDrive() {

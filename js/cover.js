@@ -7,7 +7,7 @@ import { dress } from './templates.js';
 const BAR = [['photo', 'photoBtn'], ['talk', 'talkBtn'], ['write', 'writeBtn', 'buttons']];
 const PARTS = {
   cover: [['title', 'title', 'title'], ['call', 'hint', 'prompt'], ...BAR, ['earlier', 'earlierTab']],
-  card: [['title', 'title', 'title'], ['words', 'words', 'your words'], ...BAR, ['letGo', 'forgetBtn'], ['settle', 'settleBtn'], ['earlier', 'earlierTab']],
+  card: [['title', 'title', 'title'], ['words', 'words', 'your words'], ...BAR, ['settle', 'settleBtn'], ['earlier', 'earlierTab']],
   talk: [['title', 'title', 'title'], ['words', 'words', 'your words'], ['photo', 'photoBtn'], ['listening', 'listen', 'buttons']],
 };
 const SAMPLE = '<section class="clip"><div class="clipwords"><p><span class="ph">So I was thinking about the river this morning. </span><span class="ph" lang="zh-Hant">河邊的風很輕。</span></p></div></section>';
@@ -46,7 +46,7 @@ export function makeCover(host, onPick, onReady) {
     doc.body.append(scene, card, marks);
     marks.onclick = e => { const b = e.target.closest('[data-part]'); if (b) onPick(b.dataset.part); };
     doc.fonts.addEventListener('loadingdone', outline);
-    for (const id of ['title', 'hint', 'words', 'photoBtn', 'talkBtn', 'writeBtn', 'listen', 'settleBtn', 'forgetBtn', 'earlierTab']) watch.observe(doc.getElementById(id));
+    for (const id of ['title', 'hint', 'words', 'photoBtn', 'talkBtn', 'writeBtn', 'listen', 'settleBtn', 'earlierTab']) watch.observe(doc.getElementById(id));
     card.querySelector('[data-tab=now]').setAttribute('aria-current', 'page');
     if (now) draw(now);
     onReady();   // its size and the strips at its edges can be set now
@@ -61,7 +61,7 @@ export function makeCover(host, onPick, onReady) {
     const { t, view, date } = s, blank = view === 'cover', talking = view === 'talk';
     dress(doc, t);
     doc.body.className = blank ? 'blank' : talking ? 'listening opencard' : 'opencard';
-    for (const id of ['before', 'cardNote', 'player', 'noSound', 'loose', 'typed', 'marginWrap', 'marginText', 'note', 'tools']) el(id).hidden = true;
+    for (const id of ['before', 'cardNote', 'player', 'noSound', 'loose', 'typed', 'marginWrap', 'marginText', 'note', 'cardMore', 'cardMenu', 'addHere', 'room', 'partBar', 'partEnd']) el(id).hidden = true;
     el('live').textContent = el('cardTime').textContent = '';
     el('flow').hidden = blank;
     el('words').hidden = false;
@@ -69,7 +69,7 @@ export function makeCover(host, onPick, onReady) {
     el('title').textContent = t.title(date);
     el('hint').textContent = t.call(date);
     el('hint').hidden = !blank;
-    for (const [id, k] of [['photoBtn', 'photo'], ['talkWord', 'talk'], ['writeBtn', 'write'], ['listenWord', 'listening'], ['settleBtn', 'settle'], ['forgetBtn', 'letGo'], ['earlierTab', 'earlier']]) el(id).textContent = t.w[k];
+    for (const [id, k] of [['photoBtn', 'photo'], ['talkWord', 'talk'], ['writeBtn', 'write'], ['listenWord', 'listening'], ['settleBtn', 'settle'], ['earlierTab', 'earlier']]) el(id).textContent = t.w[k];
     el('talkBtn').hidden = el('writeBtn').hidden = talking;
     el('listen').hidden = el('stopBtn').hidden = !talking;
     el('ending').hidden = view !== 'card';
@@ -96,7 +96,7 @@ export function makeCover(host, onPick, onReady) {
     if (marks.dataset.view !== view) {
       marks.dataset.view = view;
       marks.innerHTML = ['<button type="button" data-part="pic" aria-label="change the picture"><span>picture</span></button>',
-        ...PARTS[view].map(([id, , tag]) => `<button type="button" data-part="${id}" aria-label="change ${tag && tag !== 'buttons' ? tag : 'the ' + ({ letGo: 'delete button', settle: 'save button', earlier: 'past cards tab', listening: 'words while you talk' }[id] || id + ' button')}">${tag ? `<span>${tag}</span>` : ''}</button>`)].join('');
+        ...PARTS[view].map(([id, , tag]) => `<button type="button" data-part="${id}" aria-label="change ${tag && tag !== 'buttons' ? tag : 'the ' + ({ settle: 'save button', earlier: 'past cards tab', listening: 'words while you talk' }[id] || id + ' button')}">${tag ? `<span>${tag}</span>` : ''}</button>`)].join('');
     }
     marks.querySelector('[data-part=pic]').setAttribute('aria-pressed', String(sel === 'pic'));
     for (const [id, at] of PARTS[view]) {

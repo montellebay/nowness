@@ -40,6 +40,15 @@
   <header class="when">
     <div class="toprow"><p id="cardTime" class="small"></p></div>
     <h1 id="title"></h1>
+    <!-- What concerns the whole card. What concerns one part of it is in the bar at the foot, once that part is touched. -->
+    <button id="cardMore" class="pill more" aria-label="more for this card" aria-expanded="false" aria-controls="cardMenu" hidden><svg width="18" height="4" viewBox="0 0 18 4" fill="currentColor" aria-hidden="true"><circle cx="2" cy="2" r="1.7"/><circle cx="9" cy="2" r="1.7"/><circle cx="16" cy="2" r="1.7"/></svg></button>
+    <div id="cardMenu" class="menu" hidden>
+      <button id="marginLink">annotation</button>
+      <button id="voiceBtn" hidden>keep the voice</button>
+      <button id="readBtn" hidden>read the words in the photo</button>
+      <button id="shareAllBtn" hidden>share photos</button>
+      <button id="forgetBtn">delete card</button>
+    </div>
   </header>
 
   <section id="flow" class="flow" hidden>
@@ -55,17 +64,15 @@
     <textarea id="typed" class="typed" placeholder="write what is here…" rows="1" hidden></textarea>
     <article id="words" class="words" spellcheck="true"></article>
     <div id="live" class="words live" aria-live="polite"></div>
+    <!-- Where the next clip, photo or writing lands. Touching it starts writing there. -->
+    <button id="addHere" class="addhere" hidden><i aria-hidden="true"></i>add here…</button>
     <label id="marginWrap" class="margin" hidden>
       <span class="small">annotation</span>
       <textarea id="margin" rows="2" placeholder="#tags, a focus, a hint for later, by you or your AI"></textarea>
     </label>
     <p id="marginText" class="margintext" hidden></p>
-    <nav id="tools" class="tools">
-      <button id="marginLink" class="link small">annotation</button>
-      <button id="voiceBtn" class="link small" hidden>keep the voice</button>
-      <button id="readBtn" class="link small" hidden>read the words in the photo</button>
-      <button id="shareAllBtn" class="link small" hidden>share photos</button>
-    </nav>
+    <!-- Empty space under the card's end, so the place to add stays clear of the bar. -->
+    <div id="room" class="room" hidden></div>
   </section>
 
   <p id="note" class="small note" hidden></p>
@@ -87,8 +94,15 @@
       <button id="doneBtn" class="pill">done</button>
       <button id="stopBtn" class="pill stop" aria-label="end this clip" title="end this clip" hidden><span class="square"></span></button>
     </div>
+    <!-- A part of the card has been touched: what can be done with it takes the bar's place, until "done". -->
+    <div id="partBar" class="bar" role="group" aria-label="the part you touched" hidden>
+      <button id="partView" class="pill">view</button>
+      <button id="partEdit" class="pill">edit</button>
+      <button id="partWords" class="pill">words only</button>
+      <button id="partDelete" class="pill">delete</button>
+    </div>
+    <div id="partEnd" class="ending" hidden><button id="partDone" class="pill strong">done</button></div>
     <div id="ending" class="ending" hidden>
-      <button id="forgetBtn" class="pill">delete</button>
       <button id="settleBtn" class="pill strong">save</button>
     </div>
     <!-- A card opened from earlier is for reading; this brings the bar and the rest (styles.css: body.reading). -->
@@ -141,7 +155,7 @@
     <details class="sec" name="settings">
       <summary><b>transcription</b><span id="sumSpeak" class="small"></span><i class="tag">your voice, written down.</i></summary>
       <label class="row"><input type="checkbox" id="optLive" checked> show words while I speak</label>
-      <p class="small">Uses your phone's own speech service. The audio is always kept.</p>
+      <p class="small">Uses your phone's own speech service. The audio is kept too, unless you remove it.</p>
       <p id="liveNeedsUpdate" class="small" hidden></p>
       <h3 class="sub">languages</h3>
       <p class="small">The ones you speak, so the words come out right. With two or more, switch above the talk button.</p>
@@ -287,7 +301,6 @@
     <div class="actions">
       <button type="button" id="lbRead" class="pill">read the words</button>
       <button type="button" id="lbShare" class="pill" hidden>share</button>
-      <button type="button" id="lbForget" class="pill">remove photo</button>
       <button value="close" class="pill strong">close</button>
     </div>
   </form>
@@ -311,7 +324,7 @@
     <p id="confirmText"></p>
     <div class="actions">
       <button value="no" class="pill">cancel</button>
-      <button value="yes" class="pill strong">delete</button>
+      <button id="confirmYes" value="yes" class="pill strong">delete</button>
     </div>
   </form>
 </dialog>

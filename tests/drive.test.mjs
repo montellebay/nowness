@@ -9,6 +9,7 @@ import { SHOWN, HIDDEN } from '../js/drive/drive.js';
 import { bump, bodyOf } from '../js/versions.js';
 import { stable, hasContent } from '../js/format.js';
 import { printOf, partsOf } from '../js/drive/print.js';
+import { keepWords, noteDropped } from '../js/parts.js';
 
 const DAY = 86400e3;
 const T0 = new Date(2026, 11, 1, 9, 30).getTime();
@@ -484,6 +485,53 @@ test('free up space: counted first, then recordings leave Drive and every phone,
   const nc = await sync(drive, c);
   assert.equal(nc.freed, 1); assert.equal(nc.mediaUp, 0);
   assert.equal(drive.live('media').length, 2);
+});
+
+// "words only" as the app does it: the card first, then the file.
+async function wordsOnly(phone, id) {
+  const held = phone.mediaMap.get(id + 'a');
+  phone.change(id, c => { noteDropped(c, held.sha256); keepWords(c, id + 'a', 'words of ' + id); });
+  phone.mediaMap.delete(id + 'a');
+}
+
+test('words only on one clip: its audio leaves Drive and every phone, its words stay', async () => {
+  const drive = new FakeDrive(), a = new Phone('aaaa'), b = new Phone('bbbb');
+  a.add('c1', T0, { audio: 'sound one', photo: 'picture one' });
+  a.add('c2', T0 + DAY, { audio: 'sound two' });
+  await both(drive, a, b);
+  await wordsOnly(a, 'c1');
+  await both(drive, a, b);
+  assert.deepEqual(await Promise.all(drive.live('media').map(f => f.blob.text())), ['picture one', 'sound two']);
+  assert.equal(b.mediaMap.has('c1a'), false);
+  assert.equal(b.cardMap.get('c1').recordings.length, 0);
+  assert.equal(b.cardMap.get('c1').writings[0].text, 'words of c1');
+  assert.match(await drive.text('print', 'c1'), /words of c1/);
+  drive.reset();
+  await both(drive, a, b);   // settled: nothing more to do, nothing comes back
+  assert.deepEqual([drive.calls.create, drive.calls.update, drive.calls.trash], [0, 0, 0]);
+});
+
+test('audio removed from one card stays in Drive while another card uses the same file', async () => {
+  const drive = new FakeDrive(), a = new Phone('aaaa');
+  a.add('c1', T0, { audio: 'same sound' });
+  a.add('c2', T0 + DAY, { audio: 'same sound' });
+  await sync(drive, a);
+  await wordsOnly(a, 'c1');
+  await sync(drive, a);
+  assert.equal(drive.live('media').length, 1);
+});
+
+test('audio removed on one phone while the other changed the card: the kept second version still has it', async () => {
+  const drive = new FakeDrive(), a = new Phone('aaaa'), b = new Phone('bbbb');
+  a.add('c1', T0, { audio: 'sound one' });
+  await both(drive, a, b);
+  await wordsOnly(a, 'c1');
+  b.change('c1', c => { c.text = 'added on b'; });
+  await both(drive, a, b, a, b);
+  const second = [...b.cardMap.values()].find(c => c.recordings.length);
+  assert.ok(second);
+  assert.equal(await b.mediaMap.get(second.recordings[0].id).blob.text(), 'sound one');
+  assert.equal(drive.live('media').length, 1);
 });
 
 test('the card on screen: its data goes to the hidden folder, but its card file waits until it is put away', async () => {
