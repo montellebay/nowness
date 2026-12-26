@@ -3,6 +3,7 @@
 // Links are full Drive links (not paths), so they keep working when the text is copied elsewhere.
 // Nothing here touches the browser or the network, so the same code runs in tests.
 import { dayOf, picKind, sequenced } from '../format.js';
+import { plainWords, printWords } from '../rich.js';
 
 const pad = n => String(n).padStart(2, '0');
 export const monthOf = ms => dayOf(ms).slice(0, 7);
@@ -16,7 +17,7 @@ export function clipLength(ms) {
 
 // The words of a card, typed and spoken, in one line of text (for names and search).
 const phrasesOf = c => c.transcript?.edited || c.transcript?.live || [];
-export const wordsOf = c => [c.text, phrasesOf(c).map(w => w.text).join(' '), ...(c.writings || []).map(w => w.text)].filter(s => s && s.trim()).join(' ');
+export const wordsOf = c => [c.text, phrasesOf(c).map(w => w.text).join(' '), ...(c.writings || []).map(plainWords)].filter(s => s && s.trim()).join(' ');
 
 // "2026-12-19 2012 walking by the lake" (no extension). `taken` holds names already used, so two cards never share one.
 export function printName(card, taken = new Set()) {
@@ -50,7 +51,7 @@ export function partsOf(card) {
     const all = [...recs.map(r => ({ kind: 'clip', item: r, seq: r.seq })), ...photos.map(p => ({ kind: 'photo', item: p, seq: p.seq })),
       ...writings.map(w => ({ kind: 'words', item: w, seq: w.seq }))].sort((a, b) => a.seq - b.seq);
     for (const x of all) {
-      if (x.kind === 'words') { out.push({ kind: 'words', text: x.item.text.trim() }); continue; }
+      if (x.kind === 'words') { out.push({ kind: 'words', text: printWords(x.item) }); continue; }
       out.push({ kind: x.kind, item: x.item });
       if (x.kind === 'clip') { const w = wordsFor(x.item); if (w) out.push({ kind: 'words', text: w }); }
     }
@@ -69,7 +70,7 @@ export function partsOf(card) {
   // Words whose recording is not in the card (should not happen) still appear, at the end.
   const lost = phrases.filter(w => !recs.some(r => r.id === w.rec)).map(w => w.text).filter(Boolean).join(' ');
   if (lost) out.push({ kind: 'words', text: lost });
-  if (!sequenced(card)) for (const w of [...writings].sort((a, b) => a.seq - b.seq)) out.push({ kind: 'words', text: w.text.trim() });
+  if (!sequenced(card)) for (const w of [...writings].sort((a, b) => a.seq - b.seq)) out.push({ kind: 'words', text: printWords(w) });
   return out;
 }
 

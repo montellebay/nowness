@@ -7,7 +7,7 @@
   --kai-base: 'LXGW WenKai', 'LXGW WenKai TC', 'Kaiti SC', 'STKaiti', 'Noto Serif SC', serif;
   --kai: var(--kai-base);
   --sans: 'Instrument Sans', system-ui, -apple-system, sans-serif;
-  --level: 0;
+  --level: 0; --words: 25px;
   --display: var(--serif); --display-style: italic; --display-weight: 400; --display-scale: 1; --display-case: none;
 }
 * { box-sizing: border-box; min-width: 0; -webkit-tap-highlight-color: transparent; }
@@ -66,11 +66,11 @@ body:not(.blank) .when h1 { font-size: calc(29px * var(--display-scale)); color:
   mask-image: linear-gradient(transparent, #000 14px, #000 calc(100% - 28px), transparent);
 }
 .flow > * { flex: none; }
-.words { font: 25px/1.4 var(--serif); outline: none; border-radius: 10px; }
+.words { font: var(--words)/1.4 var(--serif); outline: none; border-radius: 10px; }
 .words p { margin: 0 0 .7em; }
 .words .ph { border-radius: 4px; cursor: pointer; transition: background .2s; }
 .words .ph.now { background: var(--veil); box-shadow: 0 0 0 3px var(--veil); }
-.words .empty { color: var(--soft); font-style: italic; font-size: 19px; }
+.words .empty { color: var(--soft); font-style: italic; font-size: .76em; }
 .live .interim { color: var(--soft); }
 .live:empty { display: none; }
 .voiceline { margin: 4px 0 12px; }
@@ -105,7 +105,7 @@ html[data-night='1'] .play span { border-left-color: var(--top); }
   padding: 12px 14px; font-size: 16px; resize: vertical;
 }
 /* Typing goes straight onto the card: no box, only the blinking cursor. The field grows with its words. */
-.typed { font: 25px/1.4 var(--serif); border: 0; border-radius: 0; background: none; padding: 0 2px; resize: none; outline: none; overflow: hidden; display: block; field-sizing: content; min-height: 1.4em; caret-color: var(--ink); }
+.typed { font: var(--words)/1.4 var(--serif); border: 0; border-radius: 0; background: none; padding: 0 2px; resize: none; outline: none; overflow: hidden; display: block; field-sizing: content; min-height: 1.4em; caret-color: var(--ink); }
 .typed::placeholder { color: var(--soft); font-style: italic; }
 .margin { display: grid; gap: 6px; }
 /* The card in view glows softly at its edge and shows its tools. */
@@ -175,8 +175,8 @@ body.picking .stage > .speakin, body.picking .stage > .bar:not(#partBar), body.p
 body.typing #partBar { display: none; }
 body.typing #partEnd { display: flex; }
 /* Where the next thing lands: a cursor on the card's own page, and empty space under it. */
-.addhere { display: flex; align-items: center; gap: 7px; align-self: stretch; min-height: 44px; padding: 0 2px; border: 0; background: none; text-align: left; font: italic 25px/1.4 var(--serif); color: var(--soft); }
-.addhere i { width: 2px; height: 30px; background: var(--ink); animation: cursor 1.2s steps(1) infinite; }
+.addhere { display: flex; align-items: center; gap: 7px; align-self: stretch; min-height: 44px; padding: 0 2px; border: 0; background: none; text-align: left; font: italic var(--words)/1.4 var(--serif); color: var(--soft); }
+.addhere i { width: 2px; height: 1.2em; background: var(--ink); animation: cursor 1.2s steps(1) infinite; }
 @keyframes cursor { 50% { opacity: 0; } }
 .room { flex: none; height: 45%; }
 body.typing .addhere, body.typing .room, body.typing .more { display: none; }
@@ -234,6 +234,28 @@ body.blank .hint { margin-block: auto; font-size: calc(25px * var(--display-scal
 .clip.fixing .clipwords { cursor: text; caret-color: var(--ink); background: var(--veil); box-shadow: 0 0 0 8px var(--veil); }
 .clip.fixing .clipwords .ph { cursor: text; }
 .words .typed.writing { margin: 0 0 18px; }
+/* Written words: paragraphs close together, as lines are typed; bullets; an editor only in the section being typed in. */
+.writing, .writing .ProseMirror { white-space: pre-wrap; overflow-wrap: anywhere; }
+.writing .ProseMirror { white-space: break-spaces; outline: none; font-variant-ligatures: none; min-height: 1.4em; }
+.words .writing p { margin: 0; }
+.words .writing ul { margin: .15em 0; padding-left: 1.05em; }
+.words .writing li { margin: .1em 0; padding-left: .1em; }
+.writing li::marker { color: var(--soft); }
+.writing strong { font-weight: 600; }
+.writing a { color: inherit; text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 3px; }
+.writing.bare .ProseMirror p::before { content: 'write what is here…'; float: left; height: 0; color: var(--soft); font-style: italic; pointer-events: none; }
+/* Bold and bullets, above the bar, only while writing. */
+body:not(.inwriting) .texttools { display: none; }
+.texttools { display: flex; justify-content: center; gap: 10px; }
+.texttools .pill { width: 56px; padding: 0; display: grid; place-items: center; font-weight: 600; font-size: 19px; }
+.texttools .pill[aria-pressed=true] { background: color-mix(in srgb, var(--ink) 14%, transparent); border-color: color-mix(in srgb, var(--ink) 45%, transparent); }
+.sizer { display: grid; grid-template-columns: 56px 1fr 56px; align-items: center; text-align: center; border: 1px solid var(--faint); border-radius: 18px; background: var(--veil); }
+.sizer button { border: 0; background: none; min-height: 52px; font-size: 25px; }
+.sizer #sizeDown { font-size: 16px; }
+.sizer button:disabled { opacity: .3; }
+.sizer i { display: inline-block; width: 7px; height: 7px; border-radius: 50%; margin: 0 7px; background: color-mix(in srgb, var(--ink) 30%, transparent); }
+.sizer i.on { background: var(--ink); scale: 1.5; }
+.sizeshow { font: var(--words)/1.4 var(--serif); margin: 10px 0; }
 .version .link { min-height: 32px; padding: 4px; font-size: 14px; text-decoration: underline; text-underline-offset: 3px; }
 .version.fresh, .version.fresh .link { color: var(--ink); }
 

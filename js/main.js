@@ -4,6 +4,8 @@ import { takePhoto, byTimeTaken } from './camera.js';
 import { prepare, isVideo, PHOTO_SIDE, VIDEO_SECONDS, VIDEO_BYTES, shareParts, audioLength, isClip, clipParts } from './media.js';
 import { extOf, picKind, hasContent, sequenced } from './format.js';
 import * as db from './db.js';
+import { plainWords, toHTML } from './rich.js';
+import { openWriter } from './writer.js';
 import { VERSION } from './version.js';
 import { log, newTake, opened, logText, logLines, clearLog, logOn, setLogOn } from './reclog.js';
 import { API } from './drive/auth.js';
@@ -30,7 +32,7 @@ const SHORT = { 'en-US': 'English', 'en-GB': 'English UK', 'zh-CN': '中文', 'z
 const shortName = code => SHORT[code] || code;
 
 const SKEY = 'nowness.settings';
-const settings = Object.assign({ live: true, lang: '', langs: null, key: '', template: DEFAULT_VIBE, keepAudio: 'all' }, safeJSON(localStorage.getItem(SKEY)));
+const settings = Object.assign({ live: true, lang: '', langs: null, key: '', template: DEFAULT_VIBE, keepAudio: 'all', textSize: 2 }, safeJSON(localStorage.getItem(SKEY)));
 // Once (2026.12.20.8): Sky was the default every phone saved without asking, so a phone on Sky moves to Mt Shasta, the new default.
 // After that, Sky stays if picked again.
 if (!settings.shastaOnce) { if (settings.template === 'sky') settings.template = DEFAULT_VIBE; settings.shastaOnce = true; }
@@ -39,6 +41,11 @@ if (!settings.langs.includes(settings.lang)) settings.lang = settings.langs[0];
 function safeJSON(s) { try { return JSON.parse(s) || {}; } catch { return {}; } }
 function saveSettings() { try { localStorage.setItem(SKEY, JSON.stringify(settings)); } catch {} }
 saveSettings();
+// The size of the words on cards, spoken and written: one of five, kept on this phone. The middle one is where everyone starts.
+const TEXT_SIZES = [19, 22, 25, 30, 35];
+if (!(settings.textSize in TEXT_SIZES)) settings.textSize = 2;
+const applyTextSize = () => document.documentElement.style.setProperty('--words', TEXT_SIZES[settings.textSize] + 'px');
+applyTextSize();
 
 // ---------- small helpers ----------
 const fmtDay = d => d.toLocaleDateString(undefined, { weekday: 'long', month: 'short', day: 'numeric' });
@@ -180,7 +187,7 @@ async function renderBefore(c) {
   el.innerHTML = (more ? '<p class="small">and more before these</p>' : '') + chain.reverse().map(p => {
     if (p.missing) return '<p class="prior gone small">an earlier moment, not on this phone</p>';
     const d = new Date(p.createdAt);
-    const words = [p.text, joinWords(phrasesOf(p)), ...(p.writings || []).map(w => w.text)].filter(s => s && s.trim()).join('\n\n');
+    const words = [p.text, joinWords(phrasesOf(p)), ...(p.writings || []).map(plainWords)].filter(s => s && s.trim()).join('\n\n');
     const pics = (p.photos || []).map(x => `<span class="pshot${isVideo(x) ? ' vid' : ''}">${pic(x)}</span>`).join('');
     return `<div class="prior" role="button" tabindex="0" data-open="${esc(p.id)}"><span class="small">${esc(fmtDay(d))} · ${esc(fmtTime(d))}</span>`
       + (pics ? `<span class="pshots">${pics}</span>` : '')
@@ -323,7 +330,7 @@ function renderWords() {
   const ph = w => `<span class="ph" data-i="${w.i}"${langAttr(w)}>${esc(w.text)}</span>`;
   const html = sections(c, phrasesOf(c)).map(x => {
     if (x.kind === 'photo') return shot(x.p) + seen(x.p);
-    if (x.kind === 'writing') return `<textarea class="typed writing" data-w="${esc(x.w.id)}" rows="1" placeholder="write what is here…" aria-label="Written words"></textarea>`;
+    if (x.kind === 'writing') return `<div class="typed writing" data-w="${esc(x.w.id)}"></div>`;
     const id = x.r?.id || '';
     const mine = fixing != null && fixing === id;
     const words = flowHTML(x.items, ph)
@@ -342,11 +349,12 @@ function renderWords() {
     el.innerHTML = html;
     fillPhotos(el);
   }
-  for (const t of el.querySelectorAll('textarea[data-w]')) {
+  if (writer && !(writer.id === typingIn && writer.el.isConnected && !isReading())) closeWriter();
+  for (const t of el.querySelectorAll('[data-w]')) {
     const w = (c.writings || []).find(x => x.id === t.dataset.w);
-    if (w && t.value !== w.text) t.value = w.text;
-    t.readOnly = isReading() || t.dataset.w !== typingIn;
-    fit(t);
+    if (!w || t === writer?.el) continue;
+    if (w.id === typingIn && !isReading()) startWriter(t, w);
+    else if (t.dataset.shown !== (w.format || '') + w.text) { t.innerHTML = toHTML(w); t.dataset.shown = (w.format || '') + w.text; }
   }
   el.hidden = !html;
   updatePos();
@@ -676,7 +684,7 @@ function showPicked() {
   for (const e of $('flow').querySelectorAll('.picked')) e.classList.remove('picked');
   if (picked) {
     const { kind, id } = picked, v = CSS.escape(id);
-    $('flow').querySelector(kind === 'clip' ? `[data-part="${v}"]` : kind === 'photo' ? `[data-photo-id="${v}"]` : `textarea[data-w="${v}"]`)?.classList.add('picked');
+    $('flow').querySelector(kind === 'clip' ? `[data-part="${v}"]` : kind === 'photo' ? `[data-photo-id="${v}"]` : `[data-w="${v}"]`)?.classList.add('picked');
     $('partView').hidden = kind !== 'photo';
     $('partEdit').hidden = kind === 'photo';
     $('partWords').hidden = kind !== 'clip' || !clipWords(id);   // a clip without words has nothing to keep
@@ -709,10 +717,7 @@ $('partEdit').onclick = () => {
   if (picked.kind === 'clip') return startFixing(picked.id);
   typingIn = picked.id;
   render();
-  const t = $('words').querySelector(`textarea[data-w="${CSS.escape(typingIn)}"]`);
-  t.blur();   // it may still have the focus from being touched, and then would not bring the keyboard
-  t.focus();
-  t.setSelectionRange(t.value.length, t.value.length);
+  writer.focus();
 };
 $('partWords').onclick = () => takeOff(true);
 $('partDelete').onclick = () => takeOff(false);
@@ -770,20 +775,46 @@ async function write() {
   picked = null;
   typingIn = w.id;
   render();
-  const t = $('words').querySelector(`textarea[data-w="${CSS.escape(w.id)}"]`);
-  t?.focus();
-  t?.scrollIntoView({ block: 'nearest' });
+  writer.focus();
+  writer.el.scrollIntoView({ block: 'nearest' });
 }
+// The section being typed in holds an editor (js/writer.js); every other one is only shown.
+let writer = null;   // { id, el, focus, bold, bullets, close }
+function startWriter(el, w) {
+  writer = { id: w.id, el, ...openWriter(el, w, {
+    onChange: text => {
+      w.text = text;
+      w.format = 'md';
+      if (writing && text) { writing = false; render(); }   // the card is no longer empty: show its save and delete
+      saveSoon(true);
+    },
+    onState: ({ bold, list }) => { $('boldBtn').setAttribute('aria-pressed', bold); $('listBtn').setAttribute('aria-pressed', list); },
+  }) };
+}
+function closeWriter() {
+  const { el, close } = writer;
+  writer = null;
+  close();
+  delete el.dataset.shown;
+}
+$('boldBtn').onclick = () => writer?.bold();
+$('listBtn').onclick = () => writer?.bullets();
+// A clip's spoken words stay plain, so the phone's own bold does nothing there.
+$('words').addEventListener('beforeinput', e => { if (/^format/.test(e.inputType) && e.target.closest('[data-words]')) e.preventDefault(); });
 // ---------- typing on the card ----------
 // While a text field on the card has focus (a written section, the annotation, a clip's words being edited), the keyboard is up
 // and the foot of the card shrinks to one bar: photo · talk · done. The state is exactly "a text field on the card has focus".
 const isTextField = el => !!el && $('card').contains(el) && ((el.tagName === 'TEXTAREA' && !el.readOnly) || el.isContentEditable);
-function syncTyping() { body.classList.toggle('typing', isTextField(document.activeElement)); }
+function syncTyping() {
+  const el = document.activeElement;
+  body.classList.toggle('typing', isTextField(el));
+  body.classList.toggle('inwriting', isTextField(el) && !!el.closest('[data-w]'));   // the bold and bullet buttons show
+}
 $('card').addEventListener('focusin', syncTyping);
 $('card').addEventListener('focusout', () => setTimeout(syncTyping, 0));   // after focus has landed wherever it goes next
 // The short bar's buttons keep the text field's focus when pressed, so nothing moves under the finger before the tap lands;
 // each button then closes the keyboard itself.
-for (const id of ['photoBtn', 'talkBtn', 'doneBtn', 'partDone']) $(id).addEventListener('mousedown', e => { if (body.classList.contains('typing')) e.preventDefault(); });
+for (const id of ['photoBtn', 'talkBtn', 'doneBtn', 'partDone', 'boldBtn', 'listBtn']) $(id).addEventListener('mousedown', e => { if (body.classList.contains('typing')) e.preventDefault(); });
 function endTyping() {
   const el = document.activeElement;
   if (isTextField(el)) el.blur();
@@ -875,7 +906,8 @@ $('words').addEventListener('click', e => {
   const play = e.target.closest('[data-play]');
   if (play) return playClip(play.dataset.play);
   if (listening || e.target.closest('[contenteditable=true], [data-scrub]')) return;
-  const clip = e.target.closest('[data-part]'), w0 = e.target.closest('textarea[data-w]');
+  if (canPick() && e.target.closest('a')) e.preventDefault();   // a link opens while reading; while editing, the touch picks its section
+  const clip = e.target.closest('[data-part]'), w0 = e.target.closest('[data-w]');
   if (canPick() && w0) return w0.dataset.w === typingIn ? undefined : pickPart('writing', w0.dataset.w);
   if (canPick() && clip && !isPicked('clip', clip.dataset.part)) return pickPart('clip', clip.dataset.part);
   const ph = e.target.closest('.ph');
@@ -889,26 +921,19 @@ $('card').addEventListener('click', e => { if (picked && !e.target.closest('.pic
 $('words').addEventListener('input', e => {
   const s = e.target.closest('[data-scrub]');
   if (s) return seekClip(s.dataset.scrub, s.value / 1000);
-  const t = e.target.closest('textarea[data-w]');
-  if (!t) return;
-  const w = (card.writings || []).find(x => x.id === t.dataset.w);
-  if (!w) return;
-  fit(t);
-  w.text = t.value;
-  if (writing && w.text.trim()) { writing = false; render(); }   // the card is no longer empty: show its save and delete
-  saveSoon(true);
 });
 // A written section left empty goes away.
 $('words').addEventListener('focusout', e => {
-  const t = e.target.closest?.('textarea[data-w]');
+  const t = e.target.closest?.('[data-w]');
   if (!t) return;
   setTimeout(() => {
-    if (document.activeElement === t) return;   // only the app went to the back
-    if (typingIn === t.dataset.w) { typingIn = null; t.readOnly = true; }
-    if (t.value.trim()) return;
-    if (isPicked('writing', t.dataset.w)) picked = null;
-    const before = (card.writings || []).length;
-    card.writings = (card.writings || []).filter(w => w.id !== t.dataset.w || w.text.trim());
+    if (t.contains(document.activeElement)) return;   // only the app went to the back
+    const w = (card.writings || []).find(x => x.id === t.dataset.w);
+    if (typingIn === t.dataset.w) typingIn = null;
+    if (!w || w.text.trim()) return renderWords();   // shown again, no longer an editor
+    if (isPicked('writing', w.id)) picked = null;
+    const before = card.writings.length;
+    card.writings = card.writings.filter(x => x.id !== w.id);
     writing = false;
     if (card.writings.length !== before) { flushSave(); keep(); }
     render();
@@ -1020,7 +1045,7 @@ function fit(t) {
   t.style.height = 'auto';
   t.style.height = t.scrollHeight ? t.scrollHeight + 'px' : '';   // measured 0 while the card is out of view: measure again when it is shown
 }
-const fitTyped = () => { fit($('typed')); $('words').querySelectorAll('textarea[data-w]').forEach(fit); };
+const fitTyped = () => { fit($('typed')); };
 $('typed').oninput = e => { fit(e.target); card.text = e.target.value; saveSoon(true); };
 $('margin').oninput = e => { card.margin = e.target.value; saveSoon(false); };
 $('typed').onblur = () => { if (!card.text) render(); };
@@ -1046,7 +1071,7 @@ $('forgetBtn').onclick = async () => {
 
 // ---------- earlier ----------
 // Everything a card says, for searching: spoken words, typed words, words read from photos, the annotation.
-const cardText = c => [c.text, joinWords(phrasesOf(c)), ...(c.writings || []).map(w => w.text), c.margin, ...(c.photos || []).map(p => p.seen?.text)].filter(Boolean).join('\n');
+const cardText = c => [c.text, joinWords(phrasesOf(c)), ...(c.writings || []).map(plainWords), c.margin, ...(c.photos || []).map(p => p.seen?.text)].filter(Boolean).join('\n');
 const tagsOf = c => [...new Set(((c.margin || '').match(/#[^\s#,，。]+/g) || []).map(t => t.toLowerCase()))];
 const FILTERS = { photos: ['with photos', c => (c.photos || []).length] };
 let earlier = [], pick = new Set();
@@ -1156,6 +1181,7 @@ function openEarlierCard(c) {
 
 // ---------- settings ----------
 function openSettings() {
+  showTextSize();
   $('optLive').checked = settings.live;
   $('liveNeedsUpdate').hidden = !liveWordsNeedsUpdate;
   $('liveNeedsUpdate').textContent = `On iPhone, this needs iOS ${IOS_LIVE_WORDS_FROM.join('.')} or later. Until you update, Nowness keeps your audio without the words.`;
@@ -1189,6 +1215,20 @@ $('ssVideo').textContent = `always, up to ${VIDEO_SECONDS} s and ${Math.round(VI
 $('exOpen').onclick = () => { refreshExport(); openSheet($('exportSheet')); };
 // What each folded group shows on its one line.
 const pickedLangs = () => [...new Set([...[...$('optLangs').querySelectorAll('input:checked')].map(i => i.value), ...$('optLangOther').value.split(/[,\s]+/).map(s => s.trim()).filter(Boolean)])];
+function showTextSize() {
+  $('sizeDots').innerHTML = TEXT_SIZES.map((_, i) => `<i${i === settings.textSize ? ' class="on"' : ''}></i>`).join('');
+  $('sizeDown').disabled = settings.textSize === 0;
+  $('sizeUp').disabled = settings.textSize === TEXT_SIZES.length - 1;
+  $('sumText').textContent = ['smallest', 'small', 'medium', 'large', 'largest'][settings.textSize];
+}
+function stepTextSize(by) {
+  settings.textSize = Math.min(TEXT_SIZES.length - 1, Math.max(0, settings.textSize + by));
+  saveSettings();
+  applyTextSize();
+  showTextSize();
+}
+$('sizeDown').onclick = () => stepTextSize(-1);
+$('sizeUp').onclick = () => stepTextSize(1);
 function settingsSummaries() {
   $('sumSpeak').textContent = !$('optLive').checked ? 'off' : pickedLangs().map(shortName).join(', ') || 'no language picked';
   $('sumAdv').textContent = [$('optKey').value.trim() && 'AI API key added', $('optLog').checked && 'log on'].filter(Boolean).join(' · ');

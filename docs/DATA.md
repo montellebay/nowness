@@ -21,6 +21,7 @@ Everything lives on the phone in IndexedDB (`nowness` database), and in the pers
       "seq": 4,                        // its place in the card, shared with recordings and photos
       "at": 1797787639826,             // when it was added
       "text": "a note after the second clip",
+      "format": "md",                  // `text` is Markdown (below); absent on plain text, which is shown exactly as it is
       "from": "shared"                 // only on a section that came in a share from another app (from 2026.12.20.27),
                                        // or "voice": the words of a clip whose audio was removed ("words only"); its `at` is when the clip was recorded
     }],
@@ -63,6 +64,8 @@ Everything lives on the phone in IndexedDB (`nowness` database), and in the pers
 ```
 
 **Versions.** Any card can be changed at any time, on any phone. The card itself and its annotation are versioned separately: a save that changes the card itself raises this phone's counter in `v`, and a save that changes the annotation raises it in `marginStamp` (see [DRIVE.md](DRIVE.md) for how phones compare them). `v` exists from 2026.12.19.7; older cards carried `sealedAt` (sealing, now gone). A deleted card leaves a small record (`{ id, at, device }`, no content) in the `deleted` store, so a later restore cannot bring it back by accident.
+
+**Formatted writing.** A written section with `format: "md"` holds a small part of Markdown in `text`, and nothing beyond it is read: one line per paragraph, `- ` for a bullet with two spaces before it per level, `**bold**`, and `[words](address)` with an http, https or mailto address. A `\` before `\ * [ ] -` means that sign itself. A plain section gets the format when it is next changed, with such signs escaped, so its words stay the same. In card files (Drive and exports) a blank line is put between paragraphs. Rules and tests: `js/rich.js`, `tests/rich.test.mjs`.
 
 Layers never replace each other: `live` is what the recognizer heard, `edited` is the person's own fixes, `tidy` is reserved for a cleaned copy later. `t` is the approximate ms offset into the recording where the phrase began (used to jump the audio to that phrase).
 
