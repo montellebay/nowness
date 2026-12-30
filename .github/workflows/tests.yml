@@ -59,8 +59,12 @@ jobs:
         with:
           fetch-depth: 0 # the version counts the day's merges
       - run: scripts/stamp-version.sh
+      # Named by attempt: a re-run in which an earlier attempt already uploaded would otherwise find two files of one name and stop.
       - uses: actions/upload-pages-artifact@v5
         with:
+          name: github-pages-${{ github.run_attempt }}
           path: .
       - id: publish
         uses: actions/deploy-pages@v5
+        with:
+          artifact_name: github-pages-${{ github.run_attempt }}
