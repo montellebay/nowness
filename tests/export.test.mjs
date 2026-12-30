@@ -87,3 +87,18 @@ test('a video sits among the photos: its own name and number, a play link with i
   const md = [...files].find(([k]) => k.endsWith('.md'))[1].toString();
   assert.match(md, /!\[photo 1\]\([^)]*photo%201\.jpg\)\n\n\[▶ video 1 · 12 s\]\(media\/2026-12-01%200930%20video%201\.mov\)\n\n!\[photo 2\]/);
 });
+
+test('a title heads the card file and names it; a card without one is as before', async () => {
+  const { printName, printOf } = await import('../js/drive/print.js');
+  const { hasContent, cleanTitle } = await import('../js/format.js');
+  const { bodyOf } = await import('../js/versions.js');
+  const plain = card('c1', T0, { text: 'walked down to the lake before breakfast' }), titled = { ...plain, title: 'the lake: a longer title, kept whole 桂花' };
+  assert.equal(printName(plain), '2026-12-01 0930 walked down to the lake');
+  assert.equal(printName(titled), '2026-12-01 0930 the lake a longer title, kept whole 桂花');
+  const top = c => printOf(c, () => null, { locale: 'en-US' }).split('\n').slice(0, 5).map(s => s.replace(/\u202f/g, ' '));
+  assert.deepEqual(top(plain).slice(0, 3), ['# Tuesday, December 1, 2026 · 9:30 AM', '', 'walked down to the lake before breakfast']);
+  assert.deepEqual(top(titled), ['# the lake: a longer title, kept whole 桂花', '', 'Tuesday, December 1, 2026 · 9:30 AM', '', 'walked down to the lake before breakfast']);
+  assert.notEqual(bodyOf(plain), bodyOf(titled));   // a new title is a change other phones must get
+  assert.equal(hasContent(card('c2', T0, { title: 'only a title' })), true);
+  assert.equal(cleanTitle('  two\n lines '), 'two lines');
+});

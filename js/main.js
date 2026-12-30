@@ -2,7 +2,7 @@ import { TEMPLATES, DEFAULT_VIBE, getTemplate, applyTemplate, say, thumb } from 
 import { Listening, liveWordsSupported, liveWordsNeedsUpdate, IOS_LIVE_WORDS_FROM, releaseMic } from './session.js';
 import { takePhoto, byTimeTaken } from './camera.js';
 import { prepare, isVideo, PHOTO_SIDE, VIDEO_SECONDS, VIDEO_BYTES, shareParts, audioLength, isClip, clipParts } from './media.js';
-import { extOf, picKind, hasContent, sequenced } from './format.js';
+import { extOf, picKind, hasContent, sequenced, cleanTitle } from './format.js';
 import * as db from './db.js';
 import { plainWords, toHTML } from './rich.js';
 import { openWriter } from './writer.js';
@@ -187,7 +187,7 @@ async function renderBefore(c) {
   el.innerHTML = (more ? '<p class="small">and more before these</p>' : '') + chain.reverse().map(p => {
     if (p.missing) return '<p class="prior gone small">an earlier moment, not on this phone</p>';
     const d = new Date(p.createdAt);
-    const words = [p.text, joinWords(phrasesOf(p)), ...(p.writings || []).map(plainWords)].filter(s => s && s.trim()).join('\n\n');
+    const words = [p.title, p.text, joinWords(phrasesOf(p)), ...(p.writings || []).map(plainWords)].filter(s => s && s.trim()).join('\n\n');
     const pics = (p.photos || []).map(x => `<span class="pshot${isVideo(x) ? ' vid' : ''}">${pic(x)}</span>`).join('');
     return `<div class="prior" role="button" tabindex="0" data-open="${esc(p.id)}"><span class="small">${esc(fmtDay(d))} · ${esc(fmtTime(d))}</span>`
       + (pics ? `<span class="pshots">${pics}</span>` : '')
@@ -254,10 +254,8 @@ function render() {
   body.classList.toggle('opencard', !blank);
   body.classList.toggle('reading', isReading());   // styles.css puts the editing controls away
 
-  const d = new Date(c.createdAt);
-  $('title').textContent = say(T.title, d);
-  const old = c.settledAt || Date.now() - c.createdAt > 3600e3;
-  $('cardTime').textContent = !blank && old ? `${fmtDay(d)} · ${fmtTime(d)}` : '';
+  const making = !fresh && !on && !isReading();   // the card is being edited
+  renderTop(blank, making);
 
   $('flow').hidden = blank;
   // Quiet lines from sync: a second copy kept when two phones changed this card apart, and a copy edited in Drive.
@@ -282,11 +280,9 @@ function render() {
   if (!on) { $('live').innerHTML = ''; $('live').dataset.html = ''; }
 
   // Editing: "···" for the whole card, a touched part's actions in the bar, and the place where the next thing lands.
-  const making = !fresh && !on && !isReading();
   if (!canPick()) picked = null;
   showPicked();
   $('cardMore').hidden = !making;
-  body.classList.toggle('titled', making);
   showMenu(false);
   $('addHere').hidden = !making || !!picked || writing;
   $('room').hidden = !making;
@@ -313,6 +309,20 @@ function render() {
   $('ending').hidden = on || fresh;
   renderHint();
   $('foot').hidden = on;
+}
+
+// The top of the screen. Blank: the vibe's line, large. On a card: the vibe's line small, beside the date, and the card's own
+// title under it, if it has one; while editing, a field to write it in.
+function renderTop(blank, making) {
+  const c = card, d = new Date(c.createdAt), line = say(T.title, d);
+  const old = c.settledAt || Date.now() - c.createdAt > 3600e3;
+  $('vibeLine').textContent = blank ? '' : line;
+  $('cardTime').textContent = !blank && old ? ` · ${d.toLocaleDateString(undefined, { month: 'short', day: 'numeric', ...(d.getFullYear() !== new Date().getFullYear() && { year: 'numeric' }) })}, ${fmtTime(d)}` : '';
+  $('title').textContent = blank ? line : c.title || '';
+  $('title').hidden = !blank && (making || !c.title);
+  $('titleIn').hidden = !making;
+  if (cleanTitle($('titleIn').value) !== (c.title || '')) $('titleIn').value = c.title || '';   // left alone while it is typed in
+  fit($('titleIn'));
 }
 
 // The prompt shows only on an empty card. While talking, the bar says "listening"; while a clip is put away, "resting".
@@ -369,7 +379,7 @@ function keepLook() {
 function tick() {
   applyTemplate(T, new Date());
   keepLook();
-  if (isEmpty(card) && !listening) { card.createdAt = Date.now(); $('title').textContent = say(T.title); }
+  if (isEmpty(card) && !listening) { card.createdAt = Date.now(); $(body.classList.contains('blank') ? 'title' : 'vibeLine').textContent = say(T.title); }
   renderHint();
 }
 setInterval(tick, 30000);
@@ -809,6 +819,7 @@ function syncTyping() {
   const el = document.activeElement;
   body.classList.toggle('typing', isTextField(el));
   body.classList.toggle('inwriting', isTextField(el) && !!el.closest('[data-w]'));   // the bold and bullet buttons show
+  fit($('titleIn'));   // its letters are smaller while something else is typed
 }
 $('card').addEventListener('focusin', syncTyping);
 $('card').addEventListener('focusout', () => setTimeout(syncTyping, 0));   // after focus has landed wherever it goes next
@@ -1047,6 +1058,20 @@ function fit(t) {
 }
 const fitTyped = () => { fit($('typed')); };
 $('typed').oninput = e => { fit(e.target); card.text = e.target.value; saveSoon(true); };
+// The title is one line: a pasted line break becomes a space, and Enter ends the typing (not the Enter that picks a 中文 word).
+$('titleIn').oninput = e => {
+  if (!e.isComposing && /\n/.test(e.target.value)) e.target.value = e.target.value.replace(/\s*\n\s*/g, ' ');
+  fit(e.target);
+  const title = cleanTitle(e.target.value);
+  if (title) card.title = title; else delete card.title;
+  saveSoon(true);
+};
+$('titleIn').onkeydown = e => { if (e.key === 'Enter' && !e.isComposing && e.keyCode !== 229) { e.preventDefault(); endTyping(); } };
+$('titleIn').onfocus = async () => {   // a part that was picked is put down
+  if (fixing != null) await doneFixing();
+  if (picked) { picked = typingIn = null; render(); }
+};
+$('titleIn').onblur = () => { if (!card.title) render(); };
 $('margin').oninput = e => { card.margin = e.target.value; saveSoon(false); };
 $('typed').onblur = () => { if (!card.text) render(); };
 $('margin').onblur = () => { if (!card.margin) { marginOpen = false; render(); } };
@@ -1070,8 +1095,11 @@ $('forgetBtn').onclick = async () => {
 };
 
 // ---------- earlier ----------
-// Everything a card says, for searching: spoken words, typed words, words read from photos, the annotation.
-const cardText = c => [c.text, joinWords(phrasesOf(c)), ...(c.writings || []).map(plainWords), c.margin, ...(c.photos || []).map(p => p.seen?.text)].filter(Boolean).join('\n');
+// Everything a card says, for searching: its title, spoken words, typed words, words read from photos, the annotation.
+// Its title first, then its lines in the order they read on the card.
+const linesOf = c => [c.title, c.text, ...sections(c, phrasesOf(c)).map(x => x.kind === 'writing' ? plainWords(x.w) : x.kind === 'clip' ? joinWords(x.items.filter(i => i.kind === 'w')) : ''),
+  c.margin, ...(c.photos || []).map(p => p.seen?.text)].filter(Boolean).join('\n').split('\n').map(s => s.replace(/\s+/g, ' ').trim()).filter(Boolean);
+const cardText = c => linesOf(c).join('\n');
 const tagsOf = c => [...new Set(((c.margin || '').match(/#[^\s#,，。]+/g) || []).map(t => t.toLowerCase()))];
 const FILTERS = { photos: ['with photos', c => (c.photos || []).length] };
 let earlier = [], pick = new Set();
@@ -1116,16 +1144,20 @@ function renderEarlier() {
     const dd = fmtDay(d);
     const head = dd !== day ? `<li><h3>${esc(dd)}</h3></li>` : '';
     day = dd;
-    const full = cardText(c).replace(/\s+/g, ' ');
-    // show the part of the card where the first search word appears
-    let at = terms.length ? full.toLowerCase().indexOf(terms[0]) : -1;
-    const from = at > 60 ? at - 40 : 0;
-    let words = esc((from ? '… ' : '') + full.slice(from, from + 220)) || 'a moment without words';
-    for (const t of terms) words = words.replace(new RegExp(esc(t).replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'gi'), m => `<mark>${m}</mark>`);
+    // The title leads, or without one the card's first line; what follows is under it.
+    const [lead = 'a moment without words', ...more] = linesOf(c), under = more.join(' ');
+    // Show the part where the first search word appears.
+    const cut = (text, room) => {
+      const at = terms.length ? text.toLowerCase().indexOf(terms[0]) : -1, from = at > room ? at - Math.round(room * .6) : 0;
+      let out = esc((from ? '… ' : '') + text.slice(from, from + 220));
+      for (const t of terms) out = out.replace(new RegExp(esc(t).replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'gi'), m => `<mark>${m}</mark>`);
+      return out;
+    };
+    const words = `<span class="first">${cut(lead, 60)}</span>` + (under ? `<span class="under">${cut(under, 25)}</span>` : '');
     const dur = c.recordings.reduce((s, r) => s + r.duration, 0);
     const v = (c.photos || []).filter(isVideo).length, n = (c.photos?.length || 0) - v;
     const bits = [fmtTime(d), c.parent ? 'from ' + continuesWhat(c) : '', dur ? mmss(dur) : '', n ? `${n} photo${n > 1 ? 's' : ''}` : '', v ? `${v} video${v > 1 ? 's' : ''}` : '', c.id === home.id ? 'the one you are making' : '', c.copyOf ? 'second copy' : ''].filter(Boolean).join(' · ');
-    return `${head}<li class="item"><button data-id="${esc(c.id)}"><span class="small">${bits}</span><span class="first">${words}</span></button><button class="letgo" data-go="${esc(c.id)}" aria-label="Delete this card">delete</button></li>`;
+    return `${head}<li class="item"><button data-id="${esc(c.id)}"><span class="small">${bits}</span>${words}</button><button class="letgo" data-go="${esc(c.id)}" aria-label="Delete this card">delete</button></li>`;
   }).join('') : `<li class="small">${earlier.length ? 'nothing here matches. try fewer words.' : 'nothing yet. the first moment is the one you are in.'}</li>`;
 }
 $('find').oninput = renderEarlier;

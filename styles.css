@@ -56,7 +56,16 @@ h2 { font: var(--display-style) var(--display-weight) calc(32px * var(--display-
 .when { flex: none; }
 .toprow { min-height: 36px; display: flex; align-items: center; justify-content: space-between; gap: 10px; }
 .chip { border: 1px solid var(--faint); background: var(--veil); border-radius: 999px; padding: 6px 14px; min-height: 36px; font-size: 15px; }
-body:not(.blank) .when h1 { font-size: calc(29px * var(--display-scale)); color: var(--soft); }
+body:not(.blank) .when h1, .titlein { font-size: calc(29px * var(--display-scale)); overflow-wrap: anywhere; }
+.toprow p { margin: 0; line-height: 1.35; }
+.vibeline { font: var(--display-style) var(--display-weight) calc(19px * var(--display-scale))/1.2 var(--display); text-transform: var(--display-case); color: var(--soft); }
+.vibeline:empty, #cardTime:empty { display: none; }
+#cardTime { display: inline-block; white-space: pre; }
+/* The card's title while editing: no box, as with the words. It stands exactly where the title reads (h1), clear of "···". */
+.titlein { display: block; width: 100%; margin: 6px 0 0; padding: 0 56px 0 0; border: 0; border-radius: 0; background: none; color: var(--ink); resize: none; outline: none; overflow: hidden;
+  font-family: var(--display); font-style: var(--display-style); font-weight: var(--display-weight); line-height: 1.08; letter-spacing: -.01em; text-transform: var(--display-case); field-sizing: content; }
+.titlein[hidden] { display: none; }
+.titlein::placeholder { color: var(--soft); opacity: .75; }
 
 /* What the card holds: words and photos in the order they came, like a page being written. */
 .flow {
@@ -136,7 +145,7 @@ body.blank .speakin { display: none; }
 body.typing:not(.listening) #doneBtn { display: inline-flex; align-items: center; justify-content: center; }
 body.typing:not(.listening) #writeBtn, body.typing .speakin, body.typing .ending, body.typing .foot, body.typing .hint, body.typing #cardTime { display: none; }
 body.typing .stage { padding-bottom: 4px; }
-body.typing:not(.blank) .when h1 { font-size: calc(22px * var(--display-scale)); }
+body.typing:not(.blank) .when h1, body.typing .titlein:not(:focus) { font-size: calc(22px * var(--display-scale)); }
 /* The buttons keep their sizes (88 · 124 · 88) where there is room, and shrink together, in the same proportion,
    on a narrow phone, so the bar always stays inside the page margins. Never narrower than their words. */
 .bar { display: flex; align-items: center; justify-content: center; gap: clamp(6px, 2.6vw, 10px); width: 100%; }
@@ -158,7 +167,6 @@ body.reading #editBtn { display: inline-block; }
 body.reading .speakin, body.reading .bar, body.reading .ending { display: none; }
 /* Editing. "···" beside the title holds what concerns the whole card. */
 .when { position: relative; }
-body.titled .when h1 { padding-right: 56px; }
 .more { position: absolute; right: 0; bottom: 0; width: 48px; min-height: 40px; padding: 0; display: grid; place-items: center; }
 .menu { position: absolute; z-index: 4; right: 0; top: calc(100% + 6px); min-width: 210px; max-width: 100%; padding: 4px 0; border: 1px solid var(--faint); border-radius: 18px;
   background: color-mix(in srgb, var(--bottom) 60%, white); box-shadow: 0 8px 30px #0003; }
@@ -280,6 +288,7 @@ body:not(.inwriting) .texttools { display: none; }
 .chip.on { background: var(--ink); color: var(--bottom); border-color: var(--ink); }
 .list mark { background: var(--veil); color: inherit; border-radius: 4px; box-shadow: 0 0 0 2px var(--veil); }
 .list .first { font: 22px/1.35 var(--serif); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.list .under { font: 17px/1.4 var(--serif); color: var(--soft); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 /* ---------- sheets ---------- */
 .sheet {
@@ -422,7 +431,7 @@ html[data-paint='1'] body.past .scene { opacity: .35; }
 html[data-paint='1'] body { background: var(--bottom); }
 html[data-paint='1'] { --veil: color-mix(in srgb, #fff 62%, transparent); --faint: color-mix(in srgb, var(--ink) 22%, transparent); --soft: color-mix(in srgb, var(--ink) 78%, transparent); }
 /* Words over a painting get a soft halo of the paper behind them. */
-html[data-paint='1'] .when h1, html[data-paint='1'] .hint { text-shadow: 0 0 10px color-mix(in srgb, var(--bottom) 85%, transparent), 0 0 22px color-mix(in srgb, var(--bottom) 60%, transparent); }
+html[data-paint='1'] .when h1, html[data-paint='1'] .titlein, html[data-paint='1'] .vibeline, html[data-paint='1'] .hint { text-shadow: 0 0 10px color-mix(in srgb, var(--bottom) 85%, transparent), 0 0 22px color-mix(in srgb, var(--bottom) 60%, transparent); }
 html[data-paint='1'] .pill { background: color-mix(in srgb, #fff 58%, transparent); -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px); }
 /* The light takes the colour of each painting, and glows only as much as the painting can hold. */
 html[data-paint='1'] .sun { background: radial-gradient(circle at 50% 50%, color-mix(in srgb, var(--sun) calc(var(--glow, .7) * 100%), transparent) 0 50%, color-mix(in srgb, var(--sun) calc(var(--glow, .7) * 40%), transparent) 62%, transparent 70%); }

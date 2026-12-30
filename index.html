@@ -38,8 +38,11 @@
 <!-- One screen: the card you are in. Blank, it is just the light. As you speak, it fills. -->
 <main id="card" class="view">
   <header class="when">
-    <div class="toprow"><p id="cardTime" class="small"></p></div>
+    <!-- On a card, the vibe's line is small, beside the date. The large line is the vibe's on the blank cover, and only ever
+         the card's own title on a card: a field while editing, plain words while reading. -->
+    <div class="toprow"><p><span id="vibeLine" class="vibeline"></span><span id="cardTime" class="small"></span></p></div>
     <h1 id="title"></h1>
+    <textarea id="titleIn" class="titlein" rows="1" maxlength="120" placeholder="title…" aria-label="Title of this card" enterkeyhint="done" hidden></textarea>
     <!-- What concerns the whole card. What concerns one part of it is in the bar at the foot, once that part is touched. -->
     <button id="cardMore" class="pill more" aria-label="more for this card" aria-expanded="false" aria-controls="cardMenu" hidden><svg width="18" height="4" viewBox="0 0 18 4" fill="currentColor" aria-hidden="true"><circle cx="2" cy="2" r="1.7"/><circle cx="9" cy="2" r="1.7"/><circle cx="16" cy="2" r="1.7"/></svg></button>
     <div id="cardMenu" class="menu" hidden>

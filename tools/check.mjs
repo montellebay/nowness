@@ -239,12 +239,42 @@ try {
   await page.locator('#words .ProseMirror').waitFor({ state: 'detached' });
   const formatted = await page.locator('#words [data-w]').last().innerHTML();
   if (formatted !== FORMATTED) bad(`the formatted words read: ${formatted}`);
+  now('a title: written at the top, one line, apart from the vibe\'s line; Enter ends it');
+  const vibe = await page.locator('#vibeLine').innerText();
+  if (!vibe || await page.locator('#title').isVisible()) bad('a card without a title does not show the vibe\'s line small, and only there');
+  await page.locator('#words [data-w]').first().click();   // a picked part is put down by touching the title
+  await page.click('#titleIn');
+  if (await page.locator('#partDone').isVisible()) bad('a part is still picked while the title is written');
+  await page.keyboard.type('the kettle ');
+  await page.evaluate(() => document.getElementById('titleIn').setRangeText('水\n壺', 11, 11, 'end'));
+  await page.locator('#titleIn').dispatchEvent('input');
+  await page.keyboard.press('Enter');
+  await page.locator('#settleBtn').waitFor();
+  if (await page.inputValue('#titleIn') !== 'the kettle 水 壺') bad(`the title reads: ${await page.inputValue('#titleIn')}`);
   now('save, back to reading');
   await page.click('#settleBtn');
   await page.locator('#editBtn').waitFor();
   await reading('saved');
+  if (await page.locator('#title').innerText() !== 'the kettle 水 壺' || await page.locator('#titleIn').isVisible()) bad('the title does not show for reading');
+  if (await page.locator('#vibeLine').innerText() !== vibe) bad('the title changed the vibe\'s line');
   await page.click('#card [data-tab=earlier]');
-  await page.locator('#list li', { hasText: WORDS + ' again' }).waitFor();
+  const row = page.locator('#list li', { hasText: WORDS + ' again' });
+  await row.waitFor();
+  if (await row.locator('.first').innerText() !== 'the kettle 水 壺') bad(`earlier leads with: ${await row.locator('.first').innerText()}`);
+  await page.click('#findBtn');
+  await page.fill('#find', '水 壺');
+  await page.locator('#list .first mark', { hasText: '壺' }).waitFor();
+  await page.fill('#find', '');
+  now('take the title away: the first line leads again');
+  await row.locator('button').first().click();
+  await page.click('#editBtn');
+  await page.fill('#titleIn', '');
+  await page.click('#doneBtn');
+  await page.click('#settleBtn');
+  await page.locator('#editBtn').waitFor();
+  if (await page.locator('#title').isVisible()) bad('an empty title still takes its place');
+  await page.click('#card [data-tab=earlier]');
+  await page.locator('#list .first', { hasText: 'hello from the clip' }).waitFor();
 } catch (e) {
   problems.push(`stopped at "${step}": ${e.message}`);
 } finally {

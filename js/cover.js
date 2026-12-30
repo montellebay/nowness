@@ -7,8 +7,8 @@ import { dress } from './templates.js';
 const BAR = [['photo', 'photoBtn'], ['talk', 'talkBtn'], ['write', 'writeBtn', 'buttons']];
 const PARTS = {
   cover: [['title', 'title', 'title'], ['call', 'hint', 'prompt'], ...BAR, ['earlier', 'earlierTab']],
-  card: [['title', 'title', 'title'], ['words', 'words', 'your words'], ...BAR, ['settle', 'settleBtn'], ['earlier', 'earlierTab']],
-  talk: [['title', 'title', 'title'], ['words', 'words', 'your words'], ['photo', 'photoBtn'], ['listening', 'listen', 'buttons']],
+  card: [['title', 'vibeLine', 'title'], ['words', 'words', 'your words'], ...BAR, ['settle', 'settleBtn'], ['earlier', 'earlierTab']],
+  talk: [['title', 'vibeLine', 'title'], ['words', 'words', 'your words'], ['photo', 'photoBtn'], ['listening', 'listen', 'buttons']],
 };
 const SAMPLE = '<section class="clip"><div class="clipwords"><p><span class="ph">So I was thinking about the river this morning. </span><span class="ph" lang="zh-Hant">河邊的風很輕。</span></p></div></section>';
 
@@ -46,7 +46,7 @@ export function makeCover(host, onPick, onReady) {
     doc.body.append(scene, card, marks);
     marks.onclick = e => { const b = e.target.closest('[data-part]'); if (b) onPick(b.dataset.part); };
     doc.fonts.addEventListener('loadingdone', outline);
-    for (const id of ['title', 'hint', 'words', 'photoBtn', 'talkBtn', 'writeBtn', 'listen', 'settleBtn', 'earlierTab']) watch.observe(doc.getElementById(id));
+    for (const id of ['title', 'vibeLine', 'hint', 'words', 'photoBtn', 'talkBtn', 'writeBtn', 'listen', 'settleBtn', 'earlierTab']) watch.observe(doc.getElementById(id));
     card.querySelector('[data-tab=now]').setAttribute('aria-current', 'page');
     if (now) draw(now);
     onReady();   // its size and the strips at its edges can be set now
@@ -61,12 +61,15 @@ export function makeCover(host, onPick, onReady) {
     const { t, view, date } = s, blank = view === 'cover', talking = view === 'talk';
     dress(doc, t);
     doc.body.className = blank ? 'blank' : talking ? 'listening opencard' : 'opencard';
-    for (const id of ['before', 'cardNote', 'player', 'noSound', 'loose', 'typed', 'marginWrap', 'marginText', 'note', 'cardMore', 'cardMenu', 'addHere', 'room', 'partBar', 'partEnd']) el(id).hidden = true;
+    for (const id of ['before', 'cardNote', 'player', 'noSound', 'loose', 'typed', 'marginWrap', 'marginText', 'note', 'cardMore', 'cardMenu', 'addHere', 'room', 'partBar', 'partEnd', 'titleIn']) el(id).hidden = true;
     el('live').textContent = el('cardTime').textContent = '';
     el('flow').hidden = blank;
     el('words').hidden = false;
     if (!el('words').dataset.sample) { el('words').dataset.sample = '1'; el('words').innerHTML = SAMPLE; }
-    el('title').textContent = t.title(date);
+    // On a card the vibe's line is the small one at the top.
+    el('title').hidden = !blank;
+    el('title').textContent = blank ? t.title(date) : '';
+    el('vibeLine').textContent = blank ? '' : t.title(date);
     el('hint').textContent = t.call(date);
     el('hint').hidden = !blank;
     for (const [id, k] of [['photoBtn', 'photo'], ['talkWord', 'talk'], ['writeBtn', 'write'], ['listenWord', 'listening'], ['settleBtn', 'settle'], ['earlierTab', 'earlier']]) el(id).textContent = t.w[k];
@@ -80,7 +83,7 @@ export function makeCover(host, onPick, onReady) {
   // Where a part is on the cover, in the cover's own pixels. Lines of words are measured by their words, not by the row they stand in.
   function box(id) {
     const e = el(id);
-    if (id !== 'title' || !e.textContent) return e.getBoundingClientRect();
+    if (!['title', 'vibeLine'].includes(id) || !e.textContent) return e.getBoundingClientRect();
     const r = doc.createRange();
     r.selectNodeContents(e);
     return r.getBoundingClientRect();

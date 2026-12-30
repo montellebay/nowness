@@ -15,6 +15,7 @@ Everything lives on the phone in IndexedDB (`nowness` database), and in the pers
     "changedAt": 1797463400000,       // when the last such save happened
     "copyOf": "mxqr93x3brql14",       // only on a second card kept because two phones changed the same card apart
     "sealedAt": 1797549728964,        // older cards only: sealing is gone, and the app ignores it
+    "title": "the lake, early",        // the card's title, one line, at most 120 characters; absent when it has none (from 2026-12-30)
     "text": "",                        // typed words from versions before 2026.12.20.5 (shown above the rest of the card)
     "writings": [{                     // written sections (from 2026.12.20.5): each tap of "write" adds one at the end of the card
       "id": "mxw4ccuqjcus58",
