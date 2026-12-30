@@ -19,11 +19,12 @@ export function clipLength(ms) {
 const phrasesOf = c => c.transcript?.edited || c.transcript?.live || [];
 export const wordsOf = c => [c.text, phrasesOf(c).map(w => w.text).join(' '), ...(c.writings || []).map(plainWords)].filter(s => s && s.trim()).join(' ');
 
-// "2026-12-19 2012 walking by the lake" (no extension). `taken` holds names already used, so two cards never share one.
+// "2026-12-19 2012 walking by the lake" (no extension): the card's title, or its first words when it has none. `taken` holds names already used, so two cards never share one.
 export function printName(card, taken = new Set()) {
   const d = new Date(card.createdAt);
-  const first = (wordsOf(card) || card.margin || '').replace(/[\\/:*?"<>|#\u0000-\u001f]/g, ' ').replace(/\s+/g, ' ').trim()
-    .split(' ').slice(0, 5).join(' ').slice(0, 40).trim();
+  const plain = s => s.replace(/[\\/:*?"<>|#\u0000-\u001f]/g, ' ').replace(/\s+/g, ' ').trim();
+  const first = plain(card.title || '').slice(0, 80).trim()
+    || plain(wordsOf(card) || card.margin || '').split(' ').slice(0, 5).join(' ').slice(0, 40).trim();
   let name = `${dayOf(card.createdAt)} ${pad(d.getHours())}${pad(d.getMinutes())}${first ? ' ' + first : ''}`;
   if (taken.has(name)) name += ' ' + card.id.slice(-4);
   taken.add(name);
@@ -85,7 +86,7 @@ export function printOf(card, where, { locale, footer = FOOTER } = {}) {
   const d = new Date(card.createdAt);
   const date = d.toLocaleDateString(locale, { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' });
   const time = d.toLocaleTimeString(locale, { hour: 'numeric', minute: '2-digit' });
-  const out = [`# ${date} · ${time}`, ''];
+  const out = card.title ? [`# ${card.title}`, '', `${date} · ${time}`, ''] : [`# ${date} · ${time}`, ''];
   if (card.copyOf) out.push('*Changed on another phone at the same time as another card. Both versions are kept: this is the second one.*', '');
   if (card.text?.trim()) out.push(card.text.trim(), '');
   let clips = 0, shots = 0, videos = 0;
