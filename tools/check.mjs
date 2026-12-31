@@ -56,6 +56,25 @@ try {
   now('open the app');
   await page.goto(url);
   await page.locator('#talkBtn').waitFor();
+  now('write, then the title before any words, then back to the words');
+  const cover = page.locator('body.blank');
+  await page.click('#writeBtn');
+  await page.click('#titleIn');
+  await page.waitForTimeout(100);
+  if (await cover.count()) bad('touching the title before any words went back to the cover');
+  else {
+    await page.keyboard.type('first the title');
+    await page.click('#words [data-w]');
+    await page.keyboard.type('x');
+    await page.keyboard.press('Backspace');   // emptied again: the same must hold
+    await page.click('#titleIn');
+    await page.waitForTimeout(100);
+    if (await page.inputValue('#titleIn') !== 'first the title') bad(`the title reads: ${await page.inputValue('#titleIn')}`);
+    await page.fill('#titleIn', '');
+    if (!await page.locator('#words [data-w]').count()) bad('the empty writing went while the title was written');
+    await page.click('#doneBtn');
+    await cover.waitFor();   // nothing was written, so nothing is kept
+  }
   now('talk, then end the clip');
   await page.click('#talkBtn');
   await page.locator('#listen').waitFor();
