@@ -934,20 +934,26 @@ $('words').addEventListener('input', e => {
   if (s) return seekClip(s.dataset.scrub, s.value / 1000);
 });
 // A written section left empty goes away.
+function dropEmpty(w) {
+  if (isPicked('writing', w.id)) picked = null;
+  if (typingIn === w.id) typingIn = null;
+  card.writings = card.writings.filter(x => x.id !== w.id);
+  writing = false;
+  flushSave();
+  keep();
+  render();
+}
 $('words').addEventListener('focusout', e => {
   const t = e.target.closest?.('[data-w]');
   if (!t) return;
   setTimeout(() => {
     if (t.contains(document.activeElement)) return;   // only the app went to the back
     const w = (card.writings || []).find(x => x.id === t.dataset.w);
+    // On to the title before any words: the section stays open to come back to, until the title is left too (titleIn.onblur).
+    if (w && typingIn === w.id && !w.text.trim() && document.activeElement === $('titleIn')) { writing = true; return; }
     if (typingIn === t.dataset.w) typingIn = null;
     if (!w || w.text.trim()) return renderWords();   // shown again, no longer an editor
-    if (isPicked('writing', w.id)) picked = null;
-    const before = card.writings.length;
-    card.writings = card.writings.filter(x => x.id !== w.id);
-    writing = false;
-    if (card.writings.length !== before) { flushSave(); keep(); }
-    render();
+    dropEmpty(w);
   }, 0);
 });
 
@@ -1069,9 +1075,19 @@ $('titleIn').oninput = e => {
 $('titleIn').onkeydown = e => { if (e.key === 'Enter' && !e.isComposing && e.keyCode !== 229) { e.preventDefault(); endTyping(); } };
 $('titleIn').onfocus = async () => {   // a part that was picked is put down
   if (fixing != null) await doneFixing();
-  if (picked) { picked = typingIn = null; render(); }
+  if (!picked) return;
+  picked = null;
+  if (!openEmpty()) typingIn = null;
+  render();
 };
-$('titleIn').onblur = () => { if (!card.title) render(); };
+// The written section that is open with no words in it yet, if any.
+const openEmpty = () => (card.writings || []).find(w => w.id === typingIn && !w.text.trim());
+$('titleIn').onblur = () => setTimeout(() => {
+  if (document.activeElement === $('titleIn')) return;   // only the app went to the back
+  const w = openEmpty();
+  if (w && !$('words').contains(document.activeElement)) return dropEmpty(w);   // left without words: it goes, as when left from its own place
+  if (!card.title) render();
+}, 0);
 $('margin').oninput = e => { card.margin = e.target.value; saveSoon(false); };
 $('typed').onblur = () => { if (!card.text) render(); };
 $('margin').onblur = () => { if (!card.margin) { marginOpen = false; render(); } };
